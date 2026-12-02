@@ -682,8 +682,12 @@ function Tile({
         )}
       </group>
 
-      {/* Live data label, anchored above the tile — the numeric truth (toggleable). */}
-      {showLabel && (
+      {/* Live data label, anchored above the tile — the numeric truth (toggleable).
+          An UNCLAIMED planet gets no label at all. It used to show an "Awaiting nation"
+          placard, which meant a board nobody had joined wore four captions saying nothing,
+          and anyone not signed in saw them over every planet. A planet with no nation
+          already reads as unclaimed by having no name and no colour on it. */}
+      {showLabel && occupied && (
         <Html
           center
           distanceFactor={60}
@@ -691,22 +695,16 @@ function Tile({
           pointerEvents="none"
           style={{ pointerEvents: 'none' }}
         >
-          {occupied ? (
-            <div style={{ ...LABEL_STYLE, borderTop: `2px solid ${tile.color}` }}>
-              <div style={LABEL_HEAD_STYLE}>
-                <span style={LABEL_NAME_STYLE}>Nation {tile.nationId}</span>
-                {tile.isYou && (
-                  <span style={{ ...YOU_MARK_STYLE, color: tile.color }}>you</span>
-                )}
-              </div>
-              <div style={LABEL_SCORE_STYLE}>
-                {tile.points?.toLocaleString()}
-                <span style={LABEL_UNIT_STYLE}>pts</span>
-              </div>
+          <div style={{ ...LABEL_STYLE, borderTop: `2px solid ${tile.color}` }}>
+            <div style={LABEL_HEAD_STYLE}>
+              <span style={LABEL_NAME_STYLE}>Nation {tile.nationId}</span>
+              {tile.isYou && <span style={{ ...YOU_MARK_STYLE, color: tile.color }}>you</span>}
             </div>
-          ) : (
-            <div style={LABEL_EMPTY_STYLE}>Awaiting nation</div>
-          )}
+            <div style={LABEL_SCORE_STYLE}>
+              {tile.points?.toLocaleString()}
+              <span style={LABEL_UNIT_STYLE}>pts</span>
+            </div>
+          </div>
         </Html>
       )}
     </group>
@@ -2545,17 +2543,4 @@ const LABEL_UNIT_STYLE: React.CSSProperties = {
   fontWeight: 500,
   color: TEXT_DIM,
   letterSpacing: '0.02em',
-};
-
-const LABEL_EMPTY_STYLE: React.CSSProperties = {
-  padding: '7px 12px',
-  background: 'rgba(13, 17, 23, 0.55)',
-  border: '1px solid rgba(255,255,255,0.07)',
-  borderRadius: 4,
-  fontFamily: FONT,
-  fontSize: 11.5,
-  fontWeight: 500,
-  letterSpacing: '0.01em',
-  color: TEXT_DIM, // AA contrast on the dark label surface (TEXT_FAINT falls short)
-  whiteSpace: 'nowrap',
 };
