@@ -1,0 +1,260 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Navigate, useNavigate } from 'react-router-dom';
+import { supabase } from '../supabaseClient';
+import { GameProvider, useGameData } from '../GameContext';
+import { useIntervalCountdown } from '../hooks/useIntervalCountdown';
+import CombatAlert from './CombatAlert';
+import PanelHost from './shell/PanelHost';
+import BoardLayer from './shell/BoardLayer';
+import OperationsSidebar from './shell/OperationsSidebar';
+import {
+  DEFAULT_SHELL_MODE,
+  DEFAULT_VIEW,
+  SHELL_VIEWS,
+  type PanelSectionRequest,
+  isBoardMounted,
+  type ShellView,
+} from './shell/shellModel';
+
+
+
+// Changed: Added curly braces for the named export import
+import { NotificationWindow } from './NotificationWindow'; 
+
+const LOADING_STYLE: React.CSSProperties = { textAlign: 'center', fontFamily: 'sans-serif', marginTop: '1rem', color: 'white' };
+/** Chrome that really is drawn, and so really should take the clicks over it. */
+const CHROME_SOLID: React.CSSProperties = { pointerEvents: 'auto' };
+const BANNER_STYLE: React.CSSProperties = { ...CHROME_SOLID, display: 'flex', alignItems: 'flex-start', backgroundColor: '#1a1a1a', paddingLeft: '10px', paddingBottom: '5px', color: 'white', fontFamily: 'sans-serif' };
+const COUNTDOWN_STYLE: React.CSSProperties = { borderRadius: '15px', backgroundColor: '#262626', padding: '8px 15px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '18px', fontWeight: 'bold', marginRight: 'auto' };
+const NATION_CARD_STYLE: React.CSSProperties = { borderRadius: '15px', backgroundColor: '#262626', padding: '8px 15px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '18px', fontWeight: 'bold', marginRight: '20px' };
+const TAB_CONTAINER_STYLE: React.CSSProperties = { display: 'flex', gap: '30px', alignItems: 'center', marginRight: '40px', marginTop: '5px' };
+// NOTE: both styles must use the SAME background property. Previously the inactive
+// style set the shorthand `background` while the active style set the longhand
+// `backgroundColor`. Switching tabs then asked React to remove `backgroundColor` while
+// `background` was still declared — a shorthand/longhand conflict React warns about,
+// where the removal does not reliably repaint. The result: the previously-active tab
+// kept its grey highlight until a full page reload. Keep both on `backgroundColor`.
+const TAB_STYLE: React.CSSProperties = { cursor: 'pointer', fontWeight: 'bold', fontSize: '16px', textTransform: 'uppercase', color: '#ffffff', padding: '5px 10px', border: 'none', backgroundColor: 'transparent', fontFamily: 'inherit', borderRadius: '10px' };
+const ACTIVE_TAB_STYLE: React.CSSProperties = { ...TAB_STYLE, backgroundColor: '#333333' };
+const DASHBOARD_CONTAINER: React.CSSProperties = { width: '100%', padding: '0px', boxSizing: 'border-box', height: '100%' };
+// The shell body: panel on the left, permanent operations rail on the right. `minWidth: 0`
+// on the panel is what stops a wide table from shoving the rail off-screen at laptop width.
+const SHELL_BODY_STYLE: React.CSSProperties = { display: 'flex', alignItems: 'stretch', width: '100%', pointerEvents: 'none' };
+const PANEL_COLUMN_STYLE: React.CSSProperties = { ...DASHBOARD_CONTAINER, ...CHROME_SOLID, flex: '1 1 auto', minWidth: 0 };
+// Everything that is NOT the board sits in this layer, above the board's fixed backdrop
+// layer. It has no background of its own, so in board view (and later in backdrop mode) the
+// board shows through the gaps between the nav, the panel, and the rail.
+/**
+ * The chrome sits above the board's fixed layer — but only where it actually DRAWS something.
+ *
+ * This wrapper is a full-width block with no background of its own, so in board view it covers a
+ * wide band of the board with nothing visible. With pointer events on, that invisible band ate
+ * every click over it: the board below went dead, and the piece card's close button — which the
+ * board renders into that band — could not be clicked at all ("the x button doesn't seem to
+ * respond", founder 2026-11-29). The layer therefore lets clicks through, and each real piece of
+ * chrome below takes them back with `pointerEvents: 'auto'`.
+ */
+const CHROME_LAYER_STYLE: React.CSSProperties = { position: 'relative', zIndex: 1, pointerEvents: 'none' };
+const ADMIN_BTN_STYLE: React.CSSProperties = { backgroundColor: '#d97706', color: 'white', border: 'none', padding: '8px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', marginLeft: '10px' };
+const SELECT_STYLE: React.CSSProperties = { backgroundColor: '#333', color: 'white', border: '1px solid #555', borderRadius: '4px', padding: '2px 5px', fontSize: '14px', marginLeft: '10px' };
+
+function DashboardContent() {
+  // ── The shell seam (full explanation in ./shell/shellModel.ts) ─────────────────────
+  // `activeView` is ONE piece of state, but it feeds two INDEPENDENT decisions:
+  //   • which panel renders  → <PanelHost view={...} mode={...} />
+  //   • is the board mounted → isBoardMounted(view, mode) → <BoardLayer/>
+  // `shellMode` is the switch between today's tabbed layout and the founder's persistent
+  // backdrop model (board always rendered, panels floating over it). Moving to it means
+  // changing this one constant plus the flex layout below — no other call site knows.
+  const shellMode = DEFAULT_SHELL_MODE;
+  const [activeView, setActiveView] = useState<ShellView>(DEFAULT_VIEW);
+  // Which sub-tab to open a panel at, when something linked straight to one. A fresh object per
+  // request so a repeat click re-applies; cleared when a nav tab is chosen, which means "the whole
+  // panel", not any tab within it.
+  const [sectionRequest, setSectionRequest] = useState<PanelSectionRequest | null>(null);
+  const openView = useCallback((view: ShellView, section?: string) => {
+    setActiveView(view);
+    setSectionRequest(section ? { section } : null);
+  }, []);
+  const boardMounted = isBoardMounted(activeView, shellMode);
+  const { loading, nationId, notifications, profile } = useGameData();
+  const timerString = useIntervalCountdown();
+  const [showNotifications, setShowNotifications] = useState(false);
+  const navigate = useNavigate();
+
+  // The board is drawn full-window BEHIND this chrome (BoardLayer), so the nav bar and the
+  // Operations rail sit over its edges. They report how much they cover and the board's corner
+  // instruments keep clear through two CSS variables — the board never learns it is in a tab.
+  const [chromeInsetTop, setChromeInsetTop] = useState(0);
+  const [chromeInsetRight, setChromeInsetRight] = useState(0);
+  const navObserver = useRef<ResizeObserver | null>(null);
+  const navCleanup = useRef<(() => void) | null>(null);
+  const navRef = useCallback((el: HTMLElement | null) => {
+    navCleanup.current?.();
+    navCleanup.current = null;
+    navObserver.current?.disconnect();
+    navObserver.current = null;
+    if (!el) return;
+    // Where the nav IS on screen, re-read on scroll and resize: the dashboard scrolls while the
+    // board layer is `position: fixed` and does not, so a stale inset lets the chrome cover the
+    // board's own controls (see OperationsSidebar.onWidthChange).
+    const measure = () => setChromeInsetTop(Math.max(0, Math.round(el.getBoundingClientRect().bottom)));
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      navObserver.current = new ResizeObserver(measure);
+      navObserver.current.observe(el);
+    }
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    navCleanup.current = () => {
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+    };
+  }, []);
+
+  const isAdmin = profile?.role === 'Admin';
+  const alphabet = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
+
+  // UNREAD, not undismissed. Before `is_read` existed this counted everything not
+  // dismissed, so the badge only cleared by making a notification disappear — reading
+  // one did nothing. Dismissed notifications are excluded too: they are off the list.
+  const unreadCount = notifications.filter(n => {
+    if (n.is_resolved) return false;
+    if (n.is_read) return false;
+    const isForMyNation = n.receiving_nation === nationId;
+    const isAdminNotif = isAdmin && n.is_admin === true;
+    return isForMyNation || isAdminNotif;
+  }).length;
+
+  const handleNationChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
+    const newNation = e.target.value;
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+    await supabase.from('profiles').update({ nation_id: newNation }).eq('id', user.id);
+    window.location.reload();
+  };
+
+  if (loading) return <div style={LOADING_STYLE}><h1>Loading Game Data...</h1></div>;
+
+  return (
+    <div
+      style={
+        {
+          backgroundColor: '#121212',
+          minHeight: '100vh',
+          color: 'white',
+          position: 'relative',
+          '--pnp-board-inset-top': `${chromeInsetTop}px`,
+          '--pnp-board-inset-right': `${chromeInsetRight}px`,
+        } as React.CSSProperties
+      }
+    >
+      {/* The board is a fixed, viewport-sized layer BEHIND the chrome — the same geometry the
+          persistent-backdrop model needs, so switching `shellMode` changes when this mounts
+          and nothing about how. */}
+      {boardMounted && <BoardLayer presentation="tab" />}
+
+      <div style={CHROME_LAYER_STYLE}>
+        {/* Overlays take their own clicks back from the click-through chrome layer. The wrappers
+            are zero-height in flow — the children position themselves — so they cover nothing. */}
+        <div style={CHROME_SOLID}><CombatAlert /></div>
+
+        <nav ref={navRef} style={BANNER_STYLE}>
+          <div style={NATION_CARD_STYLE}>
+            <span>Nation: {nationId}</span>
+            {isAdmin && (
+              <select aria-label="Switch nation" value={nationId || ''} onChange={handleNationChange} style={SELECT_STYLE}>
+                {alphabet.map(letter => (
+                  <option key={letter} value={letter}>{letter}</option>
+                ))}
+              </select>
+            )}
+          </div>
+        
+          <div style={COUNTDOWN_STYLE}>
+            <span style={{ color: '#888', fontSize: '12px', marginRight: '8px' }}>NEXT INTERVAL:</span>
+            <span style={{ color: timerString === '00:00' ? '#ff4d4d' : '#00ff88' }}>{timerString}</span>
+          </div>
+
+          <div style={TAB_CONTAINER_STYLE}>
+            {/* Tabs come from SHELL_VIEWS so the board is a peer of the panels in the nav
+                without the nav knowing the board is special. */}
+            {SHELL_VIEWS.map(tab => (
+              <button
+                key={tab}
+                type="button"
+                className="tab-button"
+                onClick={() => openView(tab)}
+                aria-current={activeView === tab ? 'page' : undefined}
+                style={activeView === tab ? ACTIVE_TAB_STYLE : TAB_STYLE}
+              >
+                {tab}
+              </button>
+            ))}
+
+            {/* Notification Trigger */}
+            <button
+              type="button"
+              aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+              aria-expanded={showNotifications}
+              style={{ position: 'relative', cursor: 'pointer', fontSize: '20px', marginLeft: '10px', border: 'none', background: 'transparent', padding: 0, color: 'inherit' }}
+              onClick={() => setShowNotifications(!showNotifications)}
+            >
+              🔔
+              {unreadCount > 0 && (
+                <span style={{
+                  position: 'absolute', top: '-5px', right: '-10px', backgroundColor: '#ff4d4d',
+                  color: 'white', borderRadius: '50%', padding: '2px 6px', fontSize: '10px', fontWeight: 'bold'
+                }}>
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+
+            {isAdmin && <button onClick={() => navigate('/admin')} style={ADMIN_BTN_STYLE}>ADMIN VIEW</button>}
+          </div>
+        </nav>
+
+        {showNotifications && (
+          <div style={CHROME_SOLID}>
+            <NotificationWindow onClose={() => setShowNotifications(false)} />
+          </div>
+        )}
+
+        <div style={SHELL_BODY_STYLE}>
+          <main style={PANEL_COLUMN_STYLE}>
+            {/* No `view === 'X' && <X/>` here on purpose — see the seam note above. */}
+            <PanelHost view={activeView} mode={shellMode} sectionRequest={sectionRequest} />
+          </main>
+
+          {/* Permanent across every view, including the board: shipments and construction
+              orders are what players lose track of, so they never get tabbed away. */}
+          <OperationsSidebar onOpenView={openView} onWidthChange={setChromeInsetRight} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Dashboard() {
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+
+  useEffect(() => {
+    const checkUser = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      setIsAuthenticated(!!session);
+      setAuthChecked(true);
+    };
+    checkUser();
+  }, []);
+
+  if (!authChecked) return <div style={LOADING_STYLE}><h1>Verifying Identity...</h1></div>;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+
+  return (
+    <GameProvider>
+      <DashboardContent />
+    </GameProvider>
+  );
+}

@@ -1,0 +1,1188 @@
+{
+  "planetId": "p3",
+  "tiles": [
+    {
+      "q": -7,
+      "r": 0,
+      "height": 1.2049799760170572,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -7,
+      "r": 1,
+      "height": 1.5896326698075427,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 2,
+      "height": 1.6082755146289855,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 3,
+      "height": 1.5870922607591638,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 4,
+      "height": 1.3781630967441743,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -7,
+      "r": 5,
+      "height": 1.2745579382717551,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -7,
+      "r": 6,
+      "height": 1.5158193805946212,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 7,
+      "height": 1.0059548025637923,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": -1,
+      "height": 1.0990274837640754,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": 0,
+      "height": 1.157244291236566,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": 1,
+      "height": 1.4176346986296267,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": 2,
+      "height": 1.359639762687948,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": 3,
+      "height": 1.1536295374990004,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": 4,
+      "height": 1.3055414484078938,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -6,
+      "r": 5,
+      "height": 1.5200580086147966,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 6,
+      "height": 1.4235871891560237,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 7,
+      "height": 0.9499049816895422,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": -2,
+      "height": 1.2995078501826356,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": -1,
+      "height": 1.1554079689994978,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 0,
+      "height": 1.1108230082991213,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 1,
+      "height": 1.299003400179572,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 2,
+      "height": 1.201991874315354,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 3,
+      "height": 1.1185128489978524,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 4,
+      "height": 1.3854102621971833,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 5,
+      "height": 1.485802041068382,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 6,
+      "height": 1.5749851978998777,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 7,
+      "height": 1.2738912839904515,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": -3,
+      "height": 1.3687269754827867,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": -2,
+      "height": 1.723114428215922,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": -1,
+      "height": 1.3378515888452966,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 0,
+      "height": 0.9090551948702341,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 1,
+      "height": 0.9358134547492227,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 2,
+      "height": 1.210801432498556,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 3,
+      "height": 1.665383870848018,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 4,
+      "height": 1.468940287577425,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 5,
+      "height": 1.6077813674801291,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 6,
+      "height": 1.304984745087495,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 7,
+      "height": 1.123576431433321,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": -4,
+      "height": 1.1678715764610388,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": -3,
+      "height": 1.3771313762372301,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": -2,
+      "height": 1.507481043889129,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": -1,
+      "height": 1.0495577309866349,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 0,
+      "height": 0.7605757491255645,
+      "layer": 1,
+      "type": "hill"
+    },
+    {
+      "q": -3,
+      "r": 1,
+      "height": 1.1325747615410364,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 2,
+      "height": 1.4909025297856715,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 3,
+      "height": 1.1591379277506348,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 4,
+      "height": 1.0613856682793994,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 5,
+      "height": 1.3981841718541546,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 6,
+      "height": 1.209011792236197,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 7,
+      "height": 1.0573159488740203,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -5,
+      "height": 1.132051216723994,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -4,
+      "height": 1.116446463176544,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -3,
+      "height": 1.402699339281753,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -2,
+      "height": 1.2765075365059602,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -1,
+      "height": 1.2840933086627047,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 0,
+      "height": 1.2054411488643382,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 1,
+      "height": 1.1690100429150334,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 2,
+      "height": 1.2112358928352478,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 3,
+      "height": 1.374226250925858,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 4,
+      "height": 1.265429615164976,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 5,
+      "height": 1.2605385289189144,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 6,
+      "height": 1.5187044275025983,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 7,
+      "height": 1.3984523246308527,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -6,
+      "height": 1.7341464415076189,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -5,
+      "height": 1.5059260061480018,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -4,
+      "height": 1.232005205560199,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -3,
+      "height": 1.1450763156590256,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -2,
+      "height": 1.4048855504552193,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -1,
+      "height": 1.3042837877565034,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 0,
+      "height": 1.317640132696397,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 1,
+      "height": 1.1977619175577274,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 2,
+      "height": 1.1197000898373517,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 3,
+      "height": 1.4246522725479736,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 4,
+      "height": 1.5744959882104013,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 5,
+      "height": 1.4228965428173979,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 6,
+      "height": 1.513912110005549,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 7,
+      "height": 1.2859180655505043,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -7,
+      "height": 1.2423254355853715,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -6,
+      "height": 1.2096015087990963,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -5,
+      "height": 0.9487321389296994,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -4,
+      "height": 0.9914236433087353,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -3,
+      "height": 1.4238175258797128,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -2,
+      "height": 1.497656314073538,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -1,
+      "height": 1.5624630495367455,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 0,
+      "height": 1.3137643337249756,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 1,
+      "height": 1.29548781462654,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 2,
+      "height": 1.3772311947377602,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 3,
+      "height": 1.5764744129519386,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 4,
+      "height": 1.3035518916058209,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 5,
+      "height": 1.2312644277499203,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 6,
+      "height": 1.2507793949298502,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 7,
+      "height": 0.864911908580325,
+      "layer": 1,
+      "type": "hill"
+    },
+    {
+      "q": 1,
+      "r": -7,
+      "height": 1.0743763201207912,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -6,
+      "height": 0.9369761082998593,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -5,
+      "height": 1.0446341183014738,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -4,
+      "height": 1.4829751126853807,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -3,
+      "height": 1.4804900916242332,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -2,
+      "height": 1.5682533562248864,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -1,
+      "height": 1.2795987870922545,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 0,
+      "height": 1.3881085881803301,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 1,
+      "height": 1.0751299065123021,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 2,
+      "height": 1.1171723542975087,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 3,
+      "height": 1.0653758357675542,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 4,
+      "height": 1.2756983963045059,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 5,
+      "height": 1.478596636943621,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 6,
+      "height": 1.065870825888851,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -7,
+      "height": 1.293928923063504,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -6,
+      "height": 0.9009448443157453,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -5,
+      "height": 1.116402595409454,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -4,
+      "height": 1.414831013278672,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -3,
+      "height": 1.7170430512087478,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -2,
+      "height": 1.5785626414290164,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -1,
+      "height": 1.3668688156249118,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 0,
+      "height": 1.02324899566338,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 1,
+      "height": 0.9152296933225443,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 2,
+      "height": 0.6908895635460794,
+      "layer": 1,
+      "type": "hill"
+    },
+    {
+      "q": 2,
+      "r": 3,
+      "height": 1.2955171307439741,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 4,
+      "height": 1.2975521465832571,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 5,
+      "height": 1.2975286745604535,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -7,
+      "height": 1.2601173452785588,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -6,
+      "height": 1.0271753707093012,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -5,
+      "height": 1.1816321095993771,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -4,
+      "height": 1.4549610912727076,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -3,
+      "height": 1.7605029152418865,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -2,
+      "height": 1.3409591288127558,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -1,
+      "height": 0.9185632559947408,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 0,
+      "height": 1.1211753831357782,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 1,
+      "height": 1.0131432872221922,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 2,
+      "height": 1.0666638716957095,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 3,
+      "height": 1.3691291207851464,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 4,
+      "height": 1.1843942785999388,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -7,
+      "height": 1.1863961766539433,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -6,
+      "height": 1.085056137515494,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -5,
+      "height": 1.0785030557744903,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -4,
+      "height": 1.4237733509526151,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -3,
+      "height": 1.6304570104020968,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -2,
+      "height": 1.4524060566727712,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -1,
+      "height": 1.4004553062604828,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": 0,
+      "height": 1.643643209727088,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 1,
+      "height": 1.4401004724641098,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 2,
+      "height": 1.4444371885911096,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 3,
+      "height": 1.643647637016329,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -7,
+      "height": 1.2451313289893733,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -6,
+      "height": 1.1890358890777861,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -5,
+      "height": 1.215269355197961,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -4,
+      "height": 1.1907124432364071,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -3,
+      "height": 1.4852714860608103,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -2,
+      "height": 1.5866610828798002,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -1,
+      "height": 1.187417884095339,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": 0,
+      "height": 1.3142975426453631,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": 1,
+      "height": 1.3487632835713157,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": 2,
+      "height": 1.7737806668519625,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -7,
+      "height": 1.0785979499814857,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": -6,
+      "height": 1.3176946028397651,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": -5,
+      "height": 1.1700308603085432,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": -4,
+      "height": 1.3808018045128847,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": -3,
+      "height": 1.3298954529927869,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": -2,
+      "height": 1.0250954584571446,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": -1,
+      "height": 0.9300674753048952,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": 0,
+      "height": 1.1207604227784032,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 6,
+      "r": 1,
+      "height": 1.5297879931858915,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -7,
+      "height": 1.2495873668776767,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 7,
+      "r": -6,
+      "height": 1.0995550092138728,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 7,
+      "r": -5,
+      "height": 1.5064114945635083,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -4,
+      "height": 1.5005208284965192,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -3,
+      "height": 1.0127710170309001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 7,
+      "r": -2,
+      "height": 1.0636730929745681,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 7,
+      "r": -1,
+      "height": 1.1099912299268908,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 7,
+      "r": 0,
+      "height": 1.5836539831543632,
+      "layer": 2,
+      "type": "snow"
+    }
+  ]
+}

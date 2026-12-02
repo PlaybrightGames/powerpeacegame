@@ -1,0 +1,57 @@
+# What belongs in this repository: the game — the code that runs it, the art it
+# draws, and what is needed to build both. Working material lives outside it:
+# database migrations and snapshots, design notes, and the raw art exports that
+# the shipped pack is baked from.
+
+node_modules
+dist/
+build/
+*.tsbuildinfo
+*.log
+
+# Emitted beside the source when tsconfig.node.json is compiled (vite.config.ts).
+/vite.config.js
+/vite.config.d.ts
+
+# Local tooling config, not part of the game.
+/.impeccable/
+.DS_Store
+Thumbs.db
+
+# ── Secrets ──────────────────────────────────────────────────────────────────
+# Keys come from the environment, never from source (src/supabaseClient.ts).
+# .env.example is the template and holds no values.
+.env
+.env.*
+!.env.example
+*.local
+
+# Claude Code's local settings, worktrees and caches.
+.claude/
+
+# ── Working notes ────────────────────────────────────────────────────────────
+# A document at the PROJECT ROOT is a working note by default, and is ignored
+# unless it is deliberately un-ignored below. This is a rule rather than a list
+# of filenames on purpose: notes accumulate here faster than anyone updates a
+# list, and in a public repository the cost of forgetting one is that it is
+# published. README.md and LICENSE are the deliberate exceptions.
+/*.md
+!/README.md
+/*.txt
+/*.xlsx
+/*.csv
+/*.sql
+
+# ── Database ─────────────────────────────────────────────────────────────────
+# Schema, migrations, DB tests and data snapshots are versioned separately. The
+# game reads a hosted Supabase project at run time and needs none of them to
+# build or to play. The snapshots in particular must never be published: several
+# carry auth.users rows — password hashes and recovery tokens for real accounts.
+/supabase/
+/backups/
+
+# ── Art ──────────────────────────────────────────────────────────────────────
+# art/ is 2.5 GB of raw Blender/Minecraft export — the INPUT to tools/bake-planet.ts
+# and tools/optimize-planet-glb.ts. The baked pack the game actually loads is
+# public/packs/, which IS committed.
+/art/

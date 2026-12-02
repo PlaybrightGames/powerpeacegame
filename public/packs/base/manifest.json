@@ -1,0 +1,267 @@
+{
+  "pack_id": "base",
+  "display_name": "Base World (placeholder)",
+  "theme": {
+    "skybox": "env/base",
+    "accent": "#2a6fb0"
+  },
+  "planets": [
+    {
+      "key": "terra",
+      "display_name": "Terra",
+      "asset_ref": "planets/terra",
+      "datum_diameter": 50
+    },
+    {
+      "key": "p0",
+      "display_name": "P0 (generated terran)",
+      "asset_ref": "planets/p0",
+      "datum_diameter": 50
+    },
+    {
+      "key": "p3",
+      "display_name": "P3 — moon (generated)",
+      "asset_ref": "planets/p3",
+      "datum_diameter": 50
+    },
+    {
+      "key": "acra_test",
+      "display_name": "Acra (test art)",
+      "asset_ref": "planets/acra_test",
+      "datum_diameter": 32
+    },
+    {
+      "key": "magister_test",
+      "display_name": "Magister (test art)",
+      "asset_ref": "planets/magister_test",
+      "datum_diameter": 42
+    },
+    {
+      "key": "zy_test",
+      "display_name": "Zy — moon (test art)",
+      "asset_ref": "planets/zy_test",
+      "datum_diameter": 24
+    }
+  ],
+  "resources": [
+    {
+      "key": "steel",
+      "display_name": "Steel",
+      "color": "#9aa",
+      "icon_ref": "icons/steel"
+    }
+  ],
+  "unit_types": [
+    {
+      "key": "Truck",
+      "display_name": "Truck",
+      "kind": "surface",
+      "asset_ref": "pieces/truck",
+      "added": "2026-08-13",
+      "source": "artist",
+      "team_color": false
+    },
+    {
+      "key": "Barge",
+      "display_name": "Barge",
+      "kind": "sea",
+      "asset_ref": "pieces/barge",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no material in the .glb at all — cannot take any colour"
+    },
+    {
+      "key": "Transport",
+      "display_name": "Transport",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Command Ship",
+      "display_name": "Command Ship",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Bomber",
+      "display_name": "Bomber",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Space Fighter",
+      "display_name": "Space Fighter",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Corvette",
+      "display_name": "Corvette",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Missile Satellite",
+      "display_name": "Missile Satellite",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Cruise Missile",
+      "display_name": "Cruise Missile",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "ICBM",
+      "display_name": "ICBM",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    },
+    {
+      "key": "Nuclear Warhead",
+      "display_name": "Nuclear Warhead",
+      "kind": "air",
+      "asset_ref": "pieces/placeholder_craft",
+      "added": "2026-09-11",
+      "source": "in_house",
+      "team_color": false
+    }
+  ],
+  "facility_types": [
+    {
+      "key": "Tier I Factory",
+      "display_name": "Tier I Factory",
+      "asset_ref": "pieces/factory_t1",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no material in the .glb at all — cannot take any colour"
+    },
+    {
+      "key": "Tier II Factory",
+      "display_name": "Tier II Factory",
+      "asset_ref": "pieces/factory_t2",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no material in the .glb at all — cannot take any colour"
+    },
+    {
+      "key": "Tier III Factory",
+      "display_name": "Tier III Factory",
+      "asset_ref": "pieces/factory_t3",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no material in the .glb at all — cannot take any colour"
+    },
+    {
+      "key": "Tier IV Factory",
+      "display_name": "Tier IV Factory",
+      "asset_ref": "pieces/factory_t4",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no material in the .glb at all — cannot take any colour"
+    },
+    {
+      "key": "Hydro Power Plant",
+      "display_name": "Hydro Power Plant",
+      "asset_ref": "pieces/hydro_power_plant",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "textured, but no #CCCCCC anywhere in it"
+    },
+    {
+      "key": "Oil Well",
+      "display_name": "Oil Well",
+      "asset_ref": "pieces/oil_well",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "one small plinth at the base only"
+    },
+    {
+      "key": "Natural Gas Well",
+      "display_name": "Natural Gas Well",
+      "asset_ref": "pieces/natural_gas_well",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "one small plinth at the base only"
+    },
+    {
+      "key": "Oil Rig",
+      "display_name": "Oil Rig",
+      "asset_ref": "pieces/oil_rig",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "one small block at the derrick foot only"
+    },
+    {
+      "key": "Natural Gas Driller",
+      "display_name": "Natural Gas Driller",
+      "asset_ref": "pieces/natural_gas_driller",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "one small block at the derrick foot only"
+    },
+    {
+      "key": "Oil Refinery",
+      "display_name": "Oil Refinery",
+      "asset_ref": "pieces/oil_refinery",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no material in the .glb at all — cannot take any colour"
+    }
+  ],
+  "settlement_types": [
+    {
+      "key": "Town",
+      "display_name": "Town",
+      "asset_ref": "pieces/town",
+      "added": "2026-08-13",
+      "source": "artist",
+      "team_color": false
+    },
+    {
+      "key": "City",
+      "display_name": "City",
+      "asset_ref": "pieces/city",
+      "added": "2026-12-02",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model"
+    }
+  ]
+}

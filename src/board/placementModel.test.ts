@@ -1,0 +1,411 @@
+import { describe, it, expect } from 'vitest';
+import {
+  REFUSAL_MESSAGE,
+  TERRITORY_RADIUS,
+  checkPlacement,
+  layerAt,
+  occupiedStructureCells,
+  pieceLabel,
+  placeContextFor,
+  placementIntent,
+  planetForSlot,
+  refusalStatus,
+  statusFromRpc,
+  territoryAnchors,
+  unplacedPieces,
+  type PlaceablePiece,
+} from './placementModel';
+import { livePieces, type LivePiece } from './livePieces';
+import { loadPlanetMap, type PlanetMap } from '../lib/mapData';
+import { hexesInRange } from '../lib/hex';
+import type { Facility, Planet, Settlement, Unit } from '../types';
+import type { TerrainType } from '../lib/terrain';
+
+// ── Fixtures ─────────────────────────────────────────────────────────────────
+// Rows carry dozens of economy columns none of this reads, so the factories build only the
+// placement-relevant ones and cast (same convention as livePieces.test.ts).
+
+type Pos = { planet_id?: string | null; q?: number | null; r?: number | null };
+const UNPLACED: Pos = { planet_id: null, q: null, r: null };
+
+const unit = (global_id: number, nation_id: string, pos: Pos = UNPLACED, unit_type = 'Truck'): Unit =>
+  ({ global_id, nation_id, unit_type, layer: null, ...UNPLACED, ...pos }) as unknown as Unit;
+
+const facility = (
+  global_id: number,
+  owner_nation: string,
+  pos: Pos = UNPLACED,
+  facility_type = 'Mine',
+): Facility =>
+  ({ global_id, owner_nation, facility_type, layer: null, ...UNPLACED, ...pos }) as unknown as Facility;
+
+const settlement = (
+  global_id: number,
+  owner_nation: string,
+  pos: Pos = UNPLACED,
+  settlement_type = 'Town',
+): Settlement =>
+  ({ global_id, owner_nation, settlement_type, layer: null, ...UNPLACED, ...pos }) as unknown as Settlement;
+
+const planet = (planet_id: string, slot: number, is_frontier = false): Planet => ({
+  planet_id,
+  slot,
+  name: planet_id,
+  asset_ref: null,
+  is_frontier,
+});
+
+const EMPTY_ROWS = { units: [], facilities: [], settlements: [] };
+
+/** A disc of `radius` cells, all `type`, with an optional per-cell override. */
+function discMap(radius: number, type: TerrainType, overrides: Record<string, TerrainType> = {}): PlanetMap {
+  return loadPlanetMap({
+    planetId: 'p-test',
+    tiles: hexesInRange(radius).map((h) => ({
+      q: h.q,
+      r: h.r,
+      height: 0,
+      layer: 2,
+      type: overrides[`${h.q},${h.r}`] ?? type,
+    })),
+  });
+}
+
+/** Build live pieces the same way the board does, so the fixtures can't drift from reality. */
+function live(rows: {
+  units?: Unit[];
+  facilities?: Facility[];
+  settlements?: Settlement[];
+}): LivePiece[] {
+  return livePieces({
+    planets: [planet('p-test', 0)],
+    units: rows.units ?? [],
+    facilities: rows.facilities ?? [],
+    settlements: rows.settlements ?? [],
+  });
+}
+
+// ── The player's unplaced pieces ─────────────────────────────────────────────
+
+describe('unplacedPieces', () => {
+  it('lists every piece with no board position, structures first', () => {
+    const pieces = unplacedPieces({
+      units: [unit(1, 'A')],
+      facilities: [facility(2, 'A')],
+      settlements: [settlement(3, 'A')],
+    });
+    expect(pieces.map((p) => [p.kind, p.globalId])).toEqual([
+      ['settlement', 3],
+      ['facility', 2],
+      ['unit', 1],
+    ]);
+  });
+
+  it('excludes pieces that already carry a full position', () => {
+    const pieces = unplacedPieces({
+      ...EMPTY_ROWS,
+      units: [unit(1, 'A', { planet_id: 'p-test', q: 0, r: 0 }), unit(2, 'A')],
+    });
+    expect(pieces.map((p) => p.globalId)).toEqual([2]);
+  });
+
+  it('treats a half-written position as unplaced, so a broken row is still recoverable', () => {
+    const pieces = unplacedPieces({
+      ...EMPTY_ROWS,
+      units: [
+        unit(1, 'A', { planet_id: 'p-test', q: 3, r: null }),
+        unit(2, 'A', { planet_id: null, q: 1, r: 1 }),
+      ],
+    });
+    expect(pieces.map((p) => p.globalId)).toEqual([1, 2]);
+  });
+
+  it('keeps q/r of 0 as a real position rather than a falsy blank', () => {
+    const pieces = unplacedPieces({
+      ...EMPTY_ROWS,
+      settlements: [settlement(1, 'A', { planet_id: 'p-test', q: 0, r: 0 })],
+    });
+    expect(pieces).toEqual([]);
+  });
+
+  it('drops rows owned by another nation when a nation is given', () => {
+    const pieces = unplacedPieces({
+      units: [unit(1, 'A'), unit(2, 'B')],
+      facilities: [facility(3, 'B')],
+      settlements: [settlement(4, 'A')],
+      nationId: 'A',
+    });
+    expect(pieces.map((p) => p.globalId)).toEqual([4, 1]);
+  });
+
+  it('gives every piece a key unique across tables sharing a global_id', () => {
+    const pieces = unplacedPieces({
+      units: [unit(1, 'A')],
+      facilities: [facility(1, 'A')],
+      settlements: [settlement(1, 'A')],
+    });
+    expect(new Set(pieces.map((p) => p.key)).size).toBe(3);
+  });
+
+  it('labels a piece by its DB type key, falling back to the kind', () => {
+    expect(pieceLabel('unit', 'Truck', 12)).toBe('Truck #12');
+    expect(pieceLabel('facility', null, 7)).toBe('Facility #7');
+    expect(pieceLabel('settlement', '', 3)).toBe('Settlement #3');
+  });
+});
+
+// ── Board lookups ────────────────────────────────────────────────────────────
+
+describe('planetForSlot', () => {
+  it('finds the planet occupying a slot', () => {
+    const found = planetForSlot([planet('p-a', 0), planet('p-moon', 3, true)], 3);
+    expect(found?.planet_id).toBe('p-moon');
+    expect(found?.is_frontier).toBe(true);
+  });
+
+  it('returns null for a tile with no planet row, so nothing is placed on a guess', () => {
+    expect(planetForSlot([planet('p-a', 0)], 2)).toBeNull();
+    expect(planetForSlot([], 0)).toBeNull();
+  });
+});
+
+describe('occupiedStructureCells', () => {
+  it('blocks the cells of settlements and facilities', () => {
+    const cells = occupiedStructureCells(
+      live({
+        settlements: [settlement(1, 'A', { planet_id: 'p-test', q: 1, r: 0 })],
+        facilities: [facility(2, 'A', { planet_id: 'p-test', q: 0, r: 2 })],
+      }),
+    );
+    expect([...cells].sort()).toEqual(['0,2', '1,0']);
+  });
+
+  it('does NOT block a unit’s cell — place_piece() does not either', () => {
+    const cells = occupiedStructureCells(
+      live({ units: [unit(1, 'A', { planet_id: 'p-test', q: 1, r: 1 })] }),
+    );
+    expect(cells.size).toBe(0);
+  });
+});
+
+describe('territoryAnchors', () => {
+  it('anchors on the nation’s own settlements only', () => {
+    const anchors = territoryAnchors(
+      live({
+        settlements: [
+          settlement(1, 'A', { planet_id: 'p-test', q: 1, r: 0 }),
+          settlement(2, 'B', { planet_id: 'p-test', q: 4, r: 0 }),
+        ],
+        facilities: [facility(3, 'A', { planet_id: 'p-test', q: 0, r: 1 })],
+      }),
+      'A',
+    );
+    expect(anchors).toEqual([{ q: 1, r: 0 }]);
+  });
+});
+
+// ── The client-side gate ─────────────────────────────────────────────────────
+
+describe('checkPlacement', () => {
+  const base = { nationId: 'A', frontier: false, pieces: [] as LivePiece[] };
+
+  it('allows a buildable cell', () => {
+    expect(checkPlacement(0, 0, { ...base, map: discMap(3, 'plain') })).toEqual({ ok: true });
+  });
+
+  it('refuses a cell outside the baked map', () => {
+    expect(checkPlacement(99, 0, { ...base, map: discMap(2, 'plain') })).toEqual({
+      ok: false,
+      reason: 'off-map',
+    });
+  });
+
+  it('refuses ocean — the terrain rule the server cannot enforce', () => {
+    const map = discMap(2, 'plain', { '1,0': 'ocean' });
+    expect(checkPlacement(1, 0, { ...base, map })).toEqual({
+      ok: false,
+      reason: 'unbuildable-terrain',
+    });
+  });
+
+  it('refuses a cell already carrying a structure', () => {
+    const pieces = live({ facilities: [facility(1, 'A', { planet_id: 'p-test', q: 1, r: 0 })] });
+    expect(checkPlacement(1, 0, { ...base, map: discMap(3, 'plain'), pieces })).toEqual({
+      ok: false,
+      reason: 'occupied',
+    });
+  });
+
+  it('refuses a cell beyond the territory around the nation’s settlements', () => {
+    const pieces = live({ settlements: [settlement(1, 'A', { planet_id: 'p-test', q: 0, r: 0 })] });
+    const map = discMap(TERRITORY_RADIUS + 3, 'plain');
+    expect(checkPlacement(TERRITORY_RADIUS, 0, { ...base, map, pieces })).toEqual({ ok: true });
+    expect(checkPlacement(TERRITORY_RADIUS + 1, 0, { ...base, map, pieces })).toEqual({
+      ok: false,
+      reason: 'outside-territory',
+    });
+  });
+
+  it('ignores another nation’s settlement when working out territory', () => {
+    const pieces = live({ settlements: [settlement(1, 'B', { planet_id: 'p-test', q: 0, r: 0 })] });
+    const map = discMap(TERRITORY_RADIUS + 3, 'plain');
+    // 'A' has no anchor here, so the gate does not apply (see placeContextFor).
+    expect(checkPlacement(TERRITORY_RADIUS + 2, 0, { ...base, map, pieces })).toEqual({ ok: true });
+  });
+
+  it('leaves a frontier planet open to everyone', () => {
+    const pieces = live({ settlements: [settlement(1, 'B', { planet_id: 'p-test', q: 0, r: 0 })] });
+    const map = discMap(6, 'plain');
+    expect(checkPlacement(5, 0, { ...base, map, pieces, frontier: true })).toEqual({ ok: true });
+  });
+
+  it('does not gate the FIRST piece on a home planet, which would otherwise deadlock', () => {
+    const ctx = placeContextFor({ map: discMap(4, 'plain'), pieces: [], nationId: 'A', frontier: false });
+    expect(ctx.inTerritory).toBeUndefined();
+  });
+});
+
+// ── One click → refusal or RPC ───────────────────────────────────────────────
+
+describe('placementIntent', () => {
+  const TOWN = { key: 'settlement:3', kind: 'settlement', globalId: 3, typeKey: 'Town', label: 'Town #3' } as const;
+  const base = {
+    piece: TOWN as PlaceablePiece,
+    nationId: 'A' as string | null,
+    slot: 0,
+    planets: [planet('p-test', 0)],
+    q: 1,
+    r: 0,
+    map: discMap(3, 'plain'),
+    pieces: [] as LivePiece[],
+  };
+
+  it('produces exactly the arguments place_piece() takes, layer included', () => {
+    const intent = placementIntent(base);
+    expect(intent).toEqual({
+      ok: true,
+      args: {
+        p_kind: 'settlement',
+        p_id: 3,
+        p_planet_id: 'p-test',
+        p_q: 1,
+        p_r: 0,
+        p_layer: 2,
+      },
+    });
+  });
+
+  it('refuses without a signed-in nation', () => {
+    const intent = placementIntent({ ...base, nationId: null });
+    expect(intent.ok).toBe(false);
+    expect(intent.ok === false && intent.status.tone).toBe('notice');
+  });
+
+  it('refuses when no piece is selected', () => {
+    const intent = placementIntent({ ...base, piece: null });
+    expect(intent.ok).toBe(false);
+  });
+
+  it('refuses a tile with no planet row rather than inventing a planet_id', () => {
+    const intent = placementIntent({ ...base, planets: [] });
+    expect(intent.ok).toBe(false);
+    expect(intent.ok === false && intent.status.message).toContain('no planet row');
+  });
+
+  it('NEVER produces a call for terrain the server cannot check', () => {
+    const map = discMap(3, 'plain', { '1,0': 'ocean' });
+    const intent = placementIntent({ ...base, map });
+    expect(intent).toEqual({
+      ok: false,
+      status: { tone: 'notice', message: REFUSAL_MESSAGE['unbuildable-terrain'] },
+    });
+  });
+
+  it('refuses a cell outside the nation’s territory before calling the server', () => {
+    const pieces = live({ settlements: [settlement(9, 'A', { planet_id: 'p-test', q: 0, r: 0 })] });
+    const map = discMap(TERRITORY_RADIUS + 3, 'plain');
+    const intent = placementIntent({ ...base, map, pieces, q: TERRITORY_RADIUS + 2, r: 0 });
+    expect(intent).toEqual({
+      ok: false,
+      status: { tone: 'notice', message: REFUSAL_MESSAGE['outside-territory'] },
+    });
+  });
+
+  it('still lets the server have the last word on occupancy it can see', () => {
+    // A structure the client knows about is refused locally...
+    const pieces = live({ facilities: [facility(5, 'A', { planet_id: 'p-test', q: 1, r: 0 })] });
+    expect(placementIntent({ ...base, pieces }).ok).toBe(false);
+    // ...but a cell the client believes is free still goes to the server, which re-checks it.
+    expect(placementIntent({ ...base, pieces, q: 2, r: 0 }).ok).toBe(true);
+  });
+});
+
+describe('layerAt', () => {
+  it('reports the baked elevation tier of the clicked cell', () => {
+    expect(layerAt(discMap(2, 'plain'), 1, 0)).toBe(2);
+  });
+
+  it('falls back to layer 0 off the map rather than writing NaN', () => {
+    expect(layerAt(discMap(2, 'plain'), 40, 0)).toBe(0);
+  });
+});
+
+// ── Feedback ─────────────────────────────────────────────────────────────────
+
+describe('refusalStatus', () => {
+  it('reads a client refusal as a notice, never an error', () => {
+    for (const reason of Object.keys(REFUSAL_MESSAGE) as (keyof typeof REFUSAL_MESSAGE)[]) {
+      const status = refusalStatus(reason);
+      expect(status.tone).toBe('notice');
+      expect(status.message).toBe(REFUSAL_MESSAGE[reason]);
+    }
+  });
+});
+
+describe('statusFromRpc', () => {
+  it('treats SUCCESS as success and drops the marker from the visible text', () => {
+    expect(statusFromRpc('SUCCESS: placed')).toEqual({ tone: 'success', message: 'placed' });
+  });
+
+  it('treats a NOTICE as a refusal, not an error banner', () => {
+    expect(statusFromRpc('NOTICE: that cell is already occupied.')).toEqual({
+      tone: 'notice',
+      message: 'that cell is already occupied.',
+    });
+  });
+
+  it('treats CRITICAL ERROR as an error', () => {
+    expect(statusFromRpc('CRITICAL ERROR: that unit belongs to nation B.')).toEqual({
+      tone: 'error',
+      message: 'that unit belongs to nation B.',
+    });
+  });
+
+  it('keeps a message that merely contains a colon intact', () => {
+    expect(statusFromRpc('SUCCESS: placed at 1:2')).toMatchObject({ message: 'placed at 1:2' });
+  });
+
+  it('lets a transport/Postgres error win over the payload', () => {
+    expect(statusFromRpc('SUCCESS: placed', { message: 'permission denied' })).toEqual({
+      tone: 'error',
+      message: 'permission denied',
+    });
+  });
+
+  it('falls back to readable text when the server says nothing', () => {
+    // An empty payload is a completed call with nothing to report (classifyRpcMessage's
+    // rule), so it stays a success — but it still needs a sentence to show.
+    expect(statusFromRpc(null)).toEqual({
+      tone: 'success',
+      message: 'The piece is on the board.',
+    });
+    expect(statusFromRpc('')).toMatchObject({ tone: 'success' });
+  });
+
+  it('treats an unrecognised string as an error rather than quietly succeeding', () => {
+    expect(statusFromRpc('something went sideways')).toEqual({
+      tone: 'error',
+      message: 'something went sideways',
+    });
+  });
+});

@@ -1,0 +1,642 @@
+{
+  "planetId": "zy_test",
+  "tiles": [
+    {
+      "q": -5,
+      "r": 0,
+      "height": 0,
+      "layer": 0,
+      "type": "ocean"
+    },
+    {
+      "q": -5,
+      "r": 1,
+      "height": 0.7343999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 2,
+      "height": 0.28800000000000003,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 3,
+      "height": 0.5172,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 4,
+      "height": 0.6912,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -5,
+      "r": 5,
+      "height": 0,
+      "layer": 0,
+      "type": "ocean"
+    },
+    {
+      "q": -4,
+      "r": -1,
+      "height": 0.672,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 0,
+      "height": 0.8448,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 1,
+      "height": 0.7464,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 2,
+      "height": 0.6648,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 3,
+      "height": 0.5964,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 4,
+      "height": 0.0852,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -4,
+      "r": 5,
+      "height": 0.0732,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": -2,
+      "height": 0.7512000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": -1,
+      "height": 0.492,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 0,
+      "height": 0.8400000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 1,
+      "height": 0.8304,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 2,
+      "height": 0.6516,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 3,
+      "height": 0.5616,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 4,
+      "height": 0.1548,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -3,
+      "r": 5,
+      "height": 0.07919999999999999,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -3,
+      "height": 0.4728,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -2,
+      "height": 0.7595999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": -1,
+      "height": 1.032,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 0,
+      "height": 0.774,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 1,
+      "height": 0.7427999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 2,
+      "height": 0.49319999999999997,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 3,
+      "height": 0.19080000000000003,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 4,
+      "height": 0.1008,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -2,
+      "r": 5,
+      "height": 0.1344,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -4,
+      "height": 0.5448000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -3,
+      "height": 0.6564,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -2,
+      "height": 0.8256,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": -1,
+      "height": 1.0908,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 0,
+      "height": 0.9912000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 1,
+      "height": 0.6432,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 2,
+      "height": 0.798,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 3,
+      "height": 0.2556,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 4,
+      "height": 0.12,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": -1,
+      "r": 5,
+      "height": 0.1272,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -5,
+      "height": 0.246,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -4,
+      "height": 0.324,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -3,
+      "height": 0.6000000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -2,
+      "height": 0.35760000000000003,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": -1,
+      "height": 1.0104,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 0,
+      "height": 0.7223999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 1,
+      "height": 0.9336,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 2,
+      "height": 0.3384,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 3,
+      "height": 0.36119999999999997,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 4,
+      "height": 0.0852,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 0,
+      "r": 5,
+      "height": 0.0804,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -5,
+      "height": 0.5952,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -4,
+      "height": 0.09240000000000001,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -3,
+      "height": 0.0828,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -2,
+      "height": 0.1248,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": -1,
+      "height": 0.6204000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 0,
+      "height": 0.5628,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 1,
+      "height": 0.5556,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 2,
+      "height": 0.7584000000000001,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 3,
+      "height": 0.37560000000000004,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 1,
+      "r": 4,
+      "height": 0.084,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -5,
+      "height": 0.34800000000000003,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -4,
+      "height": 0.3588,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -3,
+      "height": 0.378,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -2,
+      "height": 0.8304,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": -1,
+      "height": 0.7547999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 0,
+      "height": 0.7847999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 1,
+      "height": 1.5816,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 2,
+      "height": 1.1592,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 2,
+      "r": 3,
+      "height": 0.8772,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -5,
+      "height": 0.2952,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -4,
+      "height": 0.8459999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -3,
+      "height": 0.8208,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -2,
+      "height": 0.8699999999999999,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": -1,
+      "height": 1.2120000000000002,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 0,
+      "height": 1.8252000000000002,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 1,
+      "height": 2.3688,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 3,
+      "r": 2,
+      "height": 1.3944,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -5,
+      "height": 0.4884,
+      "layer": 0,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -4,
+      "height": 0.744,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -3,
+      "height": 0.7764,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -2,
+      "height": 1.572,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": -1,
+      "height": 1.4016,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": 0,
+      "height": 1.7159999999999997,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 4,
+      "r": 1,
+      "height": 2.1084,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -5,
+      "height": 0,
+      "layer": 0,
+      "type": "ocean"
+    },
+    {
+      "q": 5,
+      "r": -4,
+      "height": 0.744,
+      "layer": 1,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -3,
+      "height": 1.8384,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -2,
+      "height": 1.5156,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": -1,
+      "height": 1.5396,
+      "layer": 2,
+      "type": "mountain"
+    },
+    {
+      "q": 5,
+      "r": 0,
+      "height": 0,
+      "layer": 0,
+      "type": "ocean"
+    }
+  ]
+}

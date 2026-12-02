@@ -1,0 +1,16 @@
+{
+    "compilerOptions": {
+      "composite": true,
+      // Never emit vite.config.js beside the source: Vite resolves vite.config.js
+      // BEFORE vite.config.ts, so a compiled leftover silently becomes the live
+      // config and edits to the .ts stop taking effect (it pinned an old `base`
+      // through 2026-12-02).
+      "noEmit": true,
+      "skipLibCheck": true,
+      "module": "ESNext",
+      "moduleResolution": "bundler",
+      "allowSyntheticDefaultImports": true,
+      "strict": true
+    },
+    "include": ["vite.config.ts"]
+}

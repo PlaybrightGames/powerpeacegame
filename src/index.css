@@ -1,0 +1,43 @@
+/* App-wide base styles. Imported once from main.tsx.
+   Component styling lives in src/styles/*.css or inline; only cross-cutting rules
+   belong here. */
+
+/* ---------------------------------------------------------------------------
+   Tab buttons (main dashboard nav + the Economy sub-tabs).
+
+   Playtest bug: "once clicked, that tab label looks highlighted and stays that way
+   unless the page is totally refreshed."
+
+   Two separate causes, both fixed here:
+
+   1. RETAINED FOCUS. Clicking a <button> leaves it as document.activeElement
+      indefinitely — nothing else on these panels takes focus, so the ring sits there
+      until a reload resets focus to <body>. Chromium hides it via :focus-visible
+      heuristics, but Safari and Firefox (and Chromium with Full Keyboard Access) will
+      paint a ring on a mouse click.
+
+   2. TEXT SELECTION. A double-click on a tab label selects the word and leaves a
+      selection highlight behind, which also survives until you click elsewhere.
+
+   The fix is NOT `outline: none` everywhere — that would strip the focus indicator
+   keyboard users need (WCAG 2.4.7). Mouse clicks get no ring; keyboard focus gets a
+   deliberately visible one.
+--------------------------------------------------------------------------- */
+.tab-button {
+  /* Stops a double-click from leaving a selection highlight on the label. */
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Mouse/touch activation: no lingering ring. */
+.tab-button:focus {
+  outline: none;
+}
+
+/* Keyboard activation: an unmistakable ring. Offset so it reads clearly against
+   the active tab's own background rather than blending into it. */
+.tab-button:focus-visible {
+  outline: 2px solid #00ff88;
+  outline-offset: 2px;
+  border-radius: 10px;
+}

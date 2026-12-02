@@ -1,0 +1,68 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  loadBoardSettings,
+  saveBoardSettings,
+  clampSpinSpeed,
+  DEFAULT_BOARD_SETTINGS,
+  MAX_SPIN_SPEED,
+} from './boardSettings';
+
+describe('clampSpinSpeed', () => {
+  it('clamps into [0, MAX_SPIN_SPEED]', () => {
+    expect(clampSpinSpeed(-1)).toBe(0);
+    expect(clampSpinSpeed(0.3)).toBe(0.3);
+    expect(clampSpinSpeed(99)).toBe(MAX_SPIN_SPEED);
+  });
+
+  it('treats non-finite input as stopped', () => {
+    expect(clampSpinSpeed(NaN)).toBe(0);
+    expect(clampSpinSpeed(Infinity)).toBe(0);
+    expect(clampSpinSpeed(-Infinity)).toBe(0);
+  });
+});
+
+describe('load/save board settings', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('returns defaults when nothing is stored (no reduced-motion in jsdom)', () => {
+    expect(loadBoardSettings()).toEqual(DEFAULT_BOARD_SETTINGS);
+  });
+
+  it('round-trips saved settings', () => {
+    const custom = {
+      spinSpeed: 0,
+      showStars: false,
+      showLabels: false,
+      showClock: false,
+      showGauge: false,
+      placementCollapsed: true,
+    };
+    saveBoardSettings(custom);
+    expect(loadBoardSettings()).toEqual(custom);
+  });
+
+  it('merges partial saved values over defaults', () => {
+    localStorage.setItem('board.settings', JSON.stringify({ showStars: false }));
+    const s = loadBoardSettings();
+    expect(s.showStars).toBe(false);
+    expect(s.spinSpeed).toBe(DEFAULT_BOARD_SETTINGS.spinSpeed);
+    expect(s.showLabels).toBe(DEFAULT_BOARD_SETTINGS.showLabels);
+  });
+
+  it('clamps an out-of-range stored spinSpeed', () => {
+    localStorage.setItem('board.settings', JSON.stringify({ spinSpeed: 5 }));
+    expect(loadBoardSettings().spinSpeed).toBe(MAX_SPIN_SPEED);
+  });
+
+  it('migrates the legacy board.spinSpeed key', () => {
+    localStorage.setItem('board.spinSpeed', '0');
+    expect(loadBoardSettings().spinSpeed).toBe(0);
+  });
+
+  it('survives corrupt JSON by falling back to defaults', () => {
+    localStorage.setItem('board.settings', '{not json');
+    expect(loadBoardSettings()).toEqual(DEFAULT_BOARD_SETTINGS);
+  });
+});

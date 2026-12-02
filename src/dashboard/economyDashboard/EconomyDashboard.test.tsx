@@ -1,0 +1,168 @@
+// Tests for the Economy sub-tab bar.
+//
+// Playtest bug: "once clicked, that tab label looks highlighted and stays that way
+// unless the page is totally refreshed."
+//
+// These tabs were clickable <div>s. Two consequences: a double-click selected the label
+// text and left a selection highlight behind, and the tabs could not be reached from the
+// keyboard at all. They are now real <button>s carrying the `tab-button` class, which
+// suppresses the mouse focus ring and text selection while keeping a visible
+// :focus-visible ring for keyboard users (see src/index.css).
+//
+// The visual half of the fix lives in CSS and cannot be asserted in jsdom, so what is
+// pinned here is the part that CAN regress silently in JSX: element type, the class that
+// carries the styling, keyboard operability, and which tab is marked current.
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, it, expect, vi } from 'vitest';
+import { axe } from '../../test/axe';
+
+vi.mock('../../GameContext', () => ({ useGameData: vi.fn(() => ({})) }));
+vi.mock('../../supabaseClient', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
+
+// Heavy data-driven children are stubbed so only the tab bar renders.
+vi.mock('./NationalResourceFlowTable', () => ({ NationalResourceFlowTable: () => null }));
+vi.mock('./FacilityTable', () => ({ FacilityTable: () => <div>Facilities panel</div> }));
+vi.mock('./SettlementsTable', () => ({ SettlementsTable: () => <div>Settlements panel</div> }));
+vi.mock('./ShipmentsTable', () => ({ ShipmentsTable: () => <div>Shipments panel</div> }));
+vi.mock('./WorkerTable', () => ({ WorkersTable: () => <div>Workers panel</div> }));
+vi.mock('./ShipmentsNew', () => ({ ShipmentsNew: () => null }));
+vi.mock('../storeDashboard/StoreDashboard', () => ({ default: () => null }));
+
+import EconomyDashboard from './EconomyDashboard';
+
+const TABS = ['Facilities', 'Settlements', 'Shipments', 'Workers'];
+
+describe('EconomyDashboard sub-tabs', () => {
+  it('renders every tab as a real button, not a clickable div', () => {
+    render(<EconomyDashboard />);
+    for (const tab of TABS) {
+      const el = screen.getByRole('button', { name: tab });
+      expect(el.tagName).toBe('BUTTON');
+    }
+  });
+
+  it('gives each tab the tab-button class that suppresses the sticky highlight', () => {
+    render(<EconomyDashboard />);
+    for (const tab of TABS) {
+      expect(screen.getByRole('button', { name: tab })).toHaveClass('tab-button');
+    }
+  });
+
+  it('marks only the active tab as current', async () => {
+    const user = userEvent.setup();
+    render(<EconomyDashboard />);
+
+    expect(screen.getByRole('button', { name: 'Facilities' })).toHaveAttribute('aria-current', 'page');
+
+    await user.click(screen.getByRole('button', { name: 'Settlements' }));
+
+    expect(screen.getByRole('button', { name: 'Settlements' })).toHaveAttribute('aria-current', 'page');
+    // The previously active tab must give the marker up — two "current" tabs was the
+    // shape of the reported bug.
+    expect(screen.getByRole('button', { name: 'Facilities' })).not.toHaveAttribute('aria-current');
+  });
+
+  it('switches panels on click', async () => {
+    const user = userEvent.setup();
+    render(<EconomyDashboard />);
+
+    expect(screen.getByText('Facilities panel')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Workers' }));
+    expect(screen.getByText('Workers panel')).toBeInTheDocument();
+    expect(screen.queryByText('Facilities panel')).not.toBeInTheDocument();
+  });
+
+  it('is operable from the keyboard, which clickable divs never were', async () => {
+    const user = userEvent.setup();
+    render(<EconomyDashboard />);
+
+    await user.tab(); // first focusable element is the first tab
+    expect(screen.getByRole('button', { name: 'Facilities' })).toHaveFocus();
+
+    await user.tab();
+    const settlements = screen.getByRole('button', { name: 'Settlements' });
+    expect(settlements).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    expect(settlements).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('has no WCAG A/AA accessibility violations', async () => {
+    const { container } = render(<EconomyDashboard />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('EconomyDashboard tab styling', () => {
+  // The root cause of the sticky highlight. React patches individual style properties
+  // on re-render; if the inactive style declares the `background` shorthand and the
+  // active style declares the `backgroundColor` longhand, deactivating a tab asks React
+  // to drop the longhand while the shorthand is still set. That is a documented
+  // conflict (React logs a warning) and the removal does not reliably repaint, so the
+  // old tab keeps its grey background until the page is reloaded.
+  it('uses backgroundColor rather than the background shorthand, so deactivation repaints', async () => {
+    const user = userEvent.setup();
+    render(<EconomyDashboard />);
+
+    const facilities = screen.getByRole('button', { name: 'Facilities' });
+    const settlements = screen.getByRole('button', { name: 'Settlements' });
+
+    // Active tab is grey. (Not asserting `.style.background` is empty — jsdom's CSSOM
+    // reflects the shorthand back from the longhand, so that would test jsdom, not us.
+    // The real proof is that deactivation below actually repaints.)
+    expect(facilities.style.backgroundColor).toBe('rgb(51, 51, 51)');
+
+    await user.click(settlements);
+
+    // The deactivated tab must actually go transparent — not merely lose aria-current.
+    expect(facilities.style.backgroundColor).toBe('transparent');
+    expect(settlements.style.backgroundColor).toBe('rgb(51, 51, 51)');
+  });
+
+  it('logs no React style-conflict warning when switching tabs', async () => {
+    const warn = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<EconomyDashboard />);
+
+    await user.click(screen.getByRole('button', { name: 'Shipments' }));
+    await user.click(screen.getByRole('button', { name: 'Facilities' }));
+
+    const conflict = warn.mock.calls.find(c => String(c[0]).includes('conflicting property'));
+    expect(conflict).toBeUndefined();
+    warn.mockRestore();
+  });
+});
+
+describe('EconomyDashboard — opening at a sub-tab the rail asked for', () => {
+  it('defaults to Facilities when nothing asked for a tab', () => {
+    render(<EconomyDashboard />);
+    expect(screen.getByText('Facilities panel')).toBeInTheDocument();
+  });
+
+  it('opens on Shipments when the Operations rail links to it', () => {
+    // The founder's bug: "View all shipments" opened the Facilities table.
+    render(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+    expect(screen.getByText('Shipments panel')).toBeInTheDocument();
+    expect(screen.queryByText('Facilities panel')).not.toBeInTheDocument();
+  });
+
+  it('still lets you change tabs afterwards', async () => {
+    const user = userEvent.setup();
+    render(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+    await user.click(screen.getByRole('button', { name: 'Workers' }));
+    expect(screen.getByText('Workers panel')).toBeInTheDocument();
+  });
+
+  it('re-applies when the SAME tab is asked for again', async () => {
+    // A fresh request object per click is what makes the second ask work: the player opened
+    // Shipments, browsed to Facilities, and clicked the same link again.
+    const user = userEvent.setup();
+    const { rerender } = render(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+    await user.click(screen.getByRole('button', { name: 'Facilities' }));
+    expect(screen.getByText('Facilities panel')).toBeInTheDocument();
+
+    rerender(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+    expect(screen.getByText('Shipments panel')).toBeInTheDocument();
+  });
+});

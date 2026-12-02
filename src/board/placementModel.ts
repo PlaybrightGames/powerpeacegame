@@ -1,0 +1,406 @@
+/**
+ * placementModel.ts — the pure decision layer behind LIVE piece placement on `/board`.
+ *
+ * `livePieces.ts` reads the database onto the board; this module is the other direction:
+ * everything the board must decide BEFORE it asks the server to write a position, plus how
+ * the server's answer is turned into something a person can read. No React, no three.js and
+ * no Supabase here, so every rule below is unit-testable.
+ *
+ * THE SPLIT OF RESPONSIBILITY (read this before changing anything):
+ *   - `src/lib/placement.ts` owns the RULES (`canPlace`, `isBuildable`, `buildTerritory`,
+ *     `cellKey`). It is not reimplemented here — this module only assembles its inputs.
+ *   - `place_piece()` (migration 20260817231000) owns OWNERSHIP and structure-vs-structure
+ *     OCCUPANCY. It cannot see terrain: terrain lives in the baked mapData, client-side only.
+ *     So the client must run `canPlace()` first; the server is the tamper guard, not the
+ *     rules engine.
+ *   - `classifyRpcMessage` (`src/lib/rpcStatus.ts`) owns SEVERITY. A `NOTICE:` from the
+ *     server ("that cell is already occupied") is a refusal, not an error banner.
+ *
+ * OPEN GAME-DESIGN QUESTIONS this module has to touch (flagged, not silently decided):
+ *   - {@link TERRITORY_RADIUS} — how far territory spreads from an anchor. A placeholder.
+ *   - {@link territoryAnchors} treats a nation's placed SETTLEMENTS as its anchors (the
+ *     "flag" entity does not exist in the schema yet).
+ *   - a nation with no anchors on a non-frontier planet has no territory there at all, so
+ *     the gate is not applied to its first piece — otherwise the very first placement on a
+ *     home planet would be impossible. See {@link placeContextFor}.
+ */
+import type { Facility, Planet, Settlement, Unit } from '../types';
+import type { Axial } from '../lib/hex';
+import type { PlanetMap } from '../lib/mapData';
+import {
+  buildTerritory,
+  canPlace,
+  cellKey,
+  type PlaceContext,
+  type PlaceResult,
+} from '../lib/placement';
+import { classifyRpcMessage, type RpcSeverity } from '../lib/rpcStatus';
+import { PIECE_KIND_LABEL, type LivePiece, type PieceKind } from './livePieces';
+
+// ── The player's own unplaced pieces ─────────────────────────────────────────
+
+/** One of the player's pieces that exists in the database but is not on the board yet. */
+export interface PlaceablePiece {
+  /** Stable key — `global_id` is only unique per table, so the kind is part of it. */
+  key: string;
+  kind: PieceKind;
+  /** The row's `global_id`, i.e. `place_piece(p_id)`. */
+  globalId: number;
+  /** DB type key (`unit_type` / `facility_type` / `settlement_type`). */
+  typeKey: string | null;
+  /** What the selector shows, e.g. `Truck #12`. */
+  label: string;
+}
+
+/** The rows the selector reads, as `useGameData()` hands them over. */
+export interface PlaceableInput {
+  units: readonly Unit[];
+  facilities: readonly Facility[];
+  settlements: readonly Settlement[];
+  /**
+   * The signed-in nation. Rows owned by anyone else are dropped — the context already
+   * filters by nation, so this is a second belt on top of RLS, not the primary gate.
+   * `null`/omitted keeps every row (used by tests and by the admin view of the data).
+   */
+  nationId?: string | null;
+}
+
+/**
+ * True when a row carries NO board position. All four position columns are nullable and
+ * "never placed" is the normal state, so this is the common case rather than an edge one.
+ * Deliberately the exact complement of what `livePieces()` will draw: a row is placed when
+ * it has a planet and integer `q`/`r`.
+ */
+function isUnplaced(row: { planet_id: string | null; q: number | null; r: number | null }): boolean {
+  const placed =
+    typeof row.planet_id === 'string' &&
+    row.planet_id.length > 0 &&
+    Number.isInteger(row.q) &&
+    Number.isInteger(row.r);
+  return !placed;
+}
+
+/** `Truck #12` — the type key when the row has one, else the kind. */
+export function pieceLabel(kind: PieceKind, typeKey: string | null, globalId: number): string {
+  const name = typeKey && typeKey.length > 0 ? typeKey : PIECE_KIND_LABEL[kind];
+  return `${name} #${globalId}`;
+}
+
+const ownedBy = (owner: string | null | undefined, nationId: string | null | undefined): boolean =>
+  !nationId || owner === nationId;
+
+/**
+ * Every piece the player owns that has no board position yet, in a single list.
+ *
+ * Ordering matches `livePieces()` — settlements, then facilities, then units, each in the
+ * order the context supplied them — so the selector doesn't reshuffle on every refetch.
+ */
+export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
+  const { nationId } = input;
+  const out: PlaceablePiece[] = [];
+
+  for (const s of input.settlements ?? []) {
+    if (!isUnplaced(s) || !ownedBy(s.owner_nation, nationId)) continue;
+    const typeKey = typeof s.settlement_type === 'string' ? s.settlement_type : null;
+    out.push({
+      key: `settlement:${s.global_id}`,
+      kind: 'settlement',
+      globalId: s.global_id,
+      typeKey,
+      label: pieceLabel('settlement', typeKey, s.global_id),
+    });
+  }
+
+  for (const f of input.facilities ?? []) {
+    if (!isUnplaced(f) || !ownedBy(f.owner_nation, nationId)) continue;
+    const typeKey = typeof f.facility_type === 'string' ? f.facility_type : null;
+    out.push({
+      key: `facility:${f.global_id}`,
+      kind: 'facility',
+      globalId: f.global_id,
+      typeKey,
+      label: pieceLabel('facility', typeKey, f.global_id),
+    });
+  }
+
+  for (const u of input.units ?? []) {
+    if (!isUnplaced(u) || !ownedBy(u.nation_id, nationId)) continue;
+    const typeKey = typeof u.unit_type === 'string' ? u.unit_type : null;
+    out.push({
+      key: `unit:${u.global_id}`,
+      kind: 'unit',
+      globalId: u.global_id,
+      typeKey,
+      label: pieceLabel('unit', typeKey, u.global_id),
+    });
+  }
+
+  return out;
+}
+
+// ── Where a click may land ───────────────────────────────────────────────────
+
+/** The planet occupying a board slot, or null when the DB has no row for it. */
+export function planetForSlot(planets: readonly Planet[], slot: number): Planet | null {
+  for (const p of planets ?? []) {
+    if (p && typeof p.planet_id === 'string' && p.slot === slot) return p;
+  }
+  return null;
+}
+
+/**
+ * Cells a structure may not be placed on — mirrors `place_piece()`'s occupancy check, which
+ * blocks structure-on-structure only. Units are deliberately excluded there (the hosting
+ * model lets a unit share a cell with what it rides in), so they are excluded here too;
+ * checking them client-side would refuse placements the server would happily accept.
+ */
+export function occupiedStructureCells(pieces: readonly LivePiece[]): Set<string> {
+  const cells = new Set<string>();
+  for (const p of pieces ?? []) {
+    if (p.kind === 'unit') continue;
+    cells.add(cellKey(p.q, p.r));
+  }
+  return cells;
+}
+
+/**
+ * How far (in hex cells) a nation's territory spreads from each anchor.
+ *
+ * PLACEHOLDER — pending game design. It is a named constant in one place precisely so the
+ * founder can set the real number without hunting through the renderer.
+ */
+export const TERRITORY_RADIUS = 3;
+
+/**
+ * A nation's territory anchors on one planet: the settlements it already has there.
+ *
+ * The design note says territory spreads from "flag + settlements"; there is no flag entity
+ * in the schema, so settlements are the anchors today. Facilities are NOT anchors — a mine
+ * does not claim land.
+ */
+export function territoryAnchors(
+  pieces: readonly LivePiece[],
+  nationId: string | null | undefined,
+): Axial[] {
+  const anchors: Axial[] = [];
+  for (const p of pieces ?? []) {
+    if (p.kind !== 'settlement') continue;
+    if (nationId && p.nationId !== nationId) continue;
+    anchors.push({ q: p.q, r: p.r });
+  }
+  return anchors;
+}
+
+/** Everything needed to judge one click on one planet. */
+export interface PlaceContextInput {
+  /** The planet's baked/generated terrain — the only place terrain exists. */
+  map: PlanetMap;
+  /** The live pieces already drawn on THIS planet (occupancy + territory anchors). */
+  pieces: readonly LivePiece[];
+  /** The placing nation. */
+  nationId: string | null | undefined;
+  /** `planets.is_frontier` — an open body (the moon) that anyone may build on. */
+  frontier: boolean;
+}
+
+/**
+ * Assemble the {@link PlaceContext} `canPlace()` consumes: terrain from the map, occupancy
+ * from the live structures, territory from the nation's own settlements.
+ *
+ * The territory gate is omitted (i.e. unrestricted) in two cases:
+ *   - the planet is a frontier body — `buildTerritory({frontier})` already returns "always
+ *     true", and this is the DB's own `is_frontier` flag, not a guess;
+ *   - the nation has no anchor on this planet yet. Its territory there is the empty set, so
+ *     gating would make the FIRST placement on a home planet impossible and there would be
+ *     no way to ever acquire an anchor. Flagged as an open design question at the top of
+ *     this file rather than treated as settled.
+ */
+export function placeContextFor(input: PlaceContextInput): PlaceContext {
+  const occupied = occupiedStructureCells(input.pieces);
+  if (input.frontier) return { map: input.map, occupied };
+  const anchors = territoryAnchors(input.pieces, input.nationId);
+  if (anchors.length === 0) return { map: input.map, occupied };
+  return {
+    map: input.map,
+    occupied,
+    inTerritory: buildTerritory({ anchors, radius: TERRITORY_RADIUS }),
+  };
+}
+
+/**
+ * The client-side gate: may this piece go on cell `(q, r)`? Thin on purpose — the rules are
+ * `canPlace()`'s, this only wires the context up. Must pass before the RPC is issued.
+ */
+export function checkPlacement(q: number, r: number, input: PlaceContextInput): PlaceResult {
+  return canPlace(q, r, placeContextFor(input));
+}
+
+/** The elevation tier to store with a placement — the baked layer of the cell landed on. */
+export function layerAt(map: PlanetMap, q: number, r: number): number {
+  return map.tileAt(q, r)?.layer ?? 0;
+}
+
+// ── One click → either a refusal or an RPC call ──────────────────────────────
+
+/** Exactly the arguments `place_piece(p_kind, p_id, p_planet_id, p_q, p_r, p_layer)` takes. */
+export interface PlacePieceArgs {
+  p_kind: PieceKind;
+  p_id: number;
+  p_planet_id: string;
+  p_q: number;
+  p_r: number;
+  p_layer: number;
+}
+
+/** Everything one click on the board carries. */
+export interface PlacementIntentInput {
+  /** The piece the player chose, or null if they chose none. */
+  piece: PlaceablePiece | null;
+  /** The signed-in nation, or null when nobody is signed in. */
+  nationId: string | null | undefined;
+  /** Board slot clicked, and the planets table (the slot's `planet_id` comes from there). */
+  slot: number;
+  planets: readonly Planet[];
+  /** The clicked cell and that planet's terrain. */
+  q: number;
+  r: number;
+  map: PlanetMap;
+  /** Live pieces already on THAT planet (occupancy + territory anchors). */
+  pieces: readonly LivePiece[];
+}
+
+/** Either "don't call the server, here's why" or "call it with exactly these arguments". */
+export type PlacementIntent =
+  | { ok: false; status: PlacementStatus }
+  | { ok: true; args: PlacePieceArgs };
+
+/**
+ * Decide what one click means, without performing it.
+ *
+ * This is the guarantee the whole write path rests on: **no RPC is ever produced for a cell
+ * `canPlace()` refuses**. Terrain and territory are invisible to `place_piece()` — the
+ * database has no terrain — so if this ordering is ever broken, the server will cheerfully
+ * put a factory in the ocean. Keeping the decision here (rather than inline in the click
+ * handler) is what makes that ordering testable.
+ */
+export function placementIntent(input: PlacementIntentInput): PlacementIntent {
+  const { piece, nationId, slot, planets, q, r, map, pieces } = input;
+
+  if (!nationId) {
+    return {
+      ok: false,
+      status: { tone: 'notice', message: 'Sign in to place your pieces on the board.' },
+    };
+  }
+  if (!piece) {
+    return {
+      ok: false,
+      status: { tone: 'notice', message: 'Pick one of your pieces first, then click a cell.' },
+    };
+  }
+
+  const planet = planetForSlot(planets, slot);
+  if (!planet) {
+    return {
+      ok: false,
+      status: {
+        tone: 'notice',
+        message: 'This tile has no planet row in the database, so nothing can be placed on it.',
+      },
+    };
+  }
+
+  const verdict = checkPlacement(q, r, {
+    map,
+    pieces,
+    nationId,
+    frontier: planet.is_frontier,
+  });
+  if (!verdict.ok) return { ok: false, status: refusalStatus(verdict.reason) };
+
+  return {
+    ok: true,
+    args: {
+      p_kind: piece.kind,
+      p_id: piece.globalId,
+      p_planet_id: planet.planet_id,
+      p_q: q,
+      p_r: r,
+      p_layer: layerAt(map, q, r),
+    },
+  };
+}
+
+// ── Feedback ─────────────────────────────────────────────────────────────────
+
+/** Why the client refused, in words. Keys are exactly `PlaceResult`'s reasons. */
+type Refusal = Extract<PlaceResult, { ok: false }>['reason'];
+
+export const REFUSAL_MESSAGE: Record<Refusal, string> = {
+  'off-map': 'That cell is off the edge of the planet.',
+  'unbuildable-terrain': 'That ground cannot be built on — pick land, not ocean or open space.',
+  occupied: 'Another structure already stands on that cell.',
+  'outside-territory':
+    'That cell is outside your territory. Territory spreads from your settlements.',
+};
+
+/**
+ * How a placement outcome is shown. The tone reuses the app's RPC severities, so a server
+ * `NOTICE:` and a client refusal read the same way — both are "we did not place it", not
+ * "something broke".
+ */
+export interface PlacementStatus {
+  tone: RpcSeverity;
+  message: string;
+}
+
+/** Tone in words, so the status never depends on colour alone (WCAG 1.4.1). */
+export const TONE_LABEL: Record<RpcSeverity, string> = {
+  success: 'Placed',
+  notice: 'Not placed',
+  error: 'Placement failed',
+};
+
+/** A client-side refusal, phrased for the player. Never reaches the server. */
+export function refusalStatus(reason: Refusal): PlacementStatus {
+  return { tone: 'notice', message: REFUSAL_MESSAGE[reason] };
+}
+
+/**
+ * Strip the severity marker the game's RPCs prefix their payload with, for DISPLAY only.
+ * Severity itself always comes from `classifyRpcMessage` — this never decides anything.
+ */
+function withoutMarker(text: string): string {
+  const colon = text.indexOf(':');
+  if (colon === -1) return text.trim();
+  const marker = text.slice(0, colon).trim();
+  // Only a bare ALL-CAPS marker ("SUCCESS", "CRITICAL ERROR") is chrome; anything else is
+  // part of the sentence and must survive intact.
+  if (!/^[A-Z ]+$/.test(marker)) return text.trim();
+  return text.slice(colon + 1).trim();
+}
+
+const FALLBACK_MESSAGE: Record<RpcSeverity, string> = {
+  success: 'The piece is on the board.',
+  notice: 'The server did not place the piece.',
+  error: 'The server refused the placement.',
+};
+
+/**
+ * Turn `place_piece()`'s answer into a status line.
+ *
+ * `error` is the transport/Postgres error Supabase returns separately; when it is present
+ * the call never ran, so it wins. Otherwise the payload's severity decides — via
+ * `classifyRpcMessage`, never by matching strings here.
+ */
+export function statusFromRpc(
+  data: unknown,
+  error?: { message?: string } | null,
+): PlacementStatus {
+  if (error) {
+    return { tone: 'error', message: error.message || FALLBACK_MESSAGE.error };
+  }
+  const tone = classifyRpcMessage(data);
+  const text = typeof data === 'string' ? withoutMarker(data) : '';
+  return { tone, message: text.length > 0 ? text : FALLBACK_MESSAGE[tone] };
+}
