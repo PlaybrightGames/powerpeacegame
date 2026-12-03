@@ -16,6 +16,9 @@
   max-height: 100%;
   overflow: hidden; /* Absolutely no outer spilling allowed */
   height: calc(100vh - 80px);
+  /* A grid item will not shrink below its content without this, which would push the store
+     wider than its column and straight back under the `overflow: hidden` above. */
+  min-width: 0;
 }
 
 .store-container *, 
@@ -26,6 +29,8 @@
 
 .store-header {
     display: flex;
+    /* "Build a [unit] at [factory] (?)" is five items on one line; on a phone it needs more. */
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     font-size: 1.25rem;
@@ -70,7 +75,10 @@
   
   .card-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    /* `minmax(220px, …)` floors each track at 220px even when the container is narrower, so the
+       grid silently grows wider than its column and the cards are clipped. `min(220px, 100%)`
+       lets a track collapse to the container on a narrow screen instead. */
+    grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
     gap: 15px;
   }
   
