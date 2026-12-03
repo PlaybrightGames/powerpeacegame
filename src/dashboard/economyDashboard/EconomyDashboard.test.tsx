@@ -14,14 +14,15 @@
 // carries the styling, keyboard operability, and which tab is marked current.
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { axe } from '../../test/axe';
 
 vi.mock('../../GameContext', () => ({ useGameData: vi.fn(() => ({})) }));
 vi.mock('../../supabaseClient', () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
 
 // Heavy data-driven children are stubbed so only the tab bar renders.
-vi.mock('./NationalResourceFlowTable', () => ({ NationalResourceFlowTable: () => null }));
+// Renders a marker rather than null: whether this card is a column or a tab is now behaviour.
+vi.mock('./NationalResourceFlowTable', () => ({ NationalResourceFlowTable: () => <div>Resource balance card</div> }));
 vi.mock('./FacilityTable', () => ({ FacilityTable: () => <div>Facilities panel</div> }));
 vi.mock('./SettlementsTable', () => ({ SettlementsTable: () => <div>Settlements panel</div> }));
 vi.mock('./ShipmentsTable', () => ({ ShipmentsTable: () => <div>Shipments panel</div> }));
@@ -91,6 +92,90 @@ describe('EconomyDashboard sub-tabs', () => {
   it('has no WCAG A/AA accessibility violations', async () => {
     const { container } = render(<EconomyDashboard />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * The regression: this sub-nav was a fixed 30px-gap row at 16px type inside a column pinned to
+ * `width: 70%`, so in a small window it ran past its column and under the Operations rail. jsdom
+ * does no layout, so what is pinned here is the two properties that let it fit — the ones a later
+ * style tidy-up would quietly drop.
+ */
+describe('EconomyDashboard in a narrow window', () => {
+  it('lets the sub-tab row wrap rather than overflow its column', () => {
+    render(<EconomyDashboard />);
+    expect(screen.getByRole('button', { name: 'Facilities' }).parentElement).toHaveStyle({
+      flexWrap: 'wrap',
+    });
+  });
+
+  it('keeps each sub-tab a tappable size once the padding shrinks', () => {
+    render(<EconomyDashboard />);
+    for (const tab of TABS) {
+      expect(screen.getByRole('button', { name: tab })).toHaveStyle({ minHeight: '32px' });
+    }
+  });
+
+  it('does not pin the content column to a fraction of the width at every size', () => {
+    render(<EconomyDashboard />);
+    // A flat `70%` is 70% on a phone too, which is what squeezed the tables and left 30% of a
+    // small screen empty beside them. The column may cap itself on a wide screen; it may not
+    // refuse to use a narrow one.
+    const column = screen.getByRole('button', { name: 'Facilities' }).parentElement?.parentElement;
+    expect(column).not.toHaveStyle({ width: '70%' });
+  });
+});
+
+/**
+ * Below 800px of panel the resource card stops being a column and becomes the FIRST sub-tab,
+ * rather than stacking above the tables — "this should prevent them from stacking, which i think
+ * would confuse people" (founder, 2026-12-03).
+ *
+ * jsdom reports every width as 0, so these tests state one: the component measures its own root,
+ * not the window, because the Operations rail changes how much room the panel really has.
+ */
+describe('EconomyDashboard when the panel is too narrow for two columns', () => {
+  const realRect = HTMLElement.prototype.getBoundingClientRect;
+  const panelWidth = (width: number) => {
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      return { ...realRect.call(this), width } as DOMRect;
+    };
+  };
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = realRect;
+  });
+
+  it('offers Balance as the first tab, with Facilities straight after it', () => {
+    panelWidth(600);
+    render(<EconomyDashboard />);
+    const labels = screen
+      .getAllByRole('button')
+      .map((b) => b.textContent)
+      .filter((t): t is string => !!t && ['Balance', ...TABS].includes(t));
+    expect(labels.slice(0, 2)).toEqual(['Balance', 'Facilities']);
+  });
+
+  it('shows the resource card only once it is asked for, not stacked above the tables', async () => {
+    const user = userEvent.setup();
+    panelWidth(600);
+    render(<EconomyDashboard />);
+    // Opens on Facilities, as it does at every width.
+    expect(screen.queryByText('Resource balance card')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Balance' }));
+    expect(screen.getByText('Resource balance card')).toBeInTheDocument();
+  });
+
+  it('keeps the card as a column, and offers no Balance tab, when there is room', () => {
+    panelWidth(1200);
+    render(<EconomyDashboard />);
+    expect(screen.queryByRole('button', { name: 'Balance' })).not.toBeInTheDocument();
+    expect(screen.getByText('Resource balance card')).toBeInTheDocument();
+  });
+
+  it('treats an unmeasured panel as roomy rather than flashing the narrow layout', () => {
+    // jsdom's own 0 width, left alone on purpose.
+    render(<EconomyDashboard />);
+    expect(screen.queryByRole('button', { name: 'Balance' })).not.toBeInTheDocument();
   });
 });
 

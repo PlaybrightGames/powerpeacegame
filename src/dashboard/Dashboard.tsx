@@ -24,17 +24,43 @@ import { NotificationWindow } from './NotificationWindow';
 const LOADING_STYLE: React.CSSProperties = { textAlign: 'center', fontFamily: 'sans-serif', marginTop: '1rem', color: 'white' };
 /** Chrome that really is drawn, and so really should take the clicks over it. */
 const CHROME_SOLID: React.CSSProperties = { pointerEvents: 'auto' };
-const BANNER_STYLE: React.CSSProperties = { ...CHROME_SOLID, display: 'flex', alignItems: 'flex-start', backgroundColor: '#1a1a1a', paddingLeft: '10px', paddingBottom: '5px', color: 'white', fontFamily: 'sans-serif' };
-const COUNTDOWN_STYLE: React.CSSProperties = { borderRadius: '15px', backgroundColor: '#262626', padding: '8px 15px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '18px', fontWeight: 'bold', marginRight: 'auto' };
-const NATION_CARD_STYLE: React.CSSProperties = { borderRadius: '15px', backgroundColor: '#262626', padding: '8px 15px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '18px', fontWeight: 'bold', marginRight: '20px' };
-const TAB_CONTAINER_STYLE: React.CSSProperties = { display: 'flex', gap: '30px', alignItems: 'center', marginRight: '40px', marginTop: '5px' };
+/**
+ * The top bar WRAPS, and its spacing is fluid.
+ *
+ * It used to be one flex row that could not wrap, with fixed 30px gaps and 18px type. Laid out
+ * end to end that needs roughly 1,220px (1,340px with the admin button), so at half a laptop
+ * screen the right-hand end — Store, Contracts, Board, the notification bell — ran off the edge;
+ * and because <body> hid sideways overflow, it could not even be scrolled to. A nav the player
+ * cannot reach is a nav that is not there ("the user needs to access those to properly navigate
+ * the game", founder 2026-12-03).
+ *
+ * Two deliberate choices:
+ *
+ *   • `clamp()` rather than a breakpoint. The bar tightens CONTINUOUSLY as the window narrows and
+ *     only wraps once it genuinely cannot fit, so a wide window is left exactly as it was ("when I
+ *     make the window wide enough, the banners spread to fill which is good") and there is no
+ *     width at which the layout jumps.
+ *   • gap rather than margins. Margins on the children survived a wrap as dead space on the end of
+ *     a row; a gap only appears between things that are actually side by side.
+ *
+ * The board measures this bar's height itself (`navRef` below), so growing to a second row
+ * re-frames the board automatically — nothing here needs to tell it.
+ */
+const BANNER_STYLE: React.CSSProperties = { ...CHROME_SOLID, display: 'flex', flexWrap: 'wrap', alignItems: 'center', columnGap: 'clamp(8px, 1.5vw, 20px)', rowGap: '8px', backgroundColor: '#1a1a1a', padding: '6px clamp(8px, 1.5vw, 14px)', color: 'white', fontFamily: 'sans-serif' };
+/** `marginRight: auto` is what still throws the tabs to the right edge on a wide window. */
+const COUNTDOWN_STYLE: React.CSSProperties = { borderRadius: '15px', backgroundColor: '#262626', padding: '6px clamp(10px, 1.2vw, 15px)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'clamp(14px, 1.4vw, 18px)', fontWeight: 'bold', marginRight: 'auto', whiteSpace: 'nowrap' };
+const NATION_CARD_STYLE: React.CSSProperties = { borderRadius: '15px', backgroundColor: '#262626', padding: '6px clamp(10px, 1.2vw, 15px)', display: 'flex', alignItems: 'center', gap: '8px', fontSize: 'clamp(14px, 1.4vw, 18px)', fontWeight: 'bold', whiteSpace: 'nowrap' };
+const TAB_CONTAINER_STYLE: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 'clamp(4px, 1.2vw, 30px)', alignItems: 'center', justifyContent: 'flex-end' };
 // NOTE: both styles must use the SAME background property. Previously the inactive
 // style set the shorthand `background` while the active style set the longhand
 // `backgroundColor`. Switching tabs then asked React to remove `backgroundColor` while
 // `background` was still declared — a shorthand/longhand conflict React warns about,
 // where the removal does not reliably repaint. The result: the previously-active tab
 // kept its grey highlight until a full page reload. Keep both on `backgroundColor`.
-const TAB_STYLE: React.CSSProperties = { cursor: 'pointer', fontWeight: 'bold', fontSize: '16px', textTransform: 'uppercase', color: '#ffffff', padding: '5px 10px', border: 'none', backgroundColor: 'transparent', fontFamily: 'inherit', borderRadius: '10px' };
+// `minHeight` keeps every tab a 32px target once the padding shrinks — WCAG 2.2's 24x24 minimum
+// with room to spare, because these are tapped on a phone. `whiteSpace` stops CONTRACTS breaking
+// across two lines when the row is tight.
+const TAB_STYLE: React.CSSProperties = { cursor: 'pointer', fontWeight: 'bold', fontSize: 'clamp(13px, 1.1vw, 16px)', textTransform: 'uppercase', color: '#ffffff', padding: '6px clamp(6px, 0.9vw, 10px)', minHeight: '32px', whiteSpace: 'nowrap', border: 'none', backgroundColor: 'transparent', fontFamily: 'inherit', borderRadius: '10px' };
 const ACTIVE_TAB_STYLE: React.CSSProperties = { ...TAB_STYLE, backgroundColor: '#333333' };
 const DASHBOARD_CONTAINER: React.CSSProperties = { width: '100%', padding: '0px', boxSizing: 'border-box', height: '100%' };
 // The shell body: panel on the left, permanent operations rail on the right. `minWidth: 0`
@@ -55,7 +81,7 @@ const PANEL_COLUMN_STYLE: React.CSSProperties = { ...DASHBOARD_CONTAINER, ...CHR
  * chrome below takes them back with `pointerEvents: 'auto'`.
  */
 const CHROME_LAYER_STYLE: React.CSSProperties = { position: 'relative', zIndex: 1, pointerEvents: 'none' };
-const ADMIN_BTN_STYLE: React.CSSProperties = { backgroundColor: '#d97706', color: 'white', border: 'none', padding: '8px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', marginLeft: '10px' };
+const ADMIN_BTN_STYLE: React.CSSProperties = { backgroundColor: '#d97706', color: 'white', border: 'none', padding: '8px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', whiteSpace: 'nowrap' };
 const SELECT_STYLE: React.CSSProperties = { backgroundColor: '#333', color: 'white', border: '1px solid #555', borderRadius: '4px', padding: '2px 5px', fontSize: '14px', marginLeft: '10px' };
 
 function DashboardContent() {
@@ -172,7 +198,7 @@ function DashboardContent() {
           </div>
         
           <div style={COUNTDOWN_STYLE}>
-            <span style={{ color: '#888', fontSize: '12px', marginRight: '8px' }}>NEXT INTERVAL:</span>
+            <span style={{ color: '#888', fontSize: '12px' }}>NEXT INTERVAL:</span>
             <span style={{ color: timerString === '00:00' ? '#ff4d4d' : '#00ff88' }}>{timerString}</span>
           </div>
 
@@ -197,7 +223,7 @@ function DashboardContent() {
               type="button"
               aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
               aria-expanded={showNotifications}
-              style={{ position: 'relative', cursor: 'pointer', fontSize: '20px', marginLeft: '10px', border: 'none', background: 'transparent', padding: 0, color: 'inherit' }}
+              style={{ position: 'relative', cursor: 'pointer', fontSize: '20px', border: 'none', background: 'transparent', padding: '0 4px', minHeight: '32px', color: 'inherit' }}
               onClick={() => setShowNotifications(!showNotifications)}
             >
               🔔

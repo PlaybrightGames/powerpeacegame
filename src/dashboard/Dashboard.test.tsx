@@ -155,6 +155,40 @@ describe('Dashboard shell', () => {
     expect(screen.queryByRole('button', { name: 'Construct' })).not.toBeInTheDocument();
   });
 
+  /**
+   * The regression behind this: the nav was one flex row that could not wrap, so on a window
+   * narrower than about 1,220px its right-hand end — Store, Contracts, Board, the bell — ran off
+   * the edge, and `overflow-x: hidden` on <body> meant it could not even be scrolled to
+   * ("I still need to be able to access all the options when the window is smaller, including
+   * mobile", founder 2026-12-03).
+   *
+   * jsdom does no layout, so a test cannot see the wrap happen. What it CAN pin down is the two
+   * properties that make it possible, either of which silently un-fixes this if someone tidies
+   * the styles later.
+   */
+  describe('fitting a narrow window', () => {
+    it('lets the nav bar wrap instead of running off the edge', async () => {
+      await renderDashboard();
+      expect(screen.getByRole('navigation')).toHaveStyle({ flexWrap: 'wrap' });
+    });
+
+    it('lets the tab row itself wrap, not just the bar around it', async () => {
+      await renderDashboard();
+      // The tabs are the part that overflows; a bar that wraps around a rigid tab row fixes
+      // nothing, because the row stays one unbreakable block.
+      const tabRow = screen.getByRole('button', { name: 'Economy' }).parentElement;
+      expect(tabRow).toHaveStyle({ flexWrap: 'wrap' });
+    });
+
+    it('keeps every tab a tappable size once the padding shrinks', async () => {
+      await renderDashboard();
+      // WCAG 2.2 asks for 24x24 CSS px; these are tapped on a phone, so they hold at 32.
+      for (const tab of EXISTING_TABS) {
+        expect(screen.getByRole('button', { name: tab })).toHaveStyle({ minHeight: '32px' });
+      }
+    });
+  });
+
   it('opens on the Economy panel', async () => {
     await renderDashboard();
     expect(screen.getByText('Economy panel')).toBeInTheDocument();
@@ -256,6 +290,8 @@ describe('Dashboard shell', () => {
     it('links through to the full tables instead of managing anything', async () => {
       const user = userEvent.setup();
       await renderDashboard();
+      // The rail starts shut, so its links are behind the toggle.
+      await user.click(screen.getByRole('button', { name: /expand operations sidebar/i }));
 
       await user.click(screen.getByRole('button', { name: 'View all orders' }));
       expect(screen.getByText('Store panel')).toBeInTheDocument();

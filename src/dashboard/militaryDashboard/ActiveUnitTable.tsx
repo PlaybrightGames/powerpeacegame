@@ -961,7 +961,10 @@ const s: Record<string, React.CSSProperties> = {
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid #333', paddingBottom: '1rem' },
   searchField: { background: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '6px 12px', color: '#fff', fontSize: '0.8rem', outline: 'none', width: '180px' },
   title: { fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' },
-  tableWrap: { overflow: 'visible' },
+  // The table scrolls sideways on its own rather than dragging the whole panel with it. Safe to
+  // make a scroll container HERE — and only here — because this table's action menu is portalled
+  // to <body> (see the note above MENU_WIDTH), so nothing inside it needs to escape the box.
+  tableWrap: { overflowX: 'auto' },
   table: { borderCollapse: 'collapse' },
   th: { textAlign: 'left', padding: '0.6rem 1rem', fontSize: '0.7rem', textTransform: 'uppercase', color: '#555', borderBottom: '1px solid #333' },
   td: { padding: '0.8rem 1rem', borderBottom: '1px solid #222', fontSize: '0.9rem', verticalAlign: 'middle' },

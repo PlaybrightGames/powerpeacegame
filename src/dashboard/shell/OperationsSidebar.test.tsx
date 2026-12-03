@@ -1,7 +1,7 @@
 // The permanent operations rail: content, collapse behaviour, and accessibility.
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { axe } from '../../test/axe';
 
@@ -55,13 +55,14 @@ describe('OperationsSidebar', () => {
         x: 1024 - width, y: 0, toJSON: () => ({}),
       } as DOMRect);
 
-    flushAt(300);
-    window.dispatchEvent(new Event('resize'));
-    await waitFor(() => expect(onWidthChange).toHaveBeenLastCalledWith(300));
-
+    // Closed first, because that is now how it loads.
     flushAt(48);
-    await userEvent.click(screen.getByRole('button', { name: /collapse operations sidebar/i }));
+    window.dispatchEvent(new Event('resize'));
     await waitFor(() => expect(onWidthChange).toHaveBeenLastCalledWith(48));
+
+    flushAt(300);
+    await userEvent.click(screen.getByRole('button', { name: /expand operations sidebar/i }));
+    await waitFor(() => expect(onWidthChange).toHaveBeenLastCalledWith(300));
   });
 
   it('shows in-transit shipments without needing a tab change', () => {
@@ -111,30 +112,21 @@ describe('OperationsSidebar', () => {
   });
 
   describe('collapsing (the laptop-width fix)', () => {
-    it('starts expanded, with a real button reporting the state', async () => {
+    it('starts collapsed, with a real button reporting the state', async () => {
       render(<OperationsSidebar />);
-      const toggle = screen.getByRole('button', { name: /collapse operations sidebar/i });
+      const toggle = screen.getByRole('button', { name: /expand operations sidebar/i });
       expect(toggle.tagName).toBe('BUTTON');
-      expect(toggle).toHaveAttribute('aria-expanded', 'true');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
     });
 
-    it('hides the body and flips aria-expanded when collapsed', async () => {
-      const user = userEvent.setup();
+    it('hides the body while collapsed, and says so', async () => {
       render(<OperationsSidebar />);
-
-      await user.click(screen.getByRole('button', { name: /collapse operations sidebar/i }));
-
-      const toggle = screen.getByRole('button', { name: /expand operations sidebar/i });
-      expect(toggle).toHaveAttribute('aria-expanded', 'false');
       // `hidden`, not unmounted: aria-controls must keep pointing at a real element.
       expect(screen.queryByText('12 Steel')).not.toBeVisible();
     });
 
     it('keeps the counts readable while collapsed', async () => {
-      const user = userEvent.setup();
       render(<OperationsSidebar />);
-      await user.click(screen.getByRole('button', { name: /collapse operations sidebar/i }));
-
       // 2 shipments, 1 order still in production — a collapsed rail that says nothing
       // just costs a click.
       expect(screen.getByText('2 active shipments')).toBeInTheDocument();
@@ -142,23 +134,24 @@ describe('OperationsSidebar', () => {
       expect(screen.getByText('1 construction order')).toBeInTheDocument();
     });
 
-    it('re-expands', async () => {
+    it('expands, and collapses again', async () => {
       const user = userEvent.setup();
       render(<OperationsSidebar />);
-      await user.click(screen.getByRole('button', { name: /collapse operations sidebar/i }));
       await user.click(screen.getByRole('button', { name: /expand operations sidebar/i }));
       expect(screen.getByText('12 Steel')).toBeVisible();
+      await user.click(screen.getByRole('button', { name: /collapse operations sidebar/i }));
+      expect(screen.queryByText('12 Steel')).not.toBeVisible();
     });
 
     it('is operable from the keyboard', async () => {
       const user = userEvent.setup();
       render(<OperationsSidebar />);
-      const toggle = screen.getByRole('button', { name: /collapse operations sidebar/i });
+      const toggle = screen.getByRole('button', { name: /expand operations sidebar/i });
       toggle.focus();
       await user.keyboard('{Enter}');
-      expect(screen.getByRole('button', { name: /expand operations sidebar/i })).toHaveAttribute(
+      expect(screen.getByRole('button', { name: /collapse operations sidebar/i })).toHaveAttribute(
         'aria-expanded',
-        'false',
+        'true',
       );
     });
   });
@@ -214,6 +207,7 @@ describe('OperationsSidebar', () => {
       const user = userEvent.setup();
       const onOpenView = vi.fn();
       render(<OperationsSidebar onOpenView={onOpenView} />);
+      await user.click(screen.getByRole('button', { name: /expand operations sidebar/i }));
 
       // The Economy panel has sub-tabs and opens on Facilities by default, so asking for the VIEW
       // alone sent "View all shipments" to the wrong table (founder, 2026-11-29). It must name the
@@ -233,14 +227,46 @@ describe('OperationsSidebar', () => {
   });
 
   it('has no WCAG A/AA accessibility violations when expanded', async () => {
+    const user = userEvent.setup();
     const { container } = render(<OperationsSidebar onOpenView={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /expand operations sidebar/i }));
     expect(await axe(container)).toHaveNoViolations();
   });
 
   it('has no WCAG A/AA accessibility violations when collapsed', async () => {
-    const user = userEvent.setup();
     const { container } = render(<OperationsSidebar onOpenView={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: /collapse operations sidebar/i }));
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * The rail was a flat 300px whatever the window — most of the panel beside it on a laptop, wider
+ * than the whole screen on a phone, and the biggest single piece of the dashboard's sideways
+ * overflow. It now starts shut and stays shut until asked.
+ */
+describe('OperationsSidebar starts closed', () => {
+  const realWidth = window.innerWidth;
+  const setWindowWidth = (px: number) => {
+    Object.defineProperty(window, 'innerWidth', { value: px, configurable: true, writable: true });
+  };
+  afterEach(() => setWindowWidth(realWidth));
+
+  it('is collapsed on a wide window too, not just a narrow one', () => {
+    setWindowWidth(1440);
+    render(<OperationsSidebar />);
+    expect(screen.getByRole('button', { name: /Expand operations sidebar/ })).toBeInTheDocument();
+  });
+
+  it('stays open once the player opens it, even as the window changes', async () => {
+    const user = userEvent.setup();
+    setWindowWidth(1440);
+    render(<OperationsSidebar />);
+    await user.click(screen.getByRole('button', { name: /Expand operations sidebar/ }));
+    await act(async () => {
+      setWindowWidth(320);
+      window.dispatchEvent(new Event('resize'));
+    });
+    // A rail that re-closes itself after you open it is worse than one that never moves.
+    expect(screen.getByRole('button', { name: /Collapse operations sidebar/ })).toBeInTheDocument();
   });
 });

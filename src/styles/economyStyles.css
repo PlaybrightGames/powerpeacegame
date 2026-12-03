@@ -17,7 +17,8 @@
 .settlement-grid {
   display: grid;
   gap: 1rem;
-  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  /* min(..., 100%) so a phone gets one full-width card instead of a 380px column it cannot fit. */
+  grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr));
 }
 
 .settlement-card {
@@ -139,7 +140,7 @@
 
 .facility-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
   gap: 8px;
   margin-top: 8px;
 }
@@ -247,8 +248,8 @@
 .tooltip {
   visibility: hidden; opacity: 0; position: absolute; 
   top: 100%;
-  max-width: 500px;   
-  min-width: 350px; 
+  max-width: min(500px, calc(100vw - 24px));
+  min-width: min(350px, calc(100vw - 24px));
   border: 1px solid #444; 
   padding: 8px; 
   color: #f3f3f3;
@@ -265,8 +266,8 @@
 .tooltip-top {
   visibility: hidden; opacity: 0; position: absolute; 
   bottom: 100%;
-  max-width: 500px;   
-  min-width: 350px; 
+  max-width: min(500px, calc(100vw - 24px));
+  min-width: min(350px, calc(100vw - 24px));
   border: 1px solid #444; 
   padding: 8px; 
   color: #f3f3f3;
@@ -330,8 +331,8 @@
   transition: all 0.5s ease;
 
   /* SIZING: Keeps it wide enough for text while ignoring narrow parent columns */
-  width: 300px;
-  
+  width: min(300px, calc(100vw - 24px));
+
   padding: 15px;
   line-height: 1.3;
   overflow-y: auto;
@@ -347,6 +348,15 @@
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.6);
 }
 
+/*
+ * Two columns side by side — the national resource card, then the sub-tabs and their table.
+ *
+ * It WRAPS. As a rigid row it could not: the card carried a 520px floor and the column was a flat
+ * 70%, which together need about 1,800px before they stop overflowing, so every window smaller
+ * than that pushed the tables sideways off the screen. Both children now declare a flex basis
+ * instead (see EconomyDashboard.tsx and NationalResourceFlowTable.tsx), so they share the row
+ * while there is room for both and stack once there is not.
+ */
 .dashboard-root {
   background-color: #121212;
   min-height: 100vh;
@@ -354,6 +364,8 @@
   padding: 20px;
   box-sizing: border-box;
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
   gap: 20px;
 }
 
@@ -370,7 +382,9 @@
 .dashboard-column {
   flex: 1 1 450px;
   max-width: 450px;
-  min-width: 300px;
+  /* A hard 300px floor is wider than the content box on a phone, which is what pushed the
+     column off the screen rather than letting it shrink. */
+  min-width: min(300px, 100%);
 }
 
 .spacer-v {
@@ -400,7 +414,7 @@
   padding: 1.5rem;
   border-radius: var(--radius-lg);
   border: 1px solid #333;
-  width: 320px;
+  width: min(320px, calc(100vw - 32px));
   box-shadow: 0 10px 30px rgba(0,0,0,0.5);
 }
 
@@ -471,7 +485,7 @@
 .btn-secondary:hover { background-color: #444; }
 
 .modal-large {
-  width: 450px; /* Wider for the grid layout */
+  width: min(450px, calc(100vw - 32px)); /* Wider for the grid layout, but never wider than the screen */
 }
 
 .form-grid {

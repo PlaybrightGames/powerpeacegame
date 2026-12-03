@@ -28,6 +28,7 @@ const MAX_ROWS = 5; // enough to be useful; capped so the rail cannot outgrow th
 const RAIL_OPEN_PX = 300;
 const RAIL_CLOSED_PX = 48;
 
+
 const SR_ONLY: React.CSSProperties = {
   position: 'absolute',
   width: 1,
@@ -143,7 +144,18 @@ interface OperationsSidebarProps {
 }
 
 export default function OperationsSidebar({ onOpenView, onWidthChange }: OperationsSidebarProps) {
-  const [expanded, setExpanded] = useState(true);
+  /**
+   * Starts CLOSED, at every window size and on every refresh (founder, 2026-12-03).
+   *
+   * An open rail is a flat 300px whatever the window — most of the panel beside it on a laptop,
+   * wider than the whole screen on a phone. Opening it is a deliberate glance, not the state you
+   * should have to dismiss each time the page loads. The 48px collapsed rail still carries both
+   * counts, so nothing is hidden by starting shut.
+   *
+   * Deliberately NOT remembered between loads and NOT re-decided on resize: the player's choice
+   * lasts as long as the page, and a refresh is a fresh start.
+   */
+  const [expanded, setExpanded] = useState(false);
   const width = expanded ? RAIL_OPEN_PX : RAIL_CLOSED_PX;
   const asideRef = useRef<HTMLElement | null>(null);
   useEffect(() => {

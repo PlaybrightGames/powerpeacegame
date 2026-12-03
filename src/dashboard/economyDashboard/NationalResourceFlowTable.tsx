@@ -326,7 +326,14 @@ const s: Record<string, React.CSSProperties> = {
   // 14-row resource table consumed the whole box and the costs card fell outside it.
   // Now the section is a flex column with a *max* height, and the resource table (tableWrap)
   // is the part that scrolls, so the costs card stays pinned and visible at the bottom.
-  container: { backgroundColor: '#121212', color: '#e0e0e0', padding: '1.25rem', borderRadius: '8px', border: '1px solid #333', minWidth: '520px', maxHeight: '91vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' },
+  // No `minWidth` here any more. A 520px floor on the CARD could not be scrolled past — it just
+  // made the whole dashboard wider than a small window, and it was the largest single piece of
+  // that overflow once the Operations rail started collapsing itself. The floor belongs on the
+  // table below, where `tableWrap`'s own scrollbar can reach it.
+  // `flex: 1 1 360px` — wants about a third of a wide row, and is the narrower of the two columns
+  // in `.dashboard-root`, so it is the one that gives first. `minWidth: 0` is what actually lets
+  // it shrink: a flex item refuses to go below its content width without it.
+  container: { flex: '1 1 360px', minWidth: 0, backgroundColor: '#121212', color: '#e0e0e0', padding: '1.25rem', borderRadius: '8px', border: '1px solid #333', maxHeight: '91vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' },
   header: { display: 'flex', justifyContent: 'left', alignItems: 'center', paddingBottom: '1rem' },
   searchField: { background: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '6px 12px', color: '#fff', fontSize: '0.8rem', outline: 'none', width: '180px' },
   title: { fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' },
@@ -335,7 +342,9 @@ const s: Record<string, React.CSSProperties> = {
   // the clipping returns. Tooltips in this table are portalled with `position: fixed`
   // (see the createPortal calls below), so making this a scroll container does not clip them.
   tableWrap: {borderRadius: '5px 5px 0px 0px', width: '100%', flex: 1, minHeight: 0, overflowX: 'auto', overflowY: 'auto', },
-  table: { width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', },
+  // `width: 100%` fills a wide card; `minWidth` stops four columns being squeezed into an
+  // unreadable 60px each on a phone — below 520px the wrap scrolls sideways instead.
+  table: { width: '100%', minWidth: '520px', borderCollapse: 'collapse', tableLayout: 'fixed', },
   th: { textAlign: 'left', padding: '0.6rem .5rem', fontSize: '0.8rem', textTransform: 'uppercase', color: '#555', borderBottom: '1px solid #333' },
   td: {textAlign: 'left', justifyContent: 'left', fontFamily: 'monospace', padding: '0.8rem 0.5rem', borderBottom: '1px solid #222', fontSize: '0.7rem', verticalAlign: 'middle' },
   badge: { backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '10px', padding: '3px 8px', fontWeight: 600, fontSize: '0.8rem' },

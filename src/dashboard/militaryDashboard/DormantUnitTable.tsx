@@ -259,6 +259,11 @@ const s: Record<string, React.CSSProperties> = {
   searchField: { background: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '6px 12px', color: '#fff', fontSize: '0.8rem', outline: 'none', width: '180px' },
   title: { fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', color: '#999', letterSpacing: '0.05em' },
   globalError: { color: '#cf6679', fontSize: '0.8rem', marginBottom: '10px', fontWeight: 'bold', padding: '5px', border: '1px solid #cf6679', borderRadius: '4px' },
+  // Deliberately NOT a scroll container, unlike ActiveUnitTable's: this table's action popover is
+  // `position: absolute` INSIDE the wrapper (see `popover` below), and `overflow-x: auto` computes
+  // to `auto` on both axes, so scrolling here would clip the last row's menu — the same bug the
+  // note in ActiveUnitTable.tsx describes. It needs the portal treatment first; until then the
+  // page's own sideways scroll is how a narrow window reaches the right-hand columns.
   tableWrap: { overflow: 'visible' },
   table: { borderCollapse: 'collapse' },
   th: { textAlign: 'left', padding: '0.6rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: '#555', borderBottom: '1px solid #333' },

@@ -5,8 +5,18 @@
   --text-main: #e7e7e7;
   --text-muted: #a0a0a0; 
   --border-color: #ededed;   
-  --radius: 6px;          
-  overflow-x: scroll;
+  --radius: 6px;
+  /*
+   * overflow-y stays `scroll` so the page does not jump sideways by a scrollbar's width when you
+   * move between a short screen and a tall one.
+   *
+   * overflow-x is deliberately NOT `hidden`. It was, and that is what made a narrow window lose
+   * half the game: anything wider than the window was not merely clipped, it was unreachable —
+   * "the page width is larger and there is no scroll option" (founder, 2026-12-03). Hiding
+   * sideways overflow does not make a layout fit, it only makes the parts that do not fit
+   * invisible. The layout is what has to give, and until every panel does, a scrollbar is the
+   * honest fallback.
+   */
   overflow-y: scroll;
 }
 
@@ -14,8 +24,7 @@ html, body {
   width: 100%;
   margin: 0;
   padding: 0;
-  overflow-x: hidden; 
-  display: block;      
+  display: block;
 }
 
 body {
