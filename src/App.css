@@ -187,6 +187,24 @@ tr:hover { background-color: #333; }
   cursor: not-allowed;
 }
 
+/*
+ * Landing-page call to action: a navigation <Link> wearing the login button's clothes.
+ * An <a> is inline and un-padded by default, so it needs the block/centring an actual
+ * <button> gets for free — and its own focus ring, since a link has no :disabled state
+ * to inherit one from.
+ */
+.home-cta {
+  display: block;
+  box-sizing: border-box;
+  text-align: center;
+  text-decoration: none;
+}
+
+.home-cta:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
 .error-container {
   background-color: #ffebee;
   color: #c62828;
