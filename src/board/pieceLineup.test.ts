@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { artName, lineup, missingArt, type TypeKey } from './pieceLineup';
+import {
+  artName,
+  groupLineup,
+  groupTitle,
+  lineup,
+  missingArt,
+  stepIndex,
+  type PieceFacts,
+  type TypeKey,
+} from './pieceLineup';
 import type { PackManifest } from '../lib/assetResolver';
 
 const manifest = (over: Partial<PackManifest> = {}): PackManifest => ({
@@ -158,5 +167,124 @@ describe('missingArt', () => {
       none: [],
       placeholder: [],
     });
+  });
+});
+
+const facts = (key: string, over: Partial<PieceFacts> = {}): PieceFacts => ({
+  key,
+  label: key,
+  category: 'facility_types',
+  assetRef: `pieces/${key.toLowerCase().replace(/ /g, '_')}`,
+  added: '2026-12-03',
+  source: 'artist',
+  teamColor: false,
+  teamColorNote: null,
+  sharedWith: [],
+  ...over,
+});
+
+describe('groupTitle', () => {
+  it('puts the four factories in one family', () => {
+    for (const k of ['Tier I Factory', 'Tier II Factory', 'Tier III Factory', 'Tier IV Factory']) {
+      expect(groupTitle(facts(k))).toBe('Factories');
+    }
+  });
+
+  it('puts every oil and gas piece together', () => {
+    for (const k of [
+      'Oil Well',
+      'Natural Gas Well',
+      'Oil Rig',
+      'Natural Gas Driller',
+      'Oil Refinery',
+      'Natural Gas Refinery',
+    ]) {
+      expect(groupTitle(facts(k))).toBe('Oil & gas');
+    }
+  });
+
+  it('reads a power plant as Power even when its fuel is named', () => {
+    // 'Gas Power Plant' matches the oil & gas rule too; Power is listed first for exactly this.
+    expect(groupTitle(facts('Gas Power Plant'))).toBe('Power');
+    expect(groupTitle(facts('Hydro Power Plant'))).toBe('Power');
+    expect(groupTitle(facts('Nuclear Power Plant'))).toBe('Power');
+  });
+
+  it('files art that has not arrived yet, so the first of a family lands correctly', () => {
+    expect(groupTitle(facts('Gold Mine'))).toBe('Mines');
+    expect(groupTitle(facts('Diamond Pit Mine'))).toBe('Mines');
+    expect(groupTitle(facts('Asteroid Miner'))).toBe('Mines');
+    expect(groupTitle(facts('Tier II Research Station'))).toBe('Research');
+    expect(groupTitle(facts('Military Headquarters'))).toBe('Military');
+  });
+
+  it('groups a settlement by its table, whatever it is called', () => {
+    expect(groupTitle(facts('Capital', { category: 'settlement_types' }))).toBe('Settlements');
+    expect(groupTitle(facts('City', { category: 'settlement_types' }))).toBe('Settlements');
+  });
+
+  it('keeps our own blockouts together rather than filing them by subject', () => {
+    // The shared craft blockout's representative key is a warship's, but what matters about it is
+    // that we drew it — scattering placeholders hides the one list the artist needs.
+    expect(groupTitle(facts('Command Ship', { category: 'unit_types', source: 'in_house' }))).toBe(
+      'Made in-house — placeholder',
+    );
+  });
+
+  it('never drops a piece it has no rule for', () => {
+    expect(groupTitle(facts('Snow Cell'))).toBe('Other facilities');
+    expect(groupTitle(facts('Worker', { category: 'unit_types' }))).toBe('Other units');
+  });
+});
+
+describe('groupLineup', () => {
+  const pieces = [
+    facts('Truck', { category: 'unit_types' }),
+    facts('Tier I Factory'),
+    facts('City', { category: 'settlement_types' }),
+    facts('Oil Well'),
+    facts('Tier II Factory'),
+    facts('Command Ship', { category: 'unit_types', source: 'in_house' }),
+  ];
+
+  it('collects each family into one group', () => {
+    const groups = groupLineup(pieces);
+    const factories = groups.find((g) => g.title === 'Factories');
+    expect(factories?.pieces.map((p) => p.key)).toEqual(['Tier I Factory', 'Tier II Factory']);
+  });
+
+  it('loses nothing: every piece lands in exactly one group', () => {
+    const groups = groupLineup(pieces);
+    const flat = groups.flatMap((g) => g.pieces.map((p) => p.key));
+    expect(flat.sort()).toEqual(pieces.map((p) => p.key).sort());
+  });
+
+  it('omits families with no art rather than drawing empty rows', () => {
+    expect(groupLineup(pieces).map((g) => g.title)).not.toContain('Mines');
+  });
+
+  it('shows our own placeholders last, after everything the artist drew', () => {
+    const titles = groupLineup(pieces).map((g) => g.title);
+    expect(titles[titles.length - 1]).toBe('Made in-house — placeholder');
+  });
+
+  it('is empty for an empty lineup', () => {
+    expect(groupLineup([])).toEqual([]);
+  });
+});
+
+describe('stepIndex', () => {
+  it('walks forward and back', () => {
+    expect(stepIndex(0, 1, 5)).toBe(1);
+    expect(stepIndex(3, -1, 5)).toBe(2);
+  });
+
+  it('wraps at both ends, so the arrows never dead-end', () => {
+    expect(stepIndex(4, 1, 5)).toBe(0);
+    expect(stepIndex(0, -1, 5)).toBe(4);
+  });
+
+  it('survives an empty lineup instead of returning NaN', () => {
+    expect(stepIndex(0, 1, 0)).toBe(0);
   });
 });

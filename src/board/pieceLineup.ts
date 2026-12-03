@@ -12,6 +12,9 @@
  *   • {@link missingArt} — every type key with **no** art, and separately every key whose art is
  *     only a placeholder we made ourselves. The second tier exists because a placeholder is not a
  *     piece: it keeps the board working and still has to be drawn by the artist.
+ *   • {@link groupLineup} — those pieces arranged into families ("all factories together, all oil
+ *     together", founder 2026-12-03), which is both the order they are drawn in and the order the
+ *     viewer's next/previous arrows walk.
  *
  * No React, no three.js, no I/O — the manifest and the DB key list come in as plain data.
  */
@@ -125,4 +128,117 @@ export function missingArt(
     else if (entry.source === 'in_house') placeholder.push(want);
   }
   return { none, placeholder };
+}
+
+// ── Grouping ─────────────────────────────────────────────────────────────────
+
+/**
+ * A named family of pieces — "all factories together, all oil together" (founder, 2026-12-03).
+ *
+ * A flat run of two dozen cells in manifest order makes you hunt for the piece you want and gives
+ * no way to see that, say, the four factories share a look. Grouping is the page's index.
+ */
+export interface PieceGroup {
+  title: string;
+  pieces: PieceFacts[];
+}
+
+/**
+ * Our own blockouts, kept together and shown last.
+ *
+ * They are the to-do list rather than the lineup, and filing them by subject would scatter the one
+ * thing the founder asked to be able to see at a glance: what the artist still owes.
+ */
+const PLACEHOLDER_GROUP = 'Made in-house — placeholder';
+
+/** Where a piece matching no family lands, so grouping can never silently drop one. */
+const OTHER: Readonly<Record<AssetCategory, string>> = {
+  unit_types: 'Other units',
+  facility_types: 'Other facilities',
+  settlement_types: 'Other settlements',
+  planets: 'Planets',
+};
+
+interface GroupRule {
+  title: string;
+  match: (piece: PieceFacts) => boolean;
+}
+
+const named = (re: RegExp) => (p: PieceFacts) => re.test(p.key);
+
+/**
+ * Families, **in priority order** — the first match wins, and that order is also the order the
+ * lineup draws them in.
+ *
+ * Matched against the DB key rather than a hand-kept list of pieces, so art that lands for a type
+ * the game already has files itself: a new `Gold Mine` joins Mines, a fifth factory joins
+ * Factories, without anyone editing this file. That is the same contract the rest of the page
+ * keeps — drop a `.glb` in, name it in the manifest, and it appears.
+ *
+ * Priority matters where names overlap: `Gas Power Plant` is Power, not Oil & gas, so Power is
+ * listed first. Several families are empty today (no mine or research art exists yet); they cost
+ * nothing and are what makes the first of those pieces land in the right place.
+ */
+const GROUPS: readonly GroupRule[] = [
+  { title: 'Settlements', match: (p) => p.category === 'settlement_types' },
+  { title: 'Factories', match: named(/factory/i) },
+  { title: 'Power', match: named(/power plant|reactor/i) },
+  { title: 'Research', match: named(/research/i) },
+  { title: 'Oil & gas', match: named(/\boil\b|\bgas\b|refinery|\brig\b|driller|\bwell\b/i) },
+  { title: 'Mines', match: named(/\bmines?\b|\bminer\b|\bpit\b/i) },
+  { title: 'Food & water', match: named(/fishing|barn|crop|food|water|oxygen/i) },
+  {
+    title: 'Military',
+    match: named(
+      /military|radar|launcher|missile|icbm|warhead|bomber|tank|troops|battleship|frigate|corvette|fighter|satellite|command ship/i,
+    ),
+  },
+  { title: 'Transport & craft', match: named(/truck|transport|barge|convoy|plane|boat/i) },
+];
+
+/** Every group title, in the order the lineup draws them. */
+const GROUP_ORDER: readonly string[] = [
+  ...GROUPS.map((g) => g.title),
+  OTHER.unit_types,
+  OTHER.facility_types,
+  OTHER.settlement_types,
+  PLACEHOLDER_GROUP,
+];
+
+/** Which family a piece belongs to. In-house blockouts are decided by who drew them, not by name. */
+export function groupTitle(piece: PieceFacts): string {
+  if (piece.source === 'in_house') return PLACEHOLDER_GROUP;
+  return GROUPS.find((g) => g.match(piece))?.title ?? OTHER[piece.category];
+}
+
+/**
+ * {@link lineup}, arranged into families, empty ones omitted.
+ *
+ * Every piece comes out in exactly one group — `OTHER` catches anything the rules miss — so the
+ * grouped total always equals the ungrouped one.
+ */
+export function groupLineup(pieces: readonly PieceFacts[]): PieceGroup[] {
+  const byTitle = new Map<string, PieceFacts[]>();
+  for (const piece of pieces) {
+    const title = groupTitle(piece);
+    const list = byTitle.get(title);
+    if (list) list.push(piece);
+    else byTitle.set(title, [piece]);
+  }
+  return GROUP_ORDER.flatMap((title) => {
+    const found = byTitle.get(title);
+    return found ? [{ title, pieces: found }] : [];
+  });
+}
+
+/**
+ * The next or previous position in a list that wraps at both ends.
+ *
+ * The viewer steps through the lineup with two arrows and should never hit a dead end: past the
+ * last piece is the first one. Pulled out as a function because off-by-one and the sign of a
+ * negative `%` in JavaScript are exactly what a test should hold still.
+ */
+export function stepIndex(current: number, delta: number, length: number): number {
+  if (length <= 0) return 0;
+  return (((current + delta) % length) + length) % length;
 }

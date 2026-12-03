@@ -185,6 +185,123 @@ export function RotateControl({
   );
 }
 
+// ── Viewer (one piece at a time) ─────────────────────────────────
+
+/**
+ * Step through the lineup one piece at a time: "when a piece is clicked, it comes to center
+ * larger, with arrows to go to the next or previous piece" (founder, 2026-12-03).
+ *
+ * The arrows walk the lineup **as it is laid out**, group by group, so stepping through it is the
+ * same tour as reading the page — next from the last factory is the first oil piece, not whatever
+ * the manifest happens to list next.
+ *
+ * Both arrows wrap, so there is no dead end to back out of, and the position is written out ("3 of
+ * 17") because two arrows alone never say how much is left.
+ */
+export function FocusNav({
+  label,
+  position,
+  total,
+  onPrev,
+  onNext,
+  onExit,
+}: {
+  /** Name of the piece on screen — the arrows are unlabelled without it. */
+  label: string;
+  /** 1-based, as it is read aloud. */
+  position: number;
+  total: number;
+  onPrev: () => void;
+  onNext: () => void;
+  onExit: () => void;
+}) {
+  return (
+    <div style={PANEL} role="group" aria-label="Piece viewer">
+      <div style={ROW}>
+        <button type="button" onClick={onPrev} style={ARROW} aria-label="Previous piece">
+          &lsaquo;
+        </button>
+        <div style={NAV_LABEL}>
+          <div style={CARD_TITLE}>{label}</div>
+          <div style={DIM}>
+            {position} of {total}
+          </div>
+        </div>
+        <button type="button" onClick={onNext} style={ARROW} aria-label="Next piece">
+          &rsaquo;
+        </button>
+      </div>
+      <button type="button" onClick={onExit} style={BTN}>
+        Back to all pieces
+      </button>
+      {/* Said out loud because the shortcuts are the fast way through a lineup this long. */}
+      <div style={DIM}>← → step · Esc goes back</div>
+    </div>
+  );
+}
+
+// ── About ───────────────────────────────────────────────────
+
+/**
+ * What this page is, and how to fold it away.
+ *
+ * Three paragraphs of explanation are worth having the first time and in the way every time after
+ * — and on a phone they were most of the screen. They collapse to a single line, and the page
+ * opens collapsed on a narrow viewport ("ensure the text on top of the page is mobile
+ * friendly/hidable", founder 2026-12-03).
+ */
+export function AboutPanel({
+  open,
+  compact = false,
+  onToggle,
+}: {
+  open: boolean;
+  /**
+   * A phone-width screen, where the heading and the notes together are most of the view.
+   *
+   * Collapsed and compact, the panel is nothing but its button — it has to share the top of the
+   * screen with the controls column, and on 375px there is not room for both and a title.
+   */
+  compact?: boolean;
+  onToggle: () => void;
+}) {
+  if (compact && !open) {
+    return (
+      <button type="button" onClick={onToggle} aria-expanded={false} style={ABOUT_TOGGLE}>
+        What is this?
+      </button>
+    );
+  }
+  return (
+    <div style={ABOUT}>
+      <div style={ABOUT_HEAD}>
+        {!compact && <span style={ABOUT_TITLE}>PIECE LINEUP</span>}
+        <button type="button" onClick={onToggle} aria-expanded={open} style={ABOUT_TOGGLE}>
+          {open ? 'Hide notes' : 'What is this?'}
+        </button>
+      </div>
+      {open && (
+        <div style={ABOUT_BODY}>
+          <div>
+            Every distinct piece of art the pack ships, grouped by family and drawn at one shared
+            scale (<code>pieceScale.ts</code>) on one REAL board cell (flat-top, 3.00 &times; 2.60u).
+          </div>
+          <div style={ABOUT_LINE}>
+            <strong>Click a piece</strong> to bring it to the centre, with arrows to step through
+            the lineup.
+          </div>
+          <div style={ABOUT_LINE}>
+            Pack <code>base</code> &middot; one model per piece of art, so types that share a
+            placeholder appear once &middot; a piece with no material in its <code>.glb</code>{' '}
+            renders plain white and takes no team colour &mdash; that is the export, not the
+            renderer.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Missing art ──────────────────────────────────────────────────────────────
 
 function MissingList({ title, keys, tone }: { title: string; keys: TypeKey[]; tone: CSSProperties }) {
@@ -271,7 +388,9 @@ const PANEL: CSSProperties = {
   fontFamily: MONO,
   fontSize: 12,
   lineHeight: 1.5,
-  minWidth: 210,
+  // No minimum: on a phone the controls column has to fit beside the notes button, and a floor
+  // here would push it off the screen. The column that holds these sets the width.
+  minWidth: 0,
 };
 
 const PANEL_TITLE: CSSProperties = {
@@ -331,7 +450,7 @@ const CARD: CSSProperties = {
   fontSize: 11.5,
   lineHeight: 1.5,
   textAlign: 'left',
-  width: 260,
+  width: 'min(260px, calc(100vw - 32px))',
 };
 
 const CARD_HEAD: CSSProperties = {
@@ -362,3 +481,63 @@ const WARN: CSSProperties = { color: '#f2c879' };
 const OVER: CSSProperties = { color: '#ff9a8a', fontWeight: 700 };
 /** The fill percentage — the number the lineup exists to show. */
 const FILL: CSSProperties = { color: '#7fd4bd', marginTop: 2 };
+
+/** The two step arrows: big enough to hit on a phone (44px is the WCAG target size). */
+const ARROW: CSSProperties = {
+  background: '#14283c',
+  color: '#e8f0f8',
+  border: '1px solid rgba(255,255,255,0.28)',
+  borderRadius: 5,
+  minWidth: 44,
+  minHeight: 44,
+  fontFamily: MONO,
+  fontSize: 20,
+  lineHeight: 1,
+  cursor: 'pointer',
+  flex: '0 0 auto',
+};
+
+const NAV_LABEL: CSSProperties = { flex: 1, textAlign: 'center', minWidth: 0 };
+
+/** Top-left, and narrow enough on a phone that it never runs under the controls column. */
+const ABOUT: CSSProperties = {
+  // Near-opaque: opened on a phone this panel lies over the controls, and at 0.88 their labels
+  // showed through the text.
+  background: 'rgba(6,12,20,0.97)',
+  border: '1px solid rgba(255,255,255,0.18)',
+  borderRadius: 8,
+  padding: '7px 10px',
+  color: '#dfe7ef',
+  fontFamily: MONO,
+  fontSize: 11.5,
+  lineHeight: 1.5,
+};
+
+const ABOUT_HEAD: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 10,
+};
+
+const ABOUT_TITLE: CSSProperties = {
+  fontSize: 11,
+  letterSpacing: 1.4,
+  color: '#9fb4ca',
+  textTransform: 'uppercase',
+};
+
+const ABOUT_TOGGLE: CSSProperties = {
+  background: '#14283c',
+  color: '#e8f0f8',
+  border: '1px solid rgba(255,255,255,0.28)',
+  borderRadius: 5,
+  padding: '4px 8px',
+  fontFamily: MONO,
+  fontSize: 11,
+  cursor: 'pointer',
+  flex: '0 0 auto',
+};
+
+const ABOUT_BODY: CSSProperties = { marginTop: 6, color: '#8fa3b8' };
+const ABOUT_LINE: CSSProperties = { marginTop: 5 };

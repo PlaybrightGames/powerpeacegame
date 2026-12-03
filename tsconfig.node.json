@@ -4,8 +4,10 @@
       // Never emit vite.config.js beside the source: Vite resolves vite.config.js
       // BEFORE vite.config.ts, so a compiled leftover silently becomes the live
       // config and edits to the .ts stop taking effect (it pinned an old `base`
-      // through 2026-12-02).
-      "noEmit": true,
+      // through 2026-12-02). A referenced composite project may not set noEmit
+      // (TS6310, still true on 6.0), so the output is sent somewhere ignored
+      // instead of being switched off.
+      "outDir": "./node_modules/.tmp/tsconfig.node",
       "skipLibCheck": true,
       "module": "ESNext",
       "moduleResolution": "bundler",

@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { axe } from '../test/axe';
 import {
+  AboutPanel,
+  FocusNav,
   MissingPanel,
   PieceCard,
   RotateControl,
@@ -161,6 +163,85 @@ describe('MissingPanel', () => {
     const user = userEvent.setup();
     const { container } = render(<MissingPanel report={report} total={65} />);
     await user.click(screen.getByRole('button', { name: /pieces we don’t have/ }));
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('FocusNav', () => {
+  const nav = (over: Partial<Parameters<typeof FocusNav>[0]> = {}) => ({
+    label: 'Oil Refinery',
+    position: 3,
+    total: 17,
+    onPrev: vi.fn(),
+    onNext: vi.fn(),
+    onExit: vi.fn(),
+    ...over,
+  });
+
+  it('names the piece and says where it sits in the lineup', () => {
+    render(<FocusNav {...nav()} />);
+    expect(screen.getByText('Oil Refinery')).toBeVisible();
+    // Two arrows alone never say how much is left.
+    expect(screen.getByText('3 of 17')).toBeVisible();
+  });
+
+  it('steps forward and back', async () => {
+    const user = userEvent.setup();
+    const props = nav();
+    render(<FocusNav {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Next piece' }));
+    await user.click(screen.getByRole('button', { name: 'Previous piece' }));
+    expect(props.onNext).toHaveBeenCalledOnce();
+    expect(props.onPrev).toHaveBeenCalledOnce();
+  });
+
+  it('gives a way back to the whole lineup', async () => {
+    const user = userEvent.setup();
+    const props = nav();
+    render(<FocusNav {...props} />);
+    await user.click(screen.getByRole('button', { name: 'Back to all pieces' }));
+    expect(props.onExit).toHaveBeenCalled();
+  });
+
+  it('labels the arrows in words, since the glyphs read as punctuation', () => {
+    render(<FocusNav {...nav()} />);
+    // ‹ and › are what a screen reader would otherwise announce.
+    expect(screen.getByRole('button', { name: 'Previous piece' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Next piece' })).toBeVisible();
+  });
+
+  it('has no accessibility violations', async () => {
+    const { container } = render(<FocusNav {...nav()} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('AboutPanel', () => {
+  it('folds the explanation away to a single line', () => {
+    render(<AboutPanel open={false} onToggle={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'What is this?' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
+    expect(screen.queryByText(/one shared scale/)).toBeNull();
+  });
+
+  it('explains the page when opened', () => {
+    render(<AboutPanel open onToggle={vi.fn()} />);
+    expect(screen.getByText(/one shared scale/)).toBeVisible();
+    expect(screen.getByText(/bring it to the centre/)).toBeVisible();
+  });
+
+  it('reports the toggle', async () => {
+    const user = userEvent.setup();
+    const onToggle = vi.fn();
+    render(<AboutPanel open onToggle={onToggle} />);
+    await user.click(screen.getByRole('button', { name: 'Hide notes' }));
+    expect(onToggle).toHaveBeenCalled();
+  });
+
+  it('has no accessibility violations, open', async () => {
+    const { container } = render(<AboutPanel open onToggle={vi.fn()} />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });

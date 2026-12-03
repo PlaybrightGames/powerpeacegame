@@ -168,3 +168,37 @@ describe('planetPose — double-clicking a planet', () => {
     expect(fits(50, 12, reach(one), FOCUS_POLAR, 1.6, 1.3)).toBe(true);
   });
 });
+
+describe('a subject that is not square', () => {
+  const framing = { fovDeg: 50, aspect: 1.5, polar: DEFAULT_POLAR, margin: 1 };
+
+  it('defaults depth to extent, so every existing caller is unaffected', () => {
+    expect(fitDistance({ extent: 40 }, framing)).toBe(fitDistance({ extent: 40, depth: 40 }, framing));
+  });
+
+  it('does not fit a width the subject has not got', () => {
+    // A lineup of rows: 30 across, 52 deep. On a tall narrow window — a phone — width is what
+    // drives the camera back, so claiming a width of 52 strands it half as far away again.
+    const phone = { ...framing, aspect: 0.6 };
+    expect(fitDistance({ extent: 30, depth: 52 }, phone)).toBeLessThan(
+      fitDistance({ extent: 52 }, phone),
+    );
+  });
+
+  it('changes nothing on a wide window, where the deep axis is what binds', () => {
+    // Worth stating: on a landscape window this costs the board's framing nothing at all.
+    expect(fitDistance({ extent: 30, depth: 52 }, framing)).toBe(fitDistance({ extent: 52 }, framing));
+  });
+
+  it('still fits the deep axis, which is the one that would be cut off', () => {
+    const deep = fitDistance({ extent: 30, depth: 52 }, framing);
+    const shallow = fitDistance({ extent: 30, depth: 20 }, framing);
+    expect(deep).toBeGreaterThan(shallow);
+  });
+
+  it('is driven by width when width is the larger axis', () => {
+    expect(fitDistance({ extent: 60, depth: 10 }, framing)).toBeGreaterThan(
+      fitDistance({ extent: 30, depth: 10 }, framing),
+    );
+  });
+});

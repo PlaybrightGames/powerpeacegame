@@ -75,10 +75,11 @@
       "key": "Transport",
       "display_name": "Transport",
       "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
+      "asset_ref": "pieces/transport",
+      "added": "2026-12-03",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the hull — 87% of the texture"
     },
     {
       "key": "Command Ship",
@@ -243,6 +244,15 @@
       "source": "artist",
       "team_color": false,
       "team_color_note": "no material in the .glb at all — cannot take any colour"
+    },
+    {
+      "key": "Fishing Boat",
+      "display_name": "Fishing Boat",
+      "asset_ref": "pieces/fishing_boat",
+      "added": "2026-12-03",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the hull — 85% of the texture"
     }
   ],
   "settlement_types": [

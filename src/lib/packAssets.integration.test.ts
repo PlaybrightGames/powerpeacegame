@@ -18,7 +18,7 @@
  * about. The on-disk sweep below covers every entry the manifest declares, so a
  * placeholder's file is still checked — just not its churn-prone name.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
@@ -88,5 +88,48 @@ describe('every declared asset_ref is a file in the pack', () => {
   it.each(declared)('%s → a .glb file that exists on disk', (ref) => {
     const rel = assetRefToUrl(ref, 'base', '/').replace('/packs/base/', '');
     expect(existsSync(join(packDir, rel))).toBe(true);
+  });
+});
+
+/**
+ * The other direction: a `.glb` sitting in the pack that **nothing declares**.
+ *
+ * The manifest-to-disk sweeps above catch an entry whose file is missing. They say nothing about
+ * a file nobody wired up, which is the likelier mistake and a silent one — the art is copied in,
+ * the manifest edit is forgotten, and the piece simply never appears on `/piece-demo` or the
+ * board. "This should happen for every new piece" (founder, 2026-12-03), so it is a test rather
+ * than a habit.
+ *
+ * Adding art is still the two steps it always was — drop the file in, name it in the manifest —
+ * and this fails until the second one is done.
+ */
+describe('every piece file in the pack is declared', () => {
+  /**
+   * Known orphan, kept deliberately.
+   *
+   * `mine.glb` predates the current facility list and matches no `facility_types` key at all;
+   * whether it belongs to one of the thirteen mines or is dead is question G3 in
+   * `ART_QUESTIONS.md`, which is the artist's to answer. Listing it here is what lets this test
+   * catch the NEXT orphan instead of being switched off.
+   */
+  const UNDECLARED = new Set(['pieces/mine']);
+
+  const declared = manifestAssetRefs(manifest);
+  const onDisk = readdirSync(join(packDir, 'pieces'))
+    .filter((f) => f.endsWith('.glb'))
+    .map((f) => `pieces/${f.replace(/\.glb$/, '')}`);
+
+  it('finds the pieces directory', () => {
+    expect(onDisk.length).toBeGreaterThan(0);
+  });
+
+  it.each(onDisk)('%s is named in manifest.json', (ref) => {
+    if (UNDECLARED.has(ref)) return;
+    expect(declared.has(ref)).toBe(true);
+  });
+
+  it('does not keep an exception for art that has since been wired up', () => {
+    // An exception left behind after the question is settled is how this list rots.
+    for (const ref of UNDECLARED) expect(declared.has(ref)).toBe(false);
   });
 });

@@ -38,10 +38,19 @@ export interface Framing {
   maxDistance?: number;
 }
 
-/** What has to fit: a square of ground, and how far it stands up off that ground. */
+/** What has to fit: a patch of ground, and how far it stands up off that ground. */
 export interface Subject {
-  /** Full width and depth of the ground it covers, in world units. */
+  /** Full width of the ground it covers (X), in world units — and its depth too, unless `depth`
+   * says otherwise. */
   extent: number;
+  /**
+   * Full depth (Z), when the subject is not square.
+   *
+   * The board is as wide as it is deep, so it never needed this. A lineup of labelled rows is
+   * much deeper than it is wide, and calling it square would fit a width that is not there —
+   * pushing the camera far enough back to leave a third of the screen empty above and below.
+   */
+  depth?: number;
   /** How high its peaks rise above the ground plane. */
   height?: number;
 }
@@ -84,7 +93,8 @@ export function boardExtent(geo: BoardGeometry): number {
  * no iteration, and no assumption that the subject is flat against the target plane.
  */
 export function fitDistance(subject: Subject | number, framing: Framing): number {
-  const { extent, height = 0 } = typeof subject === 'number' ? { extent: subject } : subject;
+  const { extent, depth, height = 0 } =
+    typeof subject === 'number' ? { extent: subject, depth: undefined } : subject;
   const { fovDeg, aspect, polar, margin = 1.12, minDistance = 0, maxDistance = Infinity } = framing;
 
   // The margin is room around the subject, so it shrinks the frame rather than growing the corners.
@@ -92,17 +102,18 @@ export function fitDistance(subject: Subject | number, framing: Framing): number
   const tanY = Math.tan((Math.max(1, fovDeg) * Math.PI) / 360) / room;
   const tanX = tanY * Math.max(0.2, aspect);
 
-  const half = Math.max(0, extent) / 2;
+  const halfX = Math.max(0, extent) / 2;
+  const halfZ = Math.max(0, depth ?? extent) / 2;
   const sin = Math.sin(polar);
   const cos = Math.cos(polar);
 
   let needed = 0;
   for (const wy of [0, Math.max(0, height)]) {
-    for (const wz of [-half, half]) {
-      // |x| is the same at both ±half, so one side of the box settles the width.
+    for (const wz of [-halfZ, halfZ]) {
+      // |x| is the same at both ±halfX, so one side of the box settles the width.
       const y = wy * sin - wz * cos;
       const toward = wy * cos + wz * sin; // how much nearer the camera this corner is
-      needed = Math.max(needed, half / tanX + toward, Math.abs(y) / tanY + toward);
+      needed = Math.max(needed, halfX / tanX + toward, Math.abs(y) / tanY + toward);
     }
   }
   return Math.min(maxDistance, Math.max(minDistance, needed));
