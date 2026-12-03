@@ -19,11 +19,24 @@ import {
 } from './shellModel';
 
 describe('shell views', () => {
-  it('keeps every pre-existing dashboard tab', () => {
-    // Regression guard: these six tabs shipped and playtested. Adding the board must not
-    // quietly drop or rename one (in particular, "Store" is NOT to become "Construct" —
-    // that is an open founder decision).
-    expect([...PANEL_VIEWS]).toEqual(['World', 'Nation', 'Economy', 'Military', 'Store', 'Contracts']);
+  it('keeps every dashboard tab, in nav order', () => {
+    // Regression guard: these tabs shipped and playtested. Nothing may quietly drop or rename
+    // one (in particular, "Store" is NOT to become "Construct" — that is an open founder
+    // decision). World and Nation merged into Standings on 2026-12-03, deliberately.
+    expect([...PANEL_VIEWS]).toEqual(['Economy', 'Military', 'Store', 'Contracts', 'Standings']);
+  });
+
+  it('merged World and Nation into one scoreboard tab', () => {
+    // Two tabs showing the same subject at two distances made comparing your score to the
+    // leaderboard a tab change.
+    expect([...PANEL_VIEWS]).not.toContain('World');
+    expect([...PANEL_VIEWS]).not.toContain('Nation');
+  });
+
+  it('puts the board first and the scoreboard last', () => {
+    // The board is the game; Standings is something you check.
+    expect(SHELL_VIEWS[0]).toBe(BOARD_VIEW);
+    expect(SHELL_VIEWS[SHELL_VIEWS.length - 1]).toBe('Standings');
   });
 
   it('offers the board as a tab alongside the panels', () => {

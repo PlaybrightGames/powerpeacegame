@@ -1,9 +1,10 @@
-import React from 'react';
 import { useGameData } from '../../GameContext';
-import '../../styles/economyStyles.css'; 
-import { EventType, GameFeed } from '../../types';
 import { additiveTextColor, nationColors, negativeTextColor } from '../../styleConstants';
+import type { EventType } from '../../types';
+import { InfoTooltip } from '../InfoTooltip';
+import '../../styles/economyStyles.css';
 
+/** Human names for the scoring events; the DB keys are not for players to read. */
 const eventNatName: Record<string, string> = {
   'internal_shipment': 'Internal Shipments',
   'external_shipment': 'External Shipments',
@@ -22,21 +23,18 @@ const eventNatName: Record<string, string> = {
   'admin_decision': 'Admin Decisions',
 };
 
-export default function NationPanel() {
 
-  const { eventTypes, scoreBreakdown } = useGameData();
-  const { nation } = useGameData();
+/** Your nation's score, and every event type that moved it. */
+export function PointsBreakdown() {
+  const { eventTypes, scoreBreakdown, nation } = useGameData();
   const grandTotal = scoreBreakdown['grand_total'] || 0;
 
   return (
-    <section className='dashboard-root'>
-      <div style={{minHeight: '90vh', backgroundColor: '#111', zIndex: '600', width: '250px', height: '85vh'}} className="admin-notification-container">
-        <div className="admin-notification-header">
-          <span className="admin-notification-title">Nation {nation?.id || '?'} Points</span>
-          <div className="info-icon">
-              ?
-              <div className="tooltip" style={{left: '-20px', width: '450px'}}>
-                <div style={{marginBottom: '12px'}}>Points are the primary measure of your nation's success. You can earn or lose points in the following ways:</div>
+    <div className="admin-notification-container" style={{ backgroundColor: '#111', width: '100%' }}>
+      <div className="admin-notification-header">
+        <span className="admin-notification-title">Nation {nation?.id || '?'} Points</span>
+        <InfoTooltip label="How points are scored" maxWidth={540}>
+          <div style={{marginBottom: '12px'}}>Points are the primary measure of your nation's success. You can earn or lose points in the following ways:</div>
                 
                 <table className="tooltip-table">
                   <thead>
@@ -124,18 +122,17 @@ export default function NationPanel() {
                     </tr>
                   </tbody>
                 </table>
-              </div>
-            </div>
+        </InfoTooltip>
         </div>
         <div className='score-pill' style={{borderColor: nationColors[nation?.id || 'A'], margin: '10px'}}> Total Points: {grandTotal} </div>
-        
+
         <div style={{paddingTop: '10px', paddingLeft: '20px'}}>
           {eventTypes.map((event: EventType) => {
               const score = scoreBreakdown[event.event_type] || 0;
               const displayName = eventNatName[event.event_type] || event.event_type;
-              
-              const textColor = score > 0 
-                ? additiveTextColor 
+
+              const textColor = score > 0
+                ? additiveTextColor
                 : (score < 0 ? negativeTextColor : 'white');
 
               return (
@@ -145,51 +142,6 @@ export default function NationPanel() {
               );
             })}
         </div>
-      </div>
-      <GameFeedView/>
-    </section>
+    </div>
   );
 }
-
-function GameFeedView() {
-    const { gameFeed, nation } = useGameData();
-    const filtered = gameFeed
-      .filter((event: GameFeed) => event.nation === nation?.id)
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-  
-    return (
-      <div className="admin-notification-container" style={{minHeight: '90vh', backgroundColor: '#111', zIndex: '501', height: '85vh'}}>
-        <div className="admin-notification-header">
-          <span className="admin-notification-title">Nation {nation?.id} Game Feed ({filtered.length} events)</span>
-          <div className="info-icon">
-              ?
-              <div className="tooltip" style={{left: '-20px'}}>
-                The game feed shows all recent game events associated with your nation. This is useful for resolving disputes over past events.
-              </div>
-          </div>
-        </div>
-        <div className="admin-notification-body">
-          {filtered.length === 0 ? (
-            <div className="admin-notification-empty">No game events</div>
-          ) : (
-            filtered.map(n => (
-              <div 
-                key={n.id} style={{display: 'block'}} className="admin-notification-item">
-                <div className="admin-notification-item-body">{n.body}</div>
-                <div>
-                    Interval: {n.interval} | Cycle: {n.cycle} |
-                    <span style={{color: n.point_value > 0 ? 'green' : 'red'}}>
-                        {' Points: '} 
-                        {(n.point_value) > 0 && '+'} 
-                        {(n.point_value)}
-                    </span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-    );
-}
-
-

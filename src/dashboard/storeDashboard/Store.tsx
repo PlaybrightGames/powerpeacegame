@@ -3,6 +3,7 @@ import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import '../../styles/storeStyles.css';
 import { resourceColors } from '../../styleConstants';
+import { InfoTooltip } from '../InfoTooltip';
 
 const COST_KEYS = [
   'treasury_cost', 'steel_cost', 'aluminum_cost', 'copper_cost', 
@@ -200,9 +201,8 @@ export function FactoryStore() {
             </option>
           ))}
         </select>
-        <div className="info-icon">
-            ?
-            <div className="tooltip" style={{left: '-20px', display: 'flex', flexDirection: 'column', gap: '10px'}}>
+
+        <InfoTooltip label="About manufacturing" maxWidth={460}>
               <div>
                 Manufacturing is a critical aspect of your nation's economy. Factories are the only facilities 
                 that can manufacture - if this screen is empty, you need to build or enable a factory.
@@ -219,8 +219,7 @@ export function FactoryStore() {
               <div>
                 If your factory is destroyed or disabled, active orders will no longer progress.
               </div>
-            </div>
-        </div>
+        </InfoTooltip>
       </header>
 
       <div className="store-body">

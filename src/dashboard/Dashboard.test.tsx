@@ -32,8 +32,7 @@ vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn(), Navigate: () =>
 vi.mock('./economyDashboard/EconomyDashboard', () => ({ default: () => <div>Economy panel</div> }));
 vi.mock('./militaryDashboard/MilitaryDashboard', () => ({ default: () => <div>Military panel</div> }));
 vi.mock('./storeDashboard/StoreDashboard', () => ({ default: () => <div>Store panel</div> }));
-vi.mock('./worldDashboard/WorldDashboard', () => ({ default: () => <div>World panel</div> }));
-vi.mock('./scoreboard/NationPanel', () => ({ default: () => <div>Nation panel</div> }));
+vi.mock('./standings/StandingsPanel', () => ({ default: () => <div>Standings panel</div> }));
 vi.mock('./contracts/ContractsAccountant', () => ({ default: () => <div>Contracts panel</div> }));
 vi.mock('./CombatAlert', () => ({ default: () => null }));
 vi.mock('./NotificationWindow', () => ({ NotificationWindow: () => null }));
@@ -144,7 +143,7 @@ describe('Dashboard shell', () => {
   });
   afterEach(() => vi.clearAllMocks());
 
-  const EXISTING_TABS = ['World', 'Nation', 'Economy', 'Military', 'Store', 'Contracts'];
+  const EXISTING_TABS = ['Economy', 'Military', 'Store', 'Contracts', 'Standings'];
 
   it('keeps every existing tab, and does not rename Store', async () => {
     await renderDashboard();
@@ -153,6 +152,17 @@ describe('Dashboard shell', () => {
     }
     // "Construct" is an unmade founder decision; the tab is Store until it is made.
     expect(screen.queryByRole('button', { name: 'Construct' })).not.toBeInTheDocument();
+  });
+
+  it('leads with the Board and ends with Standings', async () => {
+    await renderDashboard();
+    const names = screen
+      .getAllByRole('button')
+      .map(b => b.textContent)
+      .filter((t): t is string => !!t && ['Board', ...EXISTING_TABS].includes(t));
+    // The board is the game; the scoreboard is something you check afterwards.
+    expect(names[0]).toBe('Board');
+    expect(names[names.length - 1]).toBe('Standings');
   });
 
   /**
@@ -215,10 +225,10 @@ describe('Dashboard shell', () => {
     const economy = screen.getByRole('button', { name: 'Economy' });
     expect(economy.style.backgroundColor).toBe('rgb(51, 51, 51)');
 
-    await user.click(screen.getByRole('button', { name: 'World' }));
+    await user.click(screen.getByRole('button', { name: 'Standings' }));
 
     expect(economy.style.backgroundColor).toBe('transparent');
-    expect(screen.getByRole('button', { name: 'World' }).style.backgroundColor).toBe('rgb(51, 51, 51)');
+    expect(screen.getByRole('button', { name: 'Standings' }).style.backgroundColor).toBe('rgb(51, 51, 51)');
   });
 
   describe('the board as a tab', () => {

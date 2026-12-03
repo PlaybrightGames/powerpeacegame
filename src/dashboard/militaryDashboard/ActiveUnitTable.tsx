@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Facility, Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
+import { InfoTooltip } from '../InfoTooltip';
 
 interface GameDataContext {
   units: Unit[];
@@ -486,15 +487,6 @@ export function ActiveUnitsTable() {
   return (
     <section style={s.container}>
       <style>{`
-        .info-wrap { position: relative; cursor: help; display: flex; align-items: center; }
-        .tooltip { 
-          visibility: hidden; opacity: 0; position: absolute; 
-          right: 30px; top: 50%; transform: translateY(-50%);
-          width: 140px; background: #1e1e1e; border: 1px solid #444; 
-          padding: 8px; border-radius: 4px; z-index: 100;
-          transition: opacity 0.2s; box-shadow: 0 4px 15px rgba(0,0,0,0.6);
-        }
-        .info-wrap:hover .tooltip { visibility: visible; opacity: 1; }
         .menu-btn:hover { background: #333 !important; }
         .menu-item:hover:not(:disabled) { background: #3d3d3d !important; color: #fff !important; }
         .menu-item:focus-visible { outline: 2px solid #bb86fc; outline-offset: -2px; }
@@ -627,7 +619,7 @@ export function ActiveUnitsTable() {
                     <td style={s.td}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <StatCluster stats={stats} />
-                        <InfoIcon stats={stats} />
+                        <InfoIcon stats={stats} label={`Full stats for ${u.unit_type} #${u.type_id}`} />
                       </div>
                     </td>
                     <td style={s.td} onClick={(e) => e.stopPropagation()}>
@@ -939,25 +931,34 @@ const StatCluster = ({ stats }: { stats?: UnitType }) => {
   );
 };
 
-const InfoIcon = ({ stats }: { stats?: UnitType }) => (
-  <div className="info-wrap">
-    <div className="tooltip">
-      {stats ? (
-        <>
-          <div style={s.statRow}><span>Damage</span> <b>{stats.damage}</b></div>
-          <div style={s.statRow}><span>Attack range</span> <b>{stats.attack_range}</b></div>
-          <div style={s.statRow}><span>Speed</span> <b>{stats.speed}</b></div>
-          <div style={s.statRow}><span>Attacks / interval</span> <b>{stats.num_attacks}</b></div>
-          <div style={s.statRow}><span>Max health</span> <b>{stats.max_health}</b></div>
-        </>
-      ) : <div style={{ fontSize: '0.7rem' }}>No data</div>}
-    </div>
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#666" strokeWidth="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
-  </div>
+/**
+ * The stats explanation. It was a hover-only `<div>` whose panel was `position: absolute`, so it
+ * was cut off along with its own icon: the stats column sits mid-row, and `tableWrap`'s
+ * `overflow-x: auto` computes to `auto` on BOTH axes, which clips anything positioned out of it
+ * (founder, 2026-12-03). `InfoTooltip` portals the panel to <body> and clamps it to the viewport,
+ * and is a real button, so it also works by keyboard and on a phone, where hover does not exist.
+ */
+const InfoIcon = ({ stats, label }: { stats?: UnitType; label: string }) => (
+  <InfoTooltip label={label} maxWidth={240}>
+    {stats ? (
+      <>
+        <div style={s.statRow}><span>Damage</span> <b>{stats.damage}</b></div>
+        <div style={s.statRow}><span>Attack range</span> <b>{stats.attack_range}</b></div>
+        <div style={s.statRow}><span>Speed</span> <b>{stats.speed}</b></div>
+        <div style={s.statRow}><span>Attacks / interval</span> <b>{stats.num_attacks}</b></div>
+        <div style={s.statRow}><span>Max health</span> <b>{stats.max_health}</b></div>
+      </>
+    ) : <div style={{ fontSize: '0.7rem' }}>No data</div>}
+  </InfoTooltip>
 );
 
 const s: Record<string, React.CSSProperties> = {
-  container: { backgroundColor: '#121212', color: '#e0e0e0', padding: '1.25rem', borderRadius: '8px', border: '1px solid #333', width: 'fit-content' },
+  /**
+   * Full width, so the two rosters are the same size whether or not they have rows in them
+   * (founder, 2026-12-03). `fit-content` sized each card to its own content, so an empty reserve
+   * card sat half the width of the active one directly beneath it.
+   */
+  container: { backgroundColor: '#121212', color: '#e0e0e0', padding: '1.25rem', borderRadius: '8px', border: '1px solid #333', width: '100%', boxSizing: 'border-box' },
   header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem', borderBottom: '1px solid #333', paddingBottom: '1rem' },
   searchField: { background: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '6px 12px', color: '#fff', fontSize: '0.8rem', outline: 'none', width: '180px' },
   title: { fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' },
@@ -965,7 +966,7 @@ const s: Record<string, React.CSSProperties> = {
   // make a scroll container HERE — and only here — because this table's action menu is portalled
   // to <body> (see the note above MENU_WIDTH), so nothing inside it needs to escape the box.
   tableWrap: { overflowX: 'auto' },
-  table: { borderCollapse: 'collapse' },
+  table: { borderCollapse: 'collapse', width: '100%' },
   th: { textAlign: 'left', padding: '0.6rem 1rem', fontSize: '0.7rem', textTransform: 'uppercase', color: '#555', borderBottom: '1px solid #333' },
   td: { padding: '0.8rem 1rem', borderBottom: '1px solid #222', fontSize: '0.9rem', verticalAlign: 'middle' },
   badge: { backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '3px 8px', fontWeight: 600, fontSize: '0.8rem' },

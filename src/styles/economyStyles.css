@@ -780,3 +780,21 @@ input::-webkit-inner-spin-button {
   text-align: right;
 }
 
+
+/*
+ * The "?" is a real <button> now (see src/dashboard/InfoTooltip.tsx): clickable on a phone, and
+ * reachable from the keyboard, which a <div> never was. These strip the user-agent button chrome
+ * so it still looks like the plain circle, and give it a visible keyboard focus ring.
+ */
+.info-icon-button {
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.info-icon-button:focus-visible {
+  outline: 2px solid #ffb700;
+  outline-offset: 2px;
+}

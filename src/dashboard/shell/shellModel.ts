@@ -26,8 +26,14 @@
  * Nothing in this file imports React, so it is unit-testable on its own.
  */
 
-/** Views that render a dashboard panel. Order is the order of the tabs in the nav. */
-export const PANEL_VIEWS = ['World', 'Nation', 'Economy', 'Military', 'Store', 'Contracts'] as const;
+/**
+ * Views that render a dashboard panel, in nav order after the Board.
+ *
+ * `Standings` is the old World and Nation tabs merged — both were points and leaderboard, read at
+ * two different distances. It sits LAST because it is a scoreboard you check, not a thing you
+ * operate (founder, 2026-12-03).
+ */
+export const PANEL_VIEWS = ['Economy', 'Military', 'Store', 'Contracts', 'Standings'] as const;
 
 export type PanelView = (typeof PANEL_VIEWS)[number];
 
@@ -68,10 +74,21 @@ export const BOARD_VIEW = 'Board' as const;
 
 export type ShellView = PanelView | typeof BOARD_VIEW;
 
-/** Every selectable view, in nav order. */
-export const SHELL_VIEWS: readonly ShellView[] = [...PANEL_VIEWS, BOARD_VIEW];
+/**
+ * Every selectable view, in nav order.
+ *
+ * The Board comes FIRST: it is the game itself, and the thing players reach for most (founder,
+ * 2026-12-03). It is still not what the dashboard OPENS on — see DEFAULT_VIEW.
+ */
+export const SHELL_VIEWS: readonly ShellView[] = [BOARD_VIEW, ...PANEL_VIEWS];
 
-/** The view the dashboard opens on. */
+/**
+ * The view the dashboard opens on.
+ *
+ * Economy, not the Board, even though the Board leads the nav: the board is heavy 3D, and making
+ * it the landing view would charge every login and every refresh that cost before the player can
+ * do anything at all.
+ */
 export const DEFAULT_VIEW: ShellView = 'Economy';
 
 /**

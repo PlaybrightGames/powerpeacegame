@@ -9,6 +9,7 @@ import { resourceColors } from '../../styleConstants';
 import { stableTextColor } from '../../styleConstants';
 import { additiveTextColor } from '../../styleConstants';
 import { negativeTextColor } from '../../styleConstants';
+import { InfoTooltip } from '../InfoTooltip';
   
   // We keep UI keys as PascalCase to avoid breaking your styles and rendering
   /**
@@ -244,9 +245,8 @@ export function NationalResourceFlowTable() {
       <div style={s.header}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%'}}>
           <div style={s.title}>National Resource Balance</div>
-          <div className="info-icon">
-              ?
-              <div className="tooltip" style={{right: '30px'}}>
+
+          <InfoTooltip label="About the resource balance" maxWidth={480}>
                 <div>
                   This table summarizes the flow of resources across your nation. Check here to see if you are on track to meet your <span style={{color: negativeTextColor}}>Consumption Rates,</span> and hover over numbers for in depth explanations.
                 </div>
@@ -259,8 +259,7 @@ export function NationalResourceFlowTable() {
                 <div style={{color: additiveTextColor}}>
                   Production: how much of this resource you produce every cycle. (Note that for some resources, this only counts your raw production, and you still have to refine that resource to meet consumption rates).
                 </div>
-              </div>
-          </div>
+          </InfoTooltip>
         </div>
       </div>
 

@@ -1,6 +1,7 @@
 import React from 'react'; 
 import { useGameData } from '../../GameContext'; 
 import '../../styles/economyStyles.css'; 
+import { InfoTooltip } from '../InfoTooltip';
 
 export function OperatingCostsTable() { 
   const { facilities, units, facilityTypes, unitTypes } = useGameData(); 
@@ -37,9 +38,8 @@ export function OperatingCostsTable() {
     <div> 
       <div style={{display: 'flex', alignItems: 'center', gap: '5px', justifyContent: 'space-between'}}>
         <h3>Operating Costs</h3> 
-        <div className="info-icon">
-                ?
-                <div className="tooltip-top" style={{right: '30px'}}>
+
+        <InfoTooltip label="About operating costs" maxWidth={420}>
                   <p>
                     You pay Operating Costs from your Treasury <span style={{color: 'AccentColor'}}>each interval. </span>
                      Facilities and Units make up your total Operating Costs.
@@ -47,8 +47,7 @@ export function OperatingCostsTable() {
                   <p>
                     If you don't have enough in your Treasury, your nation will go into debt!
                   </p>
-                </div>
-          </div>
+        </InfoTooltip>
       </div>
 
       <div className="settlement-card costs-summary-card"> 

@@ -3,6 +3,7 @@ import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import '../../styles/economyStyles.css';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
+import { InfoTooltip } from '../InfoTooltip';
 
 // Resource options helper
 export const RESOURCE_OPTIONS = [
@@ -53,7 +54,6 @@ const PIECE_GROUPS: PieceOption['group'][] = ['Settlements', 'Facilities', 'Unit
 
 export function ManagementActions() {
   const { shipments, shipmentItems, profile, units, unitTypes, facilities, settlements } = useGameData();
-  const [hoveredIcon, setHoveredIcon] = useState<string | null>(null);
   
   const [activeModal, setActiveModal] = useState<'payment' | 'shipment' | 'complete' | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
@@ -284,10 +284,9 @@ export function ManagementActions() {
               <span className="cost-label" style={{ color: '#fff', fontWeight: 'bold' }}>{action.label}</span>
               {action.count !== null && <span className="sub-text">({action.count})</span>}
             </div>
-            <div className="info-icon" onMouseEnter={() => setHoveredIcon(action.id)} onMouseLeave={() => setHoveredIcon(null)}>
-              i
-              {hoveredIcon === action.id && <div className="tooltip">{action.tooltip}</div>}
-            </div>
+            <InfoTooltip label={`About ${action.label}`} glyph="i">
+              {action.tooltip}
+            </InfoTooltip>
           </div>
         ))}
       </div>

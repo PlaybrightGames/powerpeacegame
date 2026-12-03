@@ -2,8 +2,7 @@ import React from 'react';
 import EconomyDashboard from '../economyDashboard/EconomyDashboard';
 import MilitaryDashboard from '../militaryDashboard/MilitaryDashboard';
 import StoreDashboard from '../storeDashboard/StoreDashboard';
-import WorldDashboard from '../worldDashboard/WorldDashboard';
-import NationPanel from '../scoreboard/NationPanel';
+import StandingsPanel from '../standings/StandingsPanel';
 import ContractsAccountant from '../contracts/ContractsAccountant';
 import {
   panelForView,
@@ -28,8 +27,7 @@ const PANEL_COMPONENTS: Record<string, React.ComponentType<PanelProps>> = {
   Economy: EconomyDashboard,
   Military: MilitaryDashboard,
   Store: StoreDashboard,
-  World: WorldDashboard,
-  Nation: NationPanel,
+  Standings: StandingsPanel,
   Contracts: ContractsAccountant,
 };
 

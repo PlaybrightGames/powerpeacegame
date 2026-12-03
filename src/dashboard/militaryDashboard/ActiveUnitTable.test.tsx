@@ -726,3 +726,62 @@ describe('shipping units are not combat units', () => {
     expect(isShippingUnit({ unit_type: 'Truck' }, [{ unit_type: 'Truck' }])).toBe(false);
   });
 });
+
+/**
+ * Founder, 2026-12-03: "the info button for stats on active units is cutoff, both the popup and
+ * the button itself."
+ *
+ * Same cause as the action menu above — `tableWrap`'s `overflow-x: auto` computes to `auto` on
+ * BOTH axes, so an absolutely-positioned panel inside it is clipped — except the old stats icon
+ * was a hover-only `<div>`, which also made it unreachable by keyboard and unusable on a phone.
+ */
+describe('ActiveUnitsTable stats explanation', () => {
+  it('is a real button, one per unit', () => {
+    render(<ActiveUnitsTable />);
+    const buttons = screen.getAllByRole('button', { name: /^Full stats for/ });
+    expect(buttons).toHaveLength(3);
+    expect(buttons[0].tagName).toBe('BUTTON');
+  });
+
+  it('opens its panel OUTSIDE the clipping section, so it cannot be cut off', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<ActiveUnitsTable />);
+    const section = container.querySelector('section')!;
+
+    await user.click(screen.getByRole('button', { name: 'Full stats for Tank #2' }));
+
+    // The Tank's stats, spelled out in full — found on the page but NOT inside the scroller.
+    expect(container.textContent).not.toContain('Attacks / interval');
+    expect(document.body.textContent).toContain('Attacks / interval');
+    expect(section.textContent).not.toContain('Attacks / interval');
+  });
+
+  it('closes again when the button is pressed a second time', async () => {
+    const user = userEvent.setup();
+    render(<ActiveUnitsTable />);
+    const button = screen.getByRole('button', { name: 'Full stats for Tank #2' });
+
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('does not select the row it sits in', async () => {
+    const user = userEvent.setup();
+    render(<ActiveUnitsTable />);
+    // The whole row is a selection target; opening an explanation must not also tick the unit.
+    await user.click(screen.getByRole('button', { name: 'Full stats for Tank #2' }));
+    expect(screen.getByRole('checkbox', { name: 'Select Tank #2' })).not.toBeChecked();
+  });
+});
+
+describe('ActiveUnitsTable card width', () => {
+  // Founder, 2026-12-03: "i want both containers to be the same size, regardless of if it is
+  // filled or not." `fit-content` sized each card to its own rows, so the two stacked rosters
+  // never lined up.
+  it('fills the panel rather than shrinking to its contents', () => {
+    const { container } = render(<ActiveUnitsTable />);
+    expect(container.querySelector('section')).toHaveStyle({ width: '100%' });
+  });
+});

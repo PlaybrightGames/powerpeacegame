@@ -4,6 +4,7 @@
 // see them." Every unit's stats used to live only inside a CSS :hover tooltip, so
 // comparing two units meant hovering them one at a time. They are now printed inline.
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { axe } from '../../test/axe';
@@ -88,5 +89,42 @@ describe('DormantUnitsTable inline stats', () => {
   it('has no WCAG A/AA accessibility violations', async () => {
     const { container } = render(<DormantUnitsTable />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/** The reserve roster carries the same portalled stats explanation as the active one. */
+describe('DormantUnitsTable stats explanation', () => {
+  it('is a real button, one per unit', () => {
+    render(<DormantUnitsTable />);
+    const buttons = screen.getAllByRole('button', { name: /^Full stats for/ });
+    expect(buttons).toHaveLength(2);
+    expect(buttons[0].tagName).toBe('BUTTON');
+  });
+
+  it('opens its panel OUTSIDE the clipping section, so it cannot be cut off', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<DormantUnitsTable />);
+    const section = container.querySelector('section')!;
+
+    await user.click(screen.getByRole('button', { name: 'Full stats for Tank #2' }));
+
+    expect(section.textContent).not.toContain('Base Stats');
+    expect(document.body.textContent).toContain('Base Stats');
+  });
+});
+
+describe('DormantUnitsTable card width', () => {
+  // Founder, 2026-12-03: both rosters are the same size whether or not they hold any units.
+  it('fills the panel rather than shrinking to its contents', () => {
+    const { container } = render(<DormantUnitsTable />);
+    expect(container.querySelector('section')).toHaveStyle({ width: '100%' });
+  });
+
+  it('keeps that width when there is nothing in reserve', () => {
+    mockUseGameData.mockReturnValue({
+      units: [], settlements: [], facilities: [], unitTypes, refreshData: vi.fn(),
+    });
+    const { container } = render(<DormantUnitsTable />);
+    expect(container.querySelector('section')).toHaveStyle({ width: '100%' });
   });
 });

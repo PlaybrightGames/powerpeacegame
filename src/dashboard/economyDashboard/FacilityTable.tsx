@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 // Single source of truth for resource ordering — see FACILITY_RESOURCE_ORDER below.
 import { DISPLAY_RESOURCES } from './NationalResourceFlowTable';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
+import { InfoTooltip } from '../InfoTooltip';
 
 // The one list, shared with the board's piece card and ship panel (src/lib/inventory.ts).
 const STORAGE_RESOURCES = STORED_RESOURCES;
@@ -499,9 +500,8 @@ export function FacilityTable() {
             className="search-input search-field" 
             style={{width: '30%', height: '15px'}}
           />
-          <div className="info-icon" style={{marginRight: '5px'}}>
-              ?
-              <div className="tooltip" style={{right: '30px'}}>
+
+          <InfoTooltip label="About facilities" maxWidth={480}>
                 <p>Facilities are the backbone of your economy, responsible for producing and refining 
                   the resources that support your settlements and allow for manufacturing.</p>
                 <div>Factories are the only facilities capable of manufacturing. Different factory tiers also allow you to refine exclusive resources:</div>
@@ -524,8 +524,7 @@ export function FacilityTable() {
                     <div>• <span style={{ color: resourceColors.Uranium }}> Uranium: </span> used by Nuclear Power Plant</div>
                   </div>
                 </div>
-          </div>
-      </div>
+          </InfoTooltip>
     </div>
 
       <div className="scroll-area" style={{overflowY: 'auto' }}>
