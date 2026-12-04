@@ -268,7 +268,7 @@ const s: Record<string, React.CSSProperties> = {
   // page's own sideways scroll is how a narrow window reaches the right-hand columns.
   tableWrap: { overflow: 'visible' },
   table: { borderCollapse: 'collapse', width: '100%' },
-  th: { textAlign: 'left', padding: '0.6rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: '#555', borderBottom: '1px solid #333' },
+  th: { textAlign: 'center', padding: '0.6rem 1rem', fontSize: '0.75rem', textTransform: 'uppercase', color: '#555', borderBottom: '1px solid #333' },
   td: { padding: '0.8rem 1rem', borderBottom: '1px solid #222', fontSize: '0.95rem', verticalAlign: 'middle' },
   badge: { backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '3px 8px', fontWeight: 600, fontSize: '0.85rem' },
   statusTag: { fontSize: '0.65rem', padding: '2px 6px', borderRadius: '3px', border: '1px solid #444', color: '#777', textTransform: 'uppercase' },
