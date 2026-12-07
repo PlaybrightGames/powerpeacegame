@@ -20,7 +20,7 @@
     },
     {
       "key": "p3",
-      "display_name": "P3 — moon (generated)",
+      "display_name": "P3 \u2014 moon (generated)",
       "asset_ref": "planets/p3",
       "datum_diameter": 50
     },
@@ -38,7 +38,7 @@
     },
     {
       "key": "zy_test",
-      "display_name": "Zy — moon (test art)",
+      "display_name": "Zy \u2014 moon (test art)",
       "asset_ref": "planets/zy_test",
       "datum_diameter": 24
     }
@@ -69,7 +69,7 @@
       "added": "2026-12-02",
       "source": "artist",
       "team_color": false,
-      "team_color_note": "no material in the .glb at all — cannot take any colour"
+      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
     },
     {
       "key": "Transport",
@@ -79,7 +79,7 @@
       "added": "2026-12-03",
       "source": "artist",
       "team_color": true,
-      "team_color_note": "most of the hull — 87% of the texture"
+      "team_color_note": "most of the hull \u2014 87% of the texture"
     },
     {
       "key": "Command Ship",
@@ -162,7 +162,7 @@
       "added": "2026-12-02",
       "source": "artist",
       "team_color": false,
-      "team_color_note": "no material in the .glb at all — cannot take any colour"
+      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
     },
     {
       "key": "Tier II Factory",
@@ -171,7 +171,7 @@
       "added": "2026-12-02",
       "source": "artist",
       "team_color": false,
-      "team_color_note": "no material in the .glb at all — cannot take any colour"
+      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
     },
     {
       "key": "Tier III Factory",
@@ -180,7 +180,7 @@
       "added": "2026-12-02",
       "source": "artist",
       "team_color": false,
-      "team_color_note": "no material in the .glb at all — cannot take any colour"
+      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
     },
     {
       "key": "Tier IV Factory",
@@ -189,7 +189,7 @@
       "added": "2026-12-02",
       "source": "artist",
       "team_color": false,
-      "team_color_note": "no material in the .glb at all — cannot take any colour"
+      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
     },
     {
       "key": "Hydro Power Plant",
@@ -240,10 +240,10 @@
       "key": "Oil Refinery",
       "display_name": "Oil Refinery",
       "asset_ref": "pieces/oil_refinery",
-      "added": "2026-12-02",
+      "added": "2026-12-06",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "no material in the .glb at all — cannot take any colour"
+      "team_color": true,
+      "team_color_note": "8.67% of texels carry the #CCCCCC marker (the model it replaced had no materials at all)"
     },
     {
       "key": "Fishing Boat",
@@ -252,7 +252,61 @@
       "added": "2026-12-03",
       "source": "artist",
       "team_color": true,
-      "team_color_note": "most of the hull — 85% of the texture"
+      "team_color_note": "most of the hull \u2014 85% of the texture"
+    },
+    {
+      "key": "Military Base",
+      "display_name": "Military Base",
+      "asset_ref": "pieces/military_base",
+      "added": "2026-12-06",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "85.76% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Barn",
+      "display_name": "Barn",
+      "asset_ref": "pieces/barn",
+      "added": "2026-12-06",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "25.04% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Nuclear Power Plant",
+      "display_name": "Nuclear Power Plant",
+      "asset_ref": "pieces/nuclear_power_plant",
+      "added": "2026-12-06",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "4.22% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Coal Power Plant",
+      "display_name": "Coal Power Plant",
+      "asset_ref": "pieces/coal_power_plant",
+      "added": "2026-12-06",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "6.07% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Gas Power Plant",
+      "display_name": "Gas Power Plant",
+      "asset_ref": "pieces/gas_power_plant",
+      "added": "2026-12-06",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "1.72% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Snow Cell",
+      "display_name": "Snow Cell",
+      "asset_ref": "pieces/snow_cell",
+      "added": "2026-12-06",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "10.17% of texels carry the #CCCCCC marker"
     }
   ],
   "settlement_types": [
