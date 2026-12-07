@@ -324,9 +324,10 @@
       "key": "Town",
       "display_name": "Town",
       "asset_ref": "pieces/town",
-      "added": "2026-08-13",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false
+      "team_color": true,
+      "team_color_note": "most of the model"
     },
     {
       "key": "City",
