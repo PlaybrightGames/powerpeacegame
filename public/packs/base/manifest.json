@@ -57,19 +57,20 @@
       "display_name": "Truck",
       "kind": "surface",
       "asset_ref": "pieces/truck",
-      "added": "2026-08-13",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false
+      "team_color": true,
+      "team_color_note": "42.81% of texels carry the #CCCCCC marker"
     },
     {
       "key": "Barge",
       "display_name": "Barge",
       "kind": "sea",
       "asset_ref": "pieces/barge",
-      "added": "2026-12-02",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
+      "team_color": true,
+      "team_color_note": "100.00% of texels carry the #CCCCCC marker (replaced a blockout with no materials)"
     },
     {
       "key": "Transport",
@@ -159,46 +160,46 @@
       "key": "Tier I Factory",
       "display_name": "Tier I Factory",
       "asset_ref": "pieces/factory_t1",
-      "added": "2026-12-02",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
+      "team_color": true,
+      "team_color_note": "4.03% of texels carry the #CCCCCC marker (replaced a blockout with no materials)"
     },
     {
       "key": "Tier II Factory",
       "display_name": "Tier II Factory",
       "asset_ref": "pieces/factory_t2",
-      "added": "2026-12-02",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
+      "team_color": true,
+      "team_color_note": "5.80% of texels carry the #CCCCCC marker (replaced a blockout with no materials)"
     },
     {
       "key": "Tier III Factory",
       "display_name": "Tier III Factory",
       "asset_ref": "pieces/factory_t3",
-      "added": "2026-12-02",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
+      "team_color": true,
+      "team_color_note": "3.02% of texels carry the #CCCCCC marker (replaced a blockout with no materials)"
     },
     {
       "key": "Tier IV Factory",
       "display_name": "Tier IV Factory",
       "asset_ref": "pieces/factory_t4",
-      "added": "2026-12-02",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "no material in the .glb at all \u2014 cannot take any colour"
+      "team_color": true,
+      "team_color_note": "3.57% of texels carry the #CCCCCC marker (replaced a blockout with no materials)"
     },
     {
       "key": "Hydro Power Plant",
       "display_name": "Hydro Power Plant",
       "asset_ref": "pieces/hydro_power_plant",
-      "added": "2026-12-02",
+      "added": "2026-12-07",
       "source": "artist",
-      "team_color": false,
-      "team_color_note": "textured, but no #CCCCCC anywhere in it"
+      "team_color": true,
+      "team_color_note": "12.34% of texels carry the #CCCCCC marker"
     },
     {
       "key": "Oil Well",
@@ -307,6 +308,15 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "10.17% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Crop Field",
+      "display_name": "Crop Field",
+      "asset_ref": "pieces/crop_field",
+      "added": "2026-12-07",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "36.61% of texels carry the #CCCCCC marker"
     }
   ],
   "settlement_types": [
