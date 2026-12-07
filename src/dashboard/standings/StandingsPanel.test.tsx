@@ -2,6 +2,7 @@
 // merge: the leaderboard, your own points and your feed are all on screen at once, so comparing
 // your score to everyone else's is no longer a tab change.
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
 import { axe } from '../../test/axe';
 import { useGameData } from '../../GameContext';
@@ -26,10 +27,16 @@ function context() {
     ],
     eventTypes: [{ event_type: 'internal_shipment' }, { event_type: 'unit_lost' }],
     scoreBreakdown: { grand_total: 90, internal_shipment: 12, unit_lost: -3 },
+    // `gameFeed` is scoped to the signed-in nation by the QUERY now (`.eq('nation', id)`) and by
+    // RLS, so a fixture containing another nation's row would be describing a state the provider
+    // cannot produce. Nation isolation is tested where it now lives — GameContext.refetch.test.tsx.
     gameFeed: [
       { id: 1, nation: 'B', body: 'Truck #1 delivered', interval: 11, cycle: 5, point_value: 1, created_at: '2026-12-01T10:00:00Z' },
-      { id: 2, nation: 'A', body: 'Someone else did a thing', interval: 11, cycle: 5, point_value: 1, created_at: '2026-12-01T11:00:00Z' },
+      { id: 3, nation: 'B', body: 'Barge #2 delivered', interval: 12, cycle: 5, point_value: 2, created_at: '2026-12-01T12:00:00Z' },
     ],
+    feedHasMore: false,
+    feedLoadingMore: false,
+    loadMoreFeed: vi.fn(),
   };
 }
 
@@ -58,11 +65,35 @@ describe('StandingsPanel', () => {
     expect(screen.queryByText(/Nation Z/)).not.toBeInTheDocument();
   });
 
-  it('shows only your own events in the feed', () => {
+  it('renders the events it is given, newest first', () => {
     mockUseGameData.mockReturnValue(context());
     render(<StandingsPanel />);
     expect(screen.getByText('Truck #1 delivered')).toBeInTheDocument();
-    expect(screen.queryByText('Someone else did a thing')).not.toBeInTheDocument();
+    expect(screen.getByText('Barge #2 delivered')).toBeInTheDocument();
+  });
+
+  it('offers no "load older" button once the whole history is loaded', () => {
+    mockUseGameData.mockReturnValue(context());
+    render(<StandingsPanel />);
+    expect(screen.queryByRole('button', { name: /load older/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/Start of this nation/)).toBeInTheDocument();
+  });
+
+  it('offers "load older" when more history exists, and asks for the nation scope', async () => {
+    const loadMoreFeed = vi.fn();
+    mockUseGameData.mockReturnValue({ ...context(), feedHasMore: true, loadMoreFeed });
+    render(<StandingsPanel />);
+    const button = screen.getByRole('button', { name: /load older events/i });
+    await userEvent.click(button);
+    // 'nation' and not 'all': a player paging their own dispute record must never be served, or
+    // charged for, the cross-nation feed.
+    expect(loadMoreFeed).toHaveBeenCalledWith('nation');
+  });
+
+  it('disables the button while a page is in flight, so a double-click cannot double-fetch', () => {
+    mockUseGameData.mockReturnValue({ ...context(), feedHasMore: true, feedLoadingMore: true });
+    render(<StandingsPanel />);
+    expect(screen.getByRole('button', { name: /loading older events/i })).toBeDisabled();
   });
 
   it('itemises the score, signing the gains and the losses', () => {
@@ -75,6 +106,22 @@ describe('StandingsPanel', () => {
 
   it('has no WCAG A/AA accessibility violations', async () => {
     mockUseGameData.mockReturnValue(context());
+    const { container } = render(<StandingsPanel />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no violations with the "load older" control shown', async () => {
+    // The default fixture has nothing older, so the button is absent from the test above and
+    // would otherwise never be audited. The live region around it is the part worth checking:
+    // without it, pressing the button appears to do nothing to a screen-reader user, because the
+    // new rows land above what they are reading.
+    mockUseGameData.mockReturnValue({ ...context(), feedHasMore: true });
+    const { container } = render(<StandingsPanel />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no violations while a page is loading', async () => {
+    mockUseGameData.mockReturnValue({ ...context(), feedHasMore: true, feedLoadingMore: true });
     const { container } = render(<StandingsPanel />);
     expect(await axe(container)).toHaveNoViolations();
   });

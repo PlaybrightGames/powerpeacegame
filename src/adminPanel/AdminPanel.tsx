@@ -45,15 +45,29 @@ function AdminNotificationView() {
   );
 }
 
+/**
+ * The host's cross-nation feed — EVERY nation's events, newest first.
+ *
+ * Reads `adminFeed`, not `gameFeed`. They are different lists on purpose: `gameFeed` is scoped to
+ * the signed-in nation (so an Admin's own dashboard feed is their nation's, like everyone else's),
+ * and this one is the whole game. They used to be the same array, which is what made the Admin's
+ * dashboard feed show only the handful of the newest global rows that happened to be their own.
+ *
+ * Paged rather than fetched whole: the feed is 26k rows and growing, so "all of it" is not a
+ * sensible default even for the host.
+ */
 function GameFeedView() {
-  const { gameFeed } = useGameData();
-  const filtered = gameFeed
+  const { adminFeed, adminFeedHasMore, feedLoadingMore, loadMoreFeed } = useGameData();
+  const filtered = [...adminFeed]
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
   return (
     <div className="admin-notification-container">
       <div className="admin-notification-header">
-        <span className="admin-notification-title">Game Feed ({filtered.length})</span>
+        <span className="admin-notification-title">
+          Game Feed ({filtered.length}
+          {adminFeedHasMore ? '+' : ''})
+        </span>
       </div>
       <div className="admin-notification-body">
         {filtered.length === 0 ? (
@@ -74,6 +88,20 @@ function GameFeedView() {
             );
           })
         )}
+        <div aria-live="polite" aria-busy={feedLoadingMore}>
+          {adminFeedHasMore && (
+            <button
+              type="button"
+              onClick={() => void loadMoreFeed('all')}
+              disabled={feedLoadingMore}
+            >
+              {feedLoadingMore ? 'Loading older events…' : 'Load older events'}
+            </button>
+          )}
+          {!adminFeedHasMore && filtered.length > 0 && (
+            <div className="admin-notification-empty">Start of the game&rsquo;s history.</div>
+          )}
+        </div>
       </div>
     </div>
   );

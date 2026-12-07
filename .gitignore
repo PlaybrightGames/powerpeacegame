@@ -55,3 +55,11 @@ Thumbs.db
 # and tools/optimize-planet-glb.ts. The baked pack the game actually loads is
 # public/packs/, which IS committed.
 /art/
+
+# art-inbox/ is the artist's drop folder: raw .glb exports straight out of Blender,
+# the INPUT to tools/optimize-piece-glb.ts, same category as art/ above. 74 MB as of
+# 2026-12-07. It is not ignored by any rule above (it holds no .md/.sql/.csv), so
+# without this line a `git add -A` commits it to a PUBLIC repo permanently — git
+# keeps every blob forever, and GitHub Pages has a 1 GB hard cap on the published
+# site. Only the optimised output in public/packs/ belongs in the repository.
+/art-inbox/

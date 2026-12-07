@@ -61,6 +61,13 @@ function context(gameStateOverrides: Record<string, unknown> = {}) {
     unitTypes: [],
     facilityTypes: [],
     gameFeed: [],
+    // The admin panel's feed is the CROSS-NATION list, separate from `gameFeed` (which is scoped
+    // to the signed-in nation for every role). Paged, so the fixture carries its flags too.
+    adminFeed: [],
+    adminFeedHasMore: false,
+    feedHasMore: false,
+    feedLoadingMore: false,
+    loadMoreFeed: vi.fn(),
     planets: [
       { planet_id: 'p0', slot: 0, name: 'Planet 0', asset_ref: null, is_frontier: false, spin_direction: 'clockwise' },
       // A row read before the column existed — must still render, as the default direction.

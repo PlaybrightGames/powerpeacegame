@@ -17,3 +17,8 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # Art weight is a player-device cost that nothing else in CI can see: every piece type on
+      # the board is downloaded by every player, and the baked planets are downloaded on every
+      # board open. This is a ratchet, not a wall -- art already over budget is recorded in
+      # tools/art-budget-baseline.json and may only shrink. See SCALING_AUDIT.md section 2.6.
+      - run: npm run check:art

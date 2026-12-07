@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:db": "supabase test db"
+    "test:db": "supabase test db",
+    "check:art": "node tools/check-art-budget.mjs"
   },
   "dependencies": {
     "@react-three/drei": "^10.7.8",

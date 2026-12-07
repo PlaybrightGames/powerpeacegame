@@ -22,8 +22,53 @@ interface GameContextType {
   orders: Order[]; 
   combat: CombatExchange[];
   notifications: Notification[];
-  gameFeed: GameFeed[];    
-  eventTypes: EventType[]; 
+  /**
+   * THIS nation's own event history, newest first — the record a player disputes a past event
+   * from, so it must be complete and reachable even though it is not all loaded at once.
+   *
+   * Scoped to the signed-in nation for EVERY role, Admin included. That is deliberate and it is
+   * a fix: the read used to fetch the newest N rows across ALL nations and let the dashboard
+   * filter by nation in JS, which meant a player's own feed was only "however many of the last N
+   * global rows happened to be mine". With 26 active nations writing events that was 11 rows out
+   * of 50 for an Admin — the surface claimed to be a dispute record and was silently dropping
+   * almost everything. The limit now applies per nation, in the database, so N here means N of
+   * YOUR events.
+   *
+   * Holds the first page; call `loadMoreFeed('nation')` for older ones. Nothing is deleted from
+   * the database to make this work — see `loadMoreFeed`.
+   */
+  gameFeed: GameFeed[];
+  /**
+   * EVERY nation's events, newest first — the host's cross-nation oversight view, used by the
+   * admin panel. Empty for a player, and the RLS policy on `game_feed` would return nothing for
+   * one anyway.
+   *
+   * Separate from `gameFeed` rather than a mode of it because an Admin needs both at once: their
+   * own nation's feed in the dashboard and the whole game's in the admin panel. One list cannot
+   * be both without the filter-in-JS bug described above.
+   */
+  adminFeed: GameFeed[];
+  /** False once `gameFeed` has reached the oldest event this nation has. */
+  feedHasMore: boolean;
+  /** False once `adminFeed` has reached the oldest event in the game. */
+  adminFeedHasMore: boolean;
+  /** True while a `loadMoreFeed` page is in flight, so a button can disable itself. */
+  feedLoadingMore: boolean;
+  /**
+   * Append the next page of OLDER events to `gameFeed` (scope `'nation'`, the default) or to
+   * `adminFeed` (scope `'all'`).
+   *
+   * Lazy on purpose: the feed is read on every refresh by every player, so the steady-state cost
+   * is what matters and deep history is rarely looked at. A player who never scrolls pays for one
+   * page; a player settling a dispute can page back as far as they like.
+   *
+   * Paged by KEYSET (`created_at < oldest row held`) rather than `OFFSET`. Measured on the real
+   * 26k-row feed: keyset is a flat ~0.07 ms per page however deep you go, because it is an index
+   * range scan that stops after one page; `OFFSET 4000` is ~1.6 ms and gets worse the further
+   * back you go, because the database has to walk and discard everything it skips.
+   */
+  loadMoreFeed: (scope?: 'nation' | 'all') => Promise<void>;
+  eventTypes: EventType[];
   scoreBreakdown: Record<string, number>; // Added tracking type for breakdown
   nationScores: ScoreObject[];
   nation: Nation | null;
@@ -82,6 +127,80 @@ interface GameContextType {
 const GameContext = createContext<GameContextType | undefined>(undefined);
 
 /**
+ * How many `game_feed` rows one PAGE holds — the first page on load, and each `loadMoreFeed()`.
+ *
+ * Was a hard `999` with no way to see anything older, which is the worst of both: ~107 kB raw on
+ * every refresh for every player, AND a ceiling on the history a dispute could reach.
+ *
+ * This number is now only the *page* size, so it trades first-paint cost against how often a
+ * player has to press "Load older". It is NOT a cap on what is readable, and nothing is deleted
+ * from `game_feed` to make it work — the whole history stays in the database and pages back on
+ * demand. Scoring never came from these rows anyway: `get_nation_score_breakdown` aggregates
+ * server-side over the entire table, so page size cannot change a score.
+ *
+ * Keep it small. The first page is paid by every player on every refresh (×100 players ×60
+ * intervals/hour); later pages are paid only by the one player who asked for them.
+ */
+export const GAME_FEED_PAGE = 50;
+
+/**
+ * How long a burst of realtime notifications is allowed to settle before the provider refetches.
+ *
+ * One interval advance writes across seven subsystems, so a player receives a burst of
+ * `postgres_changes` messages — their nation, their units, their facilities, their feed entries,
+ * their notifications, plus the global `game_state` row — within a few hundred milliseconds of
+ * each other. Every one of those used to call `fetchData()`, and `fetchData()` is ~25 queries.
+ *
+ * 300 ms matches the board channel's existing window (see `boardRefetch` below), which has been
+ * running against this same burst pattern since the broadcast migration. `coalesce` also caps the
+ * delay at 5x the window, so a continuous trickle of changes can postpone a refresh but never
+ * starve one.
+ */
+const REFETCH_WINDOW_MS = 300;
+
+/**
+ * Fold a freshly-fetched NEWEST page of feed rows into whatever the surface already holds.
+ *
+ * A plain `setGameFeed(page)` would be wrong, because `fetchData` runs on every realtime burst —
+ * roughly once per interval. A player who had paged back through five pages of history to settle
+ * a dispute would be yanked back to the newest 50 the moment anything in the game changed. So the
+ * page is MERGED by `id`, newest first, and the loaded history survives the refresh.
+ *
+ * The exception is a page that does not overlap what is held at all. That means more than a whole
+ * page of events arrived since the last refresh, so there is a hole between the new rows and the
+ * old ones; stitching them together would silently present a gap as continuous history. In that
+ * case the fresh page REPLACES what was there, and `hasMore` goes back to being whatever the page
+ * length implies — the player can page down again, through real rows.
+ *
+ * `hasMore` is otherwise left alone: discovering newer events says nothing about whether older
+ * ones are still unread.
+ */
+function applyFeedPage(
+  page: GameFeed[],
+  setRows: React.Dispatch<React.SetStateAction<GameFeed[]>>,
+  setHasMore: React.Dispatch<React.SetStateAction<boolean>>,
+): void {
+  const pageIsFull = page.length === GAME_FEED_PAGE;
+  setRows((prev) => {
+    if (prev.length === 0) {
+      setHasMore(pageIsFull);
+      return page;
+    }
+    const pageIds = new Set(page.map((row) => row.id));
+    const overlaps = prev.some((row) => pageIds.has(row.id));
+    if (!overlaps) {
+      // Gap: the newest page and the held history are not contiguous.
+      setHasMore(pageIsFull);
+      return page;
+    }
+    const held = new Set(prev.map((row) => row.id));
+    const fresh = page.filter((row) => !held.has(row.id));
+    // Both sides are already newest-first, and every `fresh` row is newer than everything held.
+    return [...fresh, ...prev];
+  });
+}
+
+/**
  * Game data provider — RE-ENTRANT.
  *
  * If a GameProvider is already above this one in the tree, this renders its children and
@@ -122,7 +241,11 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   const [orders, setOrders] = useState<Order[]>([]); 
   const [combat, setCombat] = useState<CombatExchange[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [gameFeed, setGameFeed] = useState<GameFeed[]>([]);    
+  const [gameFeed, setGameFeed] = useState<GameFeed[]>([]);
+  const [adminFeed, setAdminFeed] = useState<GameFeed[]>([]);
+  const [feedHasMore, setFeedHasMore] = useState(false);
+  const [adminFeedHasMore, setAdminFeedHasMore] = useState(false);
+  const [feedLoadingMore, setFeedLoadingMore] = useState(false);
   const [eventTypes, setEventTypes] = useState<EventType[]>([]); 
   const [scoreBreakdown, setScoreBreakdown] = useState<Record<string, number>>({}); // Added state
   const [nation, setNation] = useState<Nation | null>(null);
@@ -140,16 +263,47 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   const [worldShipments, setWorldShipments] = useState<WorldShipmentRow[]>([]);
 
   const fetchData = async (id: string, role: string) => {
-    const notificationQuery = role === 'Admin' 
+    const notificationQuery = role === 'Admin'
       ? supabase.from('notifications').select('*')
       : supabase.from('notifications').select('*').eq('receiving_nation', id);
+
+    // The feed is the heaviest read on this provider by a wide margin, and it used to ask for the
+    // last 999 entries UNFILTERED on every refresh. Two problems, both measured on real data:
+    //
+    //   • 999 rows is 107 kB raw per refresh, and nobody scrolls 999 feed entries. The dashboard
+    //     shows a recent-activity list; GAME_FEED_PAGE is what that list can actually display.
+    //   • Unfiltered, the only predicate is the RLS policy `nation = my_nation() OR is_admin()`,
+    //     and because that OR is only resolved at execution time the planner cannot use any index
+    //     for it. EXPLAIN as an `authenticated` role, on the 26k-row production feed:
+    //         Sort (top-N) -> Seq Scan, Rows Removed by Filter: 21858
+    //     The `.eq('nation', id)` below changes nothing about WHAT a player may read — RLS still
+    //     decides that — but it is a predicate the planner can see when it picks a plan, so the
+    //     same read becomes an index scan that stops after GAME_FEED_PAGE rows: 0.19 ms.
+    //
+    // Admin keeps the unscoped read (it is the host's cross-nation view, and it is one client,
+    // not a hundred) and is served by `game_feed_created_at_idx`. See migration
+    // 20261207103000_scaling_indexes_rls_cron_log.sql for the matching indexes.
+    // A player's OWN feed, for every role including Admin — see `gameFeed` on the context type
+    // for why the Admin is not special-cased here any more.
+    const feedQuery = supabase
+      .from('game_feed')
+      .select('*')
+      .eq('nation', id)
+      .order('created_at', { ascending: false })
+      .limit(GAME_FEED_PAGE);
+
+    // The host's cross-nation view, for the admin panel only. A player must not pay for a query
+    // whose rows RLS would refuse them anyway, so this is skipped entirely rather than filtered.
+    const adminFeedQuery = role === 'Admin'
+      ? supabase.from('game_feed').select('*').order('created_at', { ascending: false }).limit(GAME_FEED_PAGE)
+      : Promise.resolve({ data: [] as GameFeed[], error: null });
 
     // NOTE on the contract/planet queries below: they are deliberately unfiltered.
     // RLS scopes them server-side (planets are world data; contracts and their children
     // are visible only to the two party nations; auto_transfers only to their owner), so
     // adding an .eq() here would duplicate the rule in a second place and let the two
     // drift apart. See migration 20260817190000_rls_realtime_spatial_contract_tables.sql.
-    const [u, f, ft, ut, g, set, ship, n, ord, comb, notifs, feed, et, breakdownResult, nationScores,
+    const [u, f, ft, ut, g, set, ship, n, ord, comb, notifs, feed, adminFeedResult, et, breakdownResult, nationScores,
            plan, con, clauses, dues, fulfills, autos, shipItems, board, world] = await Promise.all([
       supabase.from('units').select('*').eq('nation_id', id),
       supabase.from('facilities').select('*').eq('owner_nation', id),
@@ -162,7 +316,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       supabase.from('factory_orders').select('*').eq('nation_id', id),
       supabase.from('combat_exchanges').select('*').or(`aggressor_nation.eq.${id},victim_nation.eq.${id}`),
       notificationQuery,
-      supabase.from('game_feed').select('*').order('created_at', { ascending: false }).limit(999),
+      feedQuery,
+      adminFeedQuery,
       supabase.from('event_types').select('*'), 
       supabase.rpc('get_nation_score_breakdown', { target_nation_id: id }),
       supabase.from('nation_scores').select('*'),
@@ -204,7 +359,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     setOrders(ord.data || []); 
     setCombat(comb.data || []);
     setNotifications(notifs.data || []);
-    setGameFeed(feed.data || []);
+    applyFeedPage(feed.data || [], setGameFeed, setFeedHasMore);
+    applyFeedPage((adminFeedResult.data as GameFeed[]) || [], setAdminFeed, setAdminFeedHasMore);
     setEventTypes(et.data || []);
     setScoreBreakdown(breakdownObj);
     setNationScores(nationScores.data || []);
@@ -246,6 +402,68 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   };
   
   /**
+   * Append the next page of OLDER feed events — see `loadMoreFeed` on the context type.
+   *
+   * Keyset, not OFFSET: the cursor is the `created_at` of the oldest row already held, so the
+   * database jumps straight into the index and reads one page. That is a flat cost no matter how
+   * far back the player has scrolled, where OFFSET gets steadily slower because it walks and
+   * discards every row it skips.
+   *
+   * Rows are merged by `id` rather than concatenated. A page boundary that falls between two
+   * events sharing an identical `created_at` could otherwise re-deliver one; `created_at` is
+   * microsecond-precision and these are separate INSERTs, so a collision is vanishingly unlikely,
+   * but de-duplicating is a line of code and a duplicated dispute record is not worth the risk.
+   */
+  const loadMoreFeed = async (scope: 'nation' | 'all' = 'nation'): Promise<void> => {
+    const isNationScope = scope === 'nation';
+    const held = isNationScope ? gameFeed : adminFeed;
+    // Nothing held yet means the first page has not landed; there is no cursor to page from, and
+    // `fetchData` is about to supply it anyway.
+    if (held.length === 0) return;
+    if (isNationScope ? !feedHasMore : !adminFeedHasMore) return;
+    if (isNationScope && !nationId) return;
+
+    const oldest = held.reduce(
+      (min, row) => (row.created_at < min ? row.created_at : min),
+      held[0].created_at,
+    );
+
+    setFeedLoadingMore(true);
+    try {
+      let query = supabase
+        .from('game_feed')
+        .select('*')
+        .lt('created_at', oldest)
+        .order('created_at', { ascending: false })
+        .limit(GAME_FEED_PAGE);
+      // The nation filter is for the PLANNER, not for access control — RLS decides what is
+      // readable either way. Without it the policy's `OR is_admin()` is the only predicate and
+      // no index can serve it. See `fetchData`.
+      if (isNationScope) query = query.eq('nation', nationId as string);
+
+      const { data, error } = await query;
+      if (error) {
+        console.error('[GameContext] loadMoreFeed failed:', error.message);
+        return;
+      }
+      const page = (data as GameFeed[]) || [];
+      const merge = (prev: GameFeed[]): GameFeed[] => {
+        const seen = new Set(prev.map((row) => row.id));
+        return [...prev, ...page.filter((row) => !seen.has(row.id))];
+      };
+      if (isNationScope) {
+        setGameFeed(merge);
+        setFeedHasMore(page.length === GAME_FEED_PAGE);
+      } else {
+        setAdminFeed(merge);
+        setAdminFeedHasMore(page.length === GAME_FEED_PAGE);
+      }
+    } finally {
+      setFeedLoadingMore(false);
+    }
+  };
+
+  /**
    * Re-read ONLY the shared board — what the database's "board changed" broadcast asks for. Two
    * views instead of fetchData's twenty-odd queries, because it fires whenever ANY nation moves a
    * piece. A failed read keeps what the board already has rather than blanking it.
@@ -278,8 +496,16 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     let boardChannel: RealtimeChannel | undefined;
     let isMounted = true;
     // One board refetch per burst of broadcasts (an interval advance sends several).
-    const boardRefetch = coalesce(() => void fetchBoard(), 300);
-  
+    const boardRefetch = coalesce(() => void fetchBoard(), REFETCH_WINDOW_MS);
+    // ...and one FULL refetch per burst too. Created here rather than inside `init` so the
+    // cleanup below can always cancel it, even if the component unmounts mid-sign-in.
+    // `fetchData` needs the nation and role, which only exist once `init` has the profile, so
+    // the effect holds them and the coalesced callback reads them when the timer fires.
+    let subject: { id: string; role: string } | null = null;
+    const fullRefetch = coalesce(() => {
+      if (subject) void fetchData(subject.id, subject.role);
+    }, REFETCH_WINDOW_MS);
+
     const init = async () => {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user || !isMounted) return;
@@ -295,6 +521,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       const role = profileData.role;
       setProfile(profileData as Profile);
       setNationId(id);
+      // Tell the coalesced refetch who it is fetching for, before any subscription can fire.
+      subject = { id, role };
       await fetchData(id, role);
       setLoading(false);
   
@@ -302,27 +530,27 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         channel = supabase.channel(`game-room-${id}`);
   
         channel
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'units', filter: `nation_id=eq.${id}` }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'facilities', filter: `owner_nation=eq.${id}` }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'settlements', filter: `owner_nation=eq.${id}` }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'shipments', filter: `origin_nation=eq.${id}` }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'nation', filter: `id=eq.${id}` }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'factory_orders', filter: `nation_id=eq.${id}` }, () => fetchData(id, role)) 
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'game_state' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'combat_exchanges' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'game_feed' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'event_types' }, () => fetchData(id, role))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'units', filter: `nation_id=eq.${id}` }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'facilities', filter: `owner_nation=eq.${id}` }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'settlements', filter: `owner_nation=eq.${id}` }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'shipments', filter: `origin_nation=eq.${id}` }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'nation', filter: `id=eq.${id}` }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'factory_orders', filter: `nation_id=eq.${id}` }, () => fullRefetch.call()) 
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'game_state' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'combat_exchanges' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'game_feed' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'event_types' }, () => fullRefetch.call())
           // Contract layer + board geometry. No `filter` on these: realtime applies the
           // same RLS policies as the initial fetch, so a nation is only notified about
           // contracts it is a party to and auto-transfers it owns.
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'contracts' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_clauses' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_dues' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_fulfillments' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'auto_transfers' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'planets' }, () => fetchData(id, role))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'shipment_items' }, () => fetchData(id, role))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'contracts' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_clauses' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_dues' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'contract_fulfillments' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'auto_transfers' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'planets' }, () => fullRefetch.call())
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'shipment_items' }, () => fullRefetch.call())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` }, (payload) => {
              setProfile(payload.new as Profile);
           })
@@ -361,6 +589,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     init();
     return () => {
       isMounted = false;
+      fullRefetch.cancel();
       boardRefetch.cancel();
       if (channel) supabase.removeChannel(channel);
       if (boardChannel) supabase.removeChannel(boardChannel);
@@ -370,7 +599,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   return (
     <GameContext.Provider value={{ 
         units, facilities, facilityTypes, unitTypes, settlements, shipments, 
-        orders, combat, notifications, gameFeed, eventTypes, scoreBreakdown, nationScores, nation,
+        orders, combat, notifications, gameFeed, adminFeed, feedHasMore, adminFeedHasMore,
+        feedLoadingMore, loadMoreFeed, eventTypes, scoreBreakdown, nationScores, nation,
         nationId, profile, gameState, loading, refresh, boardPieces, worldShipments,
         planets, contracts, contractClauses, contractDues, contractFulfillments, autoTransfers,
         shipmentItems

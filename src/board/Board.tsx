@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Html, Line, Stars } from '@react-three/drei';
+import { OrbitControls, Html, Line, Stars, AdaptiveDpr } from '@react-three/drei';
 import { Group, Plane, Vector3 } from 'three';
 import { GameProvider, useGameData } from '../GameContext';
 import { supabase } from '../supabaseClient';
@@ -2144,7 +2144,24 @@ function BoardScene() {
       }</style>
       {/* The rig re-frames this on mount from the board size and the window — these are only
           the values the first frame is built with, before it runs. */}
-      <Canvas shadows camera={{ position: [0, 76, 80], fov: 44 }}>
+      {/* `dpr` is CAPPED rather than left to the device.
+          Without it, R3F renders at `window.devicePixelRatio`: 2 on any Retina laptop, 3 on a
+          recent phone. Pixel count is the square of that, so an uncapped canvas does 4x the
+          fragment work of a 1x one on a MacBook and 9x on a phone — for a board whose readability
+          comes from silhouette and colour, not fine detail. 1.5 keeps edges smooth and costs
+          ~2.25x instead of 4-9x.
+          `performance.min` is the floor `<AdaptiveDpr>` is allowed to drop to while the camera is
+          moving: OrbitControls calls R3F's `regress()` on drag, so a pan or zoom renders at half
+          resolution and snaps back to full the moment it settles. `pixelated` makes that a crisp
+          downscale rather than a blurry one. Together these are what let one board serve a
+          projector, a laptop and a phone without a per-device code path. */}
+      <Canvas
+        shadows
+        dpr={[1, 1.5]}
+        performance={{ min: 0.5 }}
+        camera={{ position: [0, 76, 80], fov: 44 }}
+      >
+        <AdaptiveDpr pixelated />
         {/* Fog fades only the distant stars into the background. */}
         <fog attach="fog" args={['#06080b', 200, 560]} />
         <ambientLight intensity={0.55} />
