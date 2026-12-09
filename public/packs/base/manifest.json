@@ -63,6 +63,16 @@
       "team_color_note": "42.81% of texels carry the #CCCCCC marker"
     },
     {
+      "key": "Worker",
+      "display_name": "Worker",
+      "kind": "surface",
+      "asset_ref": "pieces/worker",
+      "added": "2026-12-08",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "the whole model (100% of texels)"
+    },
+    {
       "key": "Barge",
       "display_name": "Barge",
       "kind": "sea",
@@ -191,6 +201,42 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "3.57% of texels carry the #CCCCCC marker (replaced a blockout with no materials)"
+    },
+    {
+      "key": "Tier I Research Station",
+      "display_name": "Tier I Research Station",
+      "asset_ref": "pieces/research_station_t1",
+      "added": "2026-12-08",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (94.78% of texels)"
+    },
+    {
+      "key": "Tier II Research Station",
+      "display_name": "Tier II Research Station",
+      "asset_ref": "pieces/research_station_t2",
+      "added": "2026-12-08",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (94.78% of texels)"
+    },
+    {
+      "key": "Tier III Research Station",
+      "display_name": "Tier III Research Station",
+      "asset_ref": "pieces/research_station_t3",
+      "added": "2026-12-08",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (94.78% of texels)"
+    },
+    {
+      "key": "Tier IV Research Station",
+      "display_name": "Tier IV Research Station",
+      "asset_ref": "pieces/research_station_t4",
+      "added": "2026-12-08",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (94.78% of texels)"
     },
     {
       "key": "Hydro Power Plant",
