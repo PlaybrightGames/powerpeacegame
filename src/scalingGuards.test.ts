@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -76,30 +76,32 @@ describe('demand-gated reads: displaying implies declaring', () => {
  * the host simply stops being told about that kind of attack — no error, no warning, and nothing
  * on screen to notice, because the feed still fills in on the next interval.
  *
- * The seed migration is the source of truth for which types exist. NOTE the limitation: this
- * matches on the `_lost` suffix, so a destruction event named by some other convention
- * (`city_razed`, say) would not be caught here. If you add one, add it to BOTH the filter and
- * this test's notion of what counts.
+ * WHY THE LIST IS DUPLICATED HERE. The event types are seeded by
+ * `supabase/migrations/20261208160000_seed_event_types.sql`, which is the real source of truth —
+ * but `/supabase/` is NOT in this repository (`.gitignore` excludes it; the schema is versioned
+ * separately). Reading it directly made this suite pass locally and fail CI with ENOENT. So the
+ * list is a committed constant, and the migration is cross-checked ONLY when it is present, i.e.
+ * on a developer's machine. CI always runs the filter guard; a local run also catches drift
+ * between the constant and the database.
+ *
+ * NOTE the limitation: the cross-check matches on the `_lost` suffix, so a destruction event
+ * named by another convention (`city_razed`, say) would not be caught. Adding one means updating
+ * the filter, this constant, and that notion of what counts.
  */
+const DESTRUCTION_EVENTS = ['unit_lost', 'facility_lost', 'settlement_lost'];
+
+const SEED_PATH = join(process.cwd(), 'supabase/migrations/20261208160000_seed_event_types.sql');
+const SEED = existsSync(SEED_PATH) ? readFileSync(SEED_PATH, 'utf8') : null;
+
 describe("the host's war log covers every destruction event", () => {
-  const SEED = readFileSync(
-    join(process.cwd(), 'supabase/migrations/20261208160000_seed_event_types.sql'),
-    'utf8',
-  );
   const CONTEXT = readFileSync(join(SRC, 'GameContext.tsx'), 'utf8');
 
-  const destructionTypes = [...SEED.matchAll(/\('([a-z_]+_lost)'/g)].map((m) => m[1]);
-
-  it('finds the destruction event types in the seed, so the test is not vacuous', () => {
-    expect(destructionTypes.sort()).toEqual(['facility_lost', 'settlement_lost', 'unit_lost']);
-  });
-
-  it('names every one of them in the admin subscription filter', () => {
+  it('names every destruction event in the admin subscription filter', () => {
     const filter = CONTEXT.match(/event_type=in\.\(([a-z_,]+)\)/)?.[1];
     expect(filter, 'the admin game_feed filter should still exist in GameContext').toBeDefined();
 
     const covered = (filter ?? '').split(',');
-    for (const type of destructionTypes) expect(covered).toContain(type);
+    for (const type of DESTRUCTION_EVENTS) expect(covered).toContain(type);
   });
 
   it('is still admin-only and INSERT-only', () => {
@@ -110,5 +112,12 @@ describe("the host's war log covers every destruction event", () => {
     const block = CONTEXT.slice(CONTEXT.indexOf("if (role === 'Admin')"));
     expect(block).toContain("event: 'INSERT'");
     expect(CONTEXT).toContain("if (role === 'Admin') {");
+  });
+
+  // Skipped in CI, where /supabase/ does not exist. Locally this is what stops the constant above
+  // from drifting away from the database it is meant to mirror.
+  it.skipIf(!SEED)('still matches the seed migration (local only)', () => {
+    const inSeed = [...(SEED ?? '').matchAll(/\('([a-z_]+_lost)'/g)].map((m) => m[1]);
+    expect(inSeed.sort()).toEqual([...DESTRUCTION_EVENTS].sort());
   });
 });

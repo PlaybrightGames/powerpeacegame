@@ -63,3 +63,19 @@ Thumbs.db
 # keeps every blob forever, and GitHub Pages has a 1 GB hard cap on the published
 # site. Only the optimised output in public/packs/ belongs in the repository.
 /art-inbox/
+
+# ── Local-only dev measurement pages ─────────────────────────────────────────
+# Two throwaway pages used to measure board performance, kept on the founder's
+# machine rather than shipped: /stress injects synthetic pieces to find where the
+# board slows down, /water-compare puts water treatments side by side. They are
+# wired into src/App.tsx LOCALLY — that edit is deliberately never committed, so
+# the published app has no such routes and cannot break on their absence.
+#
+# NOTE what is NOT here: src/board/stressRows.ts IS committed, because Board.tsx
+# imports stressRows/STRESS_MIX/STRESS_MIX_HEAVY from it to do the injection.
+# Only the demo PAGES are local. Do not "tidy" stressRows.ts into this list — the
+# build breaks without it.
+/src/board/StressDemo.tsx
+/src/board/WaterCompare.tsx
+/src/board/waterSurface.ts
+/src/board/waterSurface.test.ts
