@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState, useEffect, useMemo } from 'react';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { OrbitControls, Html, Line, Stars, AdaptiveDpr } from '@react-three/drei';
+import { OrbitControls, Line, Stars, AdaptiveDpr } from '@react-three/drei';
 import { Group, Plane, Vector3 } from 'three';
-import { GameProvider, useGameData } from '../GameContext';
+import { GameProvider, useGameData, useLiveBoard } from '../GameContext';
 import { supabase } from '../supabaseClient';
 import { intervalProgress, resolveIntervalMs } from '../lib/interval';
 import { gameTime, isPaused, PAUSED_NOTICE } from '../lib/gameClock';
@@ -16,7 +16,7 @@ import {
   type SpinClock,
   type SpinDirection,
 } from '../lib/rotation';
-import { planetTiles, type PlanetTile } from '../lib/boardLayout';
+import { PLANET_TILES, type PlanetTile } from '../lib/boardLayout';
 import { routeLinePoints } from './routeLine';
 import { loadBoardSettings, saveBoardSettings, type BoardSettings } from './boardSettings';
 import { clearCameraPose, loadCameraPose, saveCameraPose, type CameraPose } from './cameraPose';
@@ -28,6 +28,13 @@ import { ArtPlanet } from './ArtPlanet';
 import { FittedModel } from './FittedModel';
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE } from './pieceScale';
 import { BAKED_SLOTS, useBakedPlanets } from './bakedPlanets';
+import {
+  stressRows,
+  stressCountFromUrl,
+  stressHeavyFromUrl,
+  STRESS_MIX,
+  STRESS_MIX_HEAVY,
+} from './stressRows';
 import { planetCenter, planetLocalToWorld, DEFAULT_GEOMETRY, type BoardGeometry } from '../lib/boardGeometry';
 import { PLANET_WORLD_RADIUS, DEFAULT_HEX_CELL_SIZE, planetParams, planetLayout } from '../lib/planetPresets';
 import { generatePlanet, type GeneratedPlanet } from '../lib/generatePlanet';
@@ -510,7 +517,6 @@ function FlightPreview({
 const BOX_SIZE = DEFAULT_GEOMETRY.boxSize; // 150
 const PLANET_R = PLANET_WORLD_RADIUS; // 25 (locked)
 const BODY_DEPTH = PLANET_R * 0.24; // token side-wall thickness, proportional to the datum radius
-const LABEL_HEIGHT = PLANET_R + 14; // above the tallest peaks (~10 world-Y)
 const MOON_SLOT = 3;
 
 // The renderer and the engine's mapData both come from generatePlanet (src/lib), so what's drawn
@@ -566,7 +572,6 @@ interface TileInteract {
 function Tile({
   tile,
   position,
-  showLabel,
   interval,
   nextIntervalTime,
   isActive,
@@ -587,7 +592,7 @@ function Tile({
   routePreviewSelected,
   routePreviewCruise,
   gameNow,
-}: ClockProps & { tile: PlanetTile; position: [number, number, number]; showLabel: boolean } & TileInteract) {
+}: ClockProps & { tile: PlanetTile; position: [number, number, number] } & TileInteract) {
   const groupRef = useRef<Group>(null);
   const profile = tile.slot === MOON_SLOT ? 'lunar' : 'terran';
 
@@ -628,11 +633,9 @@ function Tile({
     onCellClick(tile.slot, hex.q, hex.r, e.nativeEvent.detail || 1);
   };
 
-  const occupied = tile.nationId !== null;
-
   return (
     <group position={position}>
-      {/* The spinning token. Labels live outside this group so text stays upright. */}
+      {/* The spinning token. */}
       <group ref={groupRef} onClick={handleClick}>
         {/* Authored art draws the planet; the baked field behind `map` rules it (ART_SPEC §0).
             No level-of-detail swap: after coplanar merging the art is light enough to draw
@@ -682,31 +685,14 @@ function Tile({
         )}
       </group>
 
-      {/* Live data label, anchored above the tile — the numeric truth (toggleable).
-          An UNCLAIMED planet gets no label at all. It used to show an "Awaiting nation"
-          placard, which meant a board nobody had joined wore four captions saying nothing,
-          and anyone not signed in saw them over every planet. A planet with no nation
-          already reads as unclaimed by having no name and no colour on it. */}
-      {showLabel && occupied && (
-        <Html
-          center
-          distanceFactor={60}
-          position={[0, LABEL_HEIGHT, 0]}
-          pointerEvents="none"
-          style={{ pointerEvents: 'none' }}
-        >
-          <div style={{ ...LABEL_STYLE, borderTop: `2px solid ${tile.color}` }}>
-            <div style={LABEL_HEAD_STYLE}>
-              <span style={LABEL_NAME_STYLE}>Nation {tile.nationId}</span>
-              {tile.isYou && <span style={{ ...YOU_MARK_STYLE, color: tile.color }}>you</span>}
-            </div>
-            <div style={LABEL_SCORE_STYLE}>
-              {tile.points?.toLocaleString()}
-              <span style={LABEL_UNIT_STYLE}>pts</span>
-            </div>
-          </div>
-        </Html>
-      )}
+      {/* NO LABEL over a planet, deliberately. The old placard named the top-scoring nation
+          and its points, from a 2x2 placeholder design that predates real planets: it claimed a
+          nation OWNED a planet purely by score rank, which is not how the board works (a nation
+          lives where `nation.home_planet_id` says, and pieces sit at planet-local q,r). It never
+          actually appeared, because it was gated on an active nation and none has ever been
+          active -- so setting `is_active` would have woken it up asserting something false.
+          Removed 2026-12-09 (founder: "100% wrong and out of date ... just add clutter").
+          `planetLabel.test.ts` guards against it coming back. */}
     </group>
   );
 }
@@ -975,9 +961,13 @@ function OceanPlane({ onSpaceClick }: { onSpaceClick?: (point: { x: number; z: n
 
 /** The scene contents — must render inside <GameProvider> to call useGameData(). */
 function BoardScene() {
+  // Declares that the board is on screen. `board_pieces` + `world_shipments` are 3.2 kB of every
+  // refetch and nothing outside this file reads them, so the provider skips them entirely on the
+  // dashboard. Mounting fetches them (~80 ms, against the 5-10 s the planets take to generate),
+  // and the pieces from the last visit stay on screen until they land.
+  useLiveBoard();
   const {
     gameState,
-    nationScores,
     nationId,
     loading,
     // The live board layer: the planets table plus every piece that may carry a
@@ -997,7 +987,7 @@ function BoardScene() {
     facilityTypes,
     refresh,
   } = useGameData();
-  const tiles = planetTiles(nationScores, nationId);
+  const tiles = PLANET_TILES;
 
   // DB rows → drawable pieces, bucketed by the slot their planet occupies. The mapping
   // (including which rows are actually placed) is pure and unit-tested in livePieces.ts.
@@ -1005,7 +995,26 @@ function BoardScene() {
   // Reads the SHARED `board_pieces` projection, not this nation's own tables: the board is one
   // world that every player is looking at, so a rival's town has to appear on it. The private
   // tables stay private and still drive the dashboards.
-  const live = useMemo(() => boardPieces(boardRows, dbPlanets), [boardRows, dbPlanets]);
+  // DEV-ONLY render stress. `?stress=50` appends 50 synthetic pieces per planet so the REAL
+  // renderer can be measured at a realistic piece load instead of the 19 rows prod happens to
+  // hold. Inert in a production build and whenever the parameter is absent; touches no database.
+  // See stressRows.ts for why the injection sits here rather than in a separate demo scene.
+  const stressed = useMemo(() => {
+    const n = stressCountFromUrl(window.location.href, import.meta.env.DEV);
+    if (n === 0) return boardRows;
+    const owners = [...new Set(boardRows.map((r) => r.nation).filter(Boolean))] as string[];
+    return [
+      ...boardRows,
+      ...stressRows({
+        planetIds: dbPlanets.map((pl) => pl.planet_id),
+        perPlanet: n,
+        nations: owners.length ? owners : [nationId ?? 'A'],
+        mix: stressHeavyFromUrl(window.location.href) ? STRESS_MIX_HEAVY : STRESS_MIX,
+      }),
+    ];
+  }, [boardRows, dbPlanets, nationId]);
+
+  const live = useMemo(() => boardPieces(stressed, dbPlanets), [stressed, dbPlanets]);
   const liveBySlot = useMemo(() => piecesBySlot(live), [live]);
 
   // Active art pack + the pieces we render, resolved from the DB type keys via
@@ -2193,7 +2202,6 @@ function BoardScene() {
               key={tile.slot}
               tile={tile}
               position={[c.x, 0, c.z]}
-              showLabel={settings.showLabels}
               planet={planets[tile.slot]}
               map={maps[tile.slot]}
               live={liveBySlot[tile.slot] ?? []}
@@ -2508,56 +2516,3 @@ const META_SEP_STYLE: React.CSSProperties = {
   background: TEXT_FAINT,
 };
 
-// ── Tile labels (over the 3D canvas) ─────────────────────────────────────────
-const LABEL_STYLE: React.CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 3,
-  minWidth: 104,
-  padding: '8px 12px 9px',
-  background: 'rgba(13, 17, 23, 0.86)',
-  border: '1px solid rgba(255,255,255,0.08)',
-  borderRadius: 4,
-  boxShadow: '0 10px 24px rgba(0,0,0,0.5)',
-  fontFamily: FONT,
-  whiteSpace: 'nowrap',
-};
-
-const LABEL_HEAD_STYLE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-};
-
-const LABEL_NAME_STYLE: React.CSSProperties = {
-  fontSize: 12.5,
-  fontWeight: 600,
-  color: TEXT,
-  letterSpacing: '0.005em',
-};
-
-const YOU_MARK_STYLE: React.CSSProperties = {
-  marginLeft: 'auto',
-  fontSize: 11,
-  fontWeight: 700,
-  letterSpacing: '0.01em',
-};
-
-const LABEL_SCORE_STYLE: React.CSSProperties = {
-  display: 'flex',
-  alignItems: 'baseline',
-  gap: 4,
-  fontFamily: MONO,
-  fontSize: 19,
-  fontWeight: 600,
-  color: TEXT,
-  fontVariantNumeric: 'tabular-nums',
-};
-
-const LABEL_UNIT_STYLE: React.CSSProperties = {
-  fontFamily: FONT,
-  fontSize: 11,
-  fontWeight: 500,
-  color: TEXT_DIM,
-  letterSpacing: '0.02em',
-};

@@ -34,7 +34,6 @@ describe('load/save board settings', () => {
     const custom = {
       spinSpeed: 0,
       showStars: false,
-      showLabels: false,
       showClock: false,
       showGauge: false,
       placementCollapsed: true,
@@ -48,7 +47,7 @@ describe('load/save board settings', () => {
     const s = loadBoardSettings();
     expect(s.showStars).toBe(false);
     expect(s.spinSpeed).toBe(DEFAULT_BOARD_SETTINGS.spinSpeed);
-    expect(s.showLabels).toBe(DEFAULT_BOARD_SETTINGS.showLabels);
+    expect(s.showClock).toBe(DEFAULT_BOARD_SETTINGS.showClock);
   });
 
   it('clamps an out-of-range stored spinSpeed', () => {

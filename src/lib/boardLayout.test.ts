@@ -1,88 +1,33 @@
-import { describe, it, expect } from 'vitest';
-import {
-  planetTiles,
-  TILE_COUNT,
-  PLACEHOLDER_TILE_COLOR,
-} from './boardLayout';
-import { nationColors } from '../styleConstants';
+import { describe, expect, it } from 'vitest';
+import { PLANET_TILES, TILE_COUNT, PLACEHOLDER_TILE_COLOR } from './boardLayout';
 
-const score = (id: string, total_points: number, isactive = true) => ({
-  id,
-  total_points,
-  isactive,
-});
-
-describe('planetTiles', () => {
-  it('always returns exactly four slots', () => {
-    expect(planetTiles([], null)).toHaveLength(TILE_COUNT);
-    expect(planetTiles([score('A', 10)], null)).toHaveLength(TILE_COUNT);
-    expect(
-      planetTiles(
-        [score('A', 1), score('B', 2), score('C', 3), score('D', 4), score('E', 5)],
-        null,
-      ),
-    ).toHaveLength(TILE_COUNT);
+describe('PLANET_TILES', () => {
+  it('is exactly four slots, in row-major order', () => {
+    expect(PLANET_TILES).toHaveLength(TILE_COUNT);
+    expect(PLANET_TILES.map((t) => t.slot)).toEqual([0, 1, 2, 3]);
   });
 
-  it('ranks nations by score, highest first, into the slots', () => {
-    const tiles = planetTiles(
-      [score('A', 30), score('B', 90), score('C', 60)],
-      null,
-    );
-    expect(tiles.map((t) => t.nationId)).toEqual(['B', 'C', 'A', null]);
-    expect(tiles.map((t) => t.points)).toEqual([90, 60, 30, null]);
-    expect(tiles.map((t) => t.slot)).toEqual([0, 1, 2, 3]);
+  // The board reads `tiles` on every render. A fresh array each time would hand every child a new
+  // identity for a value that cannot change, which is the kind of churn that makes memoising
+  // anything downstream pointless.
+  it('is a stable identity — the same array and the same objects every time', () => {
+    expect(PLANET_TILES).toBe(PLANET_TILES);
+    expect(PLANET_TILES[0]).toBe(PLANET_TILES[0]);
   });
 
-  it('breaks score ties deterministically by nation id', () => {
-    const tiles = planetTiles([score('D', 50), score('A', 50)], null);
-    expect(tiles.slice(0, 2).map((t) => t.nationId)).toEqual(['A', 'D']);
+  it('is frozen, so a caller cannot reorder the board by accident', () => {
+    expect(Object.isFrozen(PLANET_TILES)).toBe(true);
+    expect(Object.isFrozen(PLANET_TILES[0])).toBe(true);
   });
 
-  it('keeps only the top four when more than four nations exist', () => {
-    const tiles = planetTiles(
-      [
-        score('A', 10),
-        score('B', 20),
-        score('C', 30),
-        score('D', 40),
-        score('E', 50),
-      ],
-      null,
-    );
-    expect(tiles.map((t) => t.nationId)).toEqual(['E', 'D', 'C', 'B']);
+  // Guard against the score-ranking layout returning: a tile carries a slot and nothing else.
+  it('carries no nation, score or colour — a planet is not owned by the leaderboard', () => {
+    for (const tile of PLANET_TILES) {
+      expect(Object.keys(tile)).toEqual(['slot']);
+    }
   });
 
-  it('ignores inactive nations, matching the leaderboard filter', () => {
-    const tiles = planetTiles(
-      [score('A', 99, false), score('B', 5, true)],
-      null,
-    );
-    expect(tiles[0].nationId).toBe('B');
-    expect(tiles[1].nationId).toBeNull();
-  });
-
-  it('tints occupied tiles with the nation colour and empties with the placeholder', () => {
-    const tiles = planetTiles([score('A', 10)], null);
-    expect(tiles[0].color).toBe(nationColors['A']);
-    expect(tiles[1].color).toBe(PLACEHOLDER_TILE_COLOR);
-  });
-
-  it('flags the signed-in player’s own nation and no other', () => {
-    const tiles = planetTiles([score('A', 10), score('B', 20)], 'A');
-    const you = tiles.filter((t) => t.isYou);
-    expect(you).toHaveLength(1);
-    expect(you[0].nationId).toBe('A');
-  });
-
-  it('flags no tile as “you” when signed out or the nation is absent', () => {
-    expect(planetTiles([score('A', 10)], null).some((t) => t.isYou)).toBe(false);
-    expect(planetTiles([score('A', 10)], 'Z').some((t) => t.isYou)).toBe(false);
-  });
-
-  it('returns all placeholder tiles when there are no scores (signed out)', () => {
-    const tiles = planetTiles([], null);
-    expect(tiles.every((t) => t.nationId === null && t.points === null)).toBe(true);
-    expect(tiles.every((t) => t.color === PLACEHOLDER_TILE_COLOR)).toBe(true);
+  it('still exports the placeholder colour, which live pieces use for an unknown nation', () => {
+    expect(PLACEHOLDER_TILE_COLOR).toMatch(/^#[0-9a-f]{6}$/i);
   });
 });

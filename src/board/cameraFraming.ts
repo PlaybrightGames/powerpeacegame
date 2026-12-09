@@ -64,7 +64,7 @@ export const DEFAULT_POLAR = Math.atan2(80, 76);
  */
 export const FOCUS_POLAR = (25 * Math.PI) / 180;
 
-/** Terrain peaks stand about this far above the datum (`LABEL_HEIGHT` clears them at +14). */
+/** Terrain peaks stand about this far above the datum. */
 export const PLANET_PEAK_HEIGHT = 12;
 
 /** The square of ground the whole board occupies: the outermost planet edges, corner to corner. */

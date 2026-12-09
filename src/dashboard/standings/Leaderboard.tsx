@@ -3,12 +3,31 @@ import { nationColors } from '../../styleConstants';
 import { InfoTooltip } from '../InfoTooltip';
 import '../../styles/adminStyles.css';
 
-/** Every active nation, ranked by points, with yours picked out. */
+/**
+ * Every active nation, ranked by points, with yours picked out.
+ *
+ * Scores arrive from the `nation_scores` view (20261207170000), which sums `game_feed.point_value`
+ * per nation. That view is the only thing on the board that crosses nation lines, which is why the
+ * leaderboard can rank anyone at all — see the migration for the reasoning.
+ *
+ * `.filter` BEFORE `.sort`, and that order is load-bearing rather than stylistic. `nationScores`
+ * is React state owned by `GameProvider`, and `Array.prototype.sort` reorders IN PLACE: sorting it
+ * first mutated the provider's own state array, which any other consumer would then see reordered
+ * underneath it. `.filter` returns a fresh array, so sorting its result cannot touch state.
+ *
+ * The `|| a.id.localeCompare(b.id)` tie-break makes the order of two nations on equal points
+ * DETERMINISTIC. Without it the comparator returns 0 and their relative order is unspecified, so
+ * they can swap places between refetches and visibly flicker.
+ *
+ * This is now the only consumer of `nationScores`. The board used to rank nations too, to caption
+ * each planet with its "owner"; both the caption and the ranking were removed on 2026-12-09 —
+ * see `src/lib/boardLayout.ts` for why.
+ */
 export function Leaderboard() {
   const { nationScores, nation } = useGameData();
   const filtered = nationScores
-    .sort((a, b) => b.total_points - a.total_points)
-    .filter(n => n.isactive);
+    .filter(n => n.isactive)
+    .sort((a, b) => b.total_points - a.total_points || a.id.localeCompare(b.id));
 
   return (
     <div className="admin-notification-container" style={{ backgroundColor: '#111', width: '100%' }}>

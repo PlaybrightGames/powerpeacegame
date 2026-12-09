@@ -27,7 +27,7 @@ describe('SettingsMenu', () => {
     expect(screen.getByRole('button', { name: 'Off' })).toBeVisible();
   });
 
-  it('reports spin, background, and label changes via onChange', async () => {
+  it('reports spin, background, and timer changes via onChange', async () => {
     const user = userEvent.setup();
     const { onChange } = renderMenu();
     await user.click(screen.getByRole('button', { name: 'Display settings' }));
@@ -37,11 +37,6 @@ describe('SettingsMenu', () => {
 
     await user.click(screen.getByRole('button', { name: 'Black' }));
     expect(onChange).toHaveBeenCalledWith({ showStars: false });
-
-    // 'Hide' appears in both the labels and the timer rows — scope by group.
-    const labels = screen.getByRole('group', { name: 'Nation labels' });
-    await user.click(within(labels).getByRole('button', { name: 'Hide' }));
-    expect(onChange).toHaveBeenCalledWith({ showLabels: false });
 
     // The tri-state timer control maps each mode to the two persisted booleans.
     const clock = screen.getByRole('group', { name: 'Interval clock' });

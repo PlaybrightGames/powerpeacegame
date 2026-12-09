@@ -1,4 +1,4 @@
-import { useGameData } from '../../GameContext';
+import { useGameData, useLiveFeed } from '../../GameContext';
 import { InfoTooltip } from '../InfoTooltip';
 import '../../styles/adminStyles.css';
 
@@ -21,6 +21,10 @@ import '../../styles/adminStyles.css';
  * settling an argument pays for the pages they actually ask for, and nobody else does.
  */
 export function GameFeedView() {
+  // Declares that the feed is on screen. The provider does not fetch the feed page at all unless
+  // something says this — it is 10.1 kB of an 18 kB refetch, and on every other panel nobody is
+  // reading it. Mounting fetches it; what was last held shows meanwhile, so nothing flashes empty.
+  useLiveFeed();
   const { gameFeed, nation, feedHasMore, feedLoadingMore, loadMoreFeed } = useGameData();
 
   // Newest first. No nation filter: `gameFeed` is this nation's feed by construction now.

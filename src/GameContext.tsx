@@ -1,6 +1,8 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import { supabase } from './supabaseClient';
 import { coalesce } from './lib/coalesce';
+import { applyOrKeep } from './lib/applyFetch';
+import { scoreBreakdownFrom } from './lib/scoreBreakdown';
 import { Unit, Facility, Settlement, Shipment, gameStateData, FacilityType, UnitType, Nation, Order, Profile, CombatExchange, Notification, GameFeed, EventType, ScoreObject, Planet, Contract, ContractClause, ContractDue, ContractFulfillment, AutoTransfer, ShipmentItem } from './types';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { boardRowsFromOwnTables, type BoardPieceRow, type WorldShipmentRow } from './board/livePieces';
@@ -122,6 +124,17 @@ interface GameContextType {
   contractFulfillments: ContractFulfillment[];
   /** This nation's standing auto-transfer instructions. Private to the owner. */
   autoTransfers: AutoTransfer[];
+
+  // --- Demand-driven reads ------------------------------------------------
+  /**
+   * Declare that this surface is SHOWING the feed (or the board), and get back its unmount.
+   *
+   * Call these through `useLiveFeed` / `useLiveBoard` rather than directly. While nothing has
+   * registered, the refetch skips those reads entirely — see `feedDemand` in the provider for the
+   * egress arithmetic that made this necessary.
+   */
+  registerFeedDemand: () => () => void;
+  registerBoardDemand: () => () => void;
 }
 
 const GameContext = createContext<GameContextType | undefined>(undefined);
@@ -175,6 +188,35 @@ const REFETCH_WINDOW_MS = 300;
  * `hasMore` is otherwise left alone: discovering newer events says nothing about whether older
  * ones are still unread.
  */
+/**
+ * The signed-in nation's own newest page of feed events.
+ *
+ * Defined once because TWO paths read it — the full refetch and the narrow feed refetch — and a
+ * second copy of this query is a second place for the `.eq('nation', …)` to be forgotten. That
+ * filter changes nothing about WHAT may be read (RLS decides that); it is there so the planner can
+ * see a predicate and use `game_feed_nation_created_idx` instead of a sequential scan with a
+ * top-N sort. Measured on the 26k-row production feed: 382 ms unfiltered, 0.09 ms filtered.
+ */
+const ownFeedPage = (id: string) =>
+  supabase
+    .from('game_feed')
+    .select('*')
+    .eq('nation', id)
+    .order('created_at', { ascending: false })
+    .limit(GAME_FEED_PAGE);
+
+/**
+ * The host's cross-nation feed page, or nothing at all for a player.
+ *
+ * A player is not merely filtered out of this read, they never make it: RLS would return them an
+ * empty set anyway, so issuing it would be a round trip spent to learn nothing. Resolving to an
+ * empty page keeps the shape identical for both roles so the caller needs no branch.
+ */
+const adminFeedPage = (role: string) =>
+  role === 'Admin'
+    ? supabase.from('game_feed').select('*').order('created_at', { ascending: false }).limit(GAME_FEED_PAGE)
+    : Promise.resolve({ data: [] as GameFeed[], error: null });
+
 function applyFeedPage(
   page: GameFeed[],
   setRows: React.Dispatch<React.SetStateAction<GameFeed[]>>,
@@ -262,6 +304,64 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   const [boardPieces, setBoardPieces] = useState<BoardPieceRow[]>([]);
   const [worldShipments, setWorldShipments] = useState<WorldShipmentRow[]>([]);
 
+  /**
+   * HOW MANY SURFACES ARE CURRENTLY SHOWING the feed, and the board.
+   *
+   * The feed page is 10.1 kB of an 18 kB refetch and the two board views are another 3.2 kB, so on
+   * a dashboard screen roughly three quarters of every refetch was data nobody was looking at.
+   * Measured at 100 players on 5-minute intervals that is 14.8 GB of egress a month against a 5 GB
+   * free-tier allowance; fetching them only while something displays them brings it to 4.0 GB.
+   *
+   * Refs rather than state, deliberately: registering interest must not re-render the provider
+   * (it would re-render all 36 consumers), and the count is read when a fetch runs rather than
+   * rendered. A COUNT rather than a boolean because two surfaces can want the same data at once —
+   * the admin panel and the standings feed — and the first to unmount must not cancel the second.
+   */
+  const feedDemand = useRef(0);
+  const boardDemand = useRef(0);
+
+  /**
+   * Who we are fetching for, readable from a stable callback.
+   *
+   * `refresh` can close over `nationId`/`profile` because it is rebuilt every render, but the
+   * register functions below must keep ONE identity for the lifetime of the provider or the
+   * effect that calls them would unregister and re-register on every render.
+   */
+  const subjectRef = useRef<{ id: string; role: string } | null>(null);
+  useEffect(() => {
+    subjectRef.current = nationId ? { id: nationId, role: profile?.role ?? '' } : null;
+  }, [nationId, profile?.role]);
+
+  /**
+   * The lookup tables, read ONCE per session rather than on every refetch.
+   *
+   * `facility_types`, `unit_types` and `event_types` are reference data: the rules of the game,
+   * not its state. Nothing in the schema or the app writes them — no policy permits it
+   * (`event_types` has a SELECT policy and nothing else), no migration or RPC touches them, and
+   * the client only ever `select`s. They were nonetheless re-read by every single refetch.
+   *
+   * Measured on production: facility_types 6,006 B + unit_types 3,755 B + event_types 605 B =
+   * 10,366 B, which is 39% of a refetch's entire 26.4 kB payload, re-downloaded every time the
+   * clock ticked or a truck moved. Taking them out removes three of a player's twenty-four
+   * requests and that 39%, for free. (`planets` is NOT in here: it looks equally static but the
+   * host's `set_planet_spin_direction` RPC writes it mid-game, so it stays in `fetchData`.)
+   *
+   * IF ONE EVER BECOMES EDITABLE — a host tuning `event_types.point_value`, say — this is the
+   * thing to revisit: it would need either a subscription that calls `fetchStatic` or a refresh
+   * at the point of the edit. Being read-only is the reason this is safe, not an assumption about
+   * how often they change.
+   */
+  const fetchStatic = async () => {
+    const [ft, ut, et] = await Promise.all([
+      supabase.from('facility_types').select('*'),
+      supabase.from('unit_types').select('*'),
+      supabase.from('event_types').select('*'),
+    ]);
+    applyOrKeep('facility_types', ft, [] as FacilityType[], setFacilityTypes);
+    applyOrKeep('unit_types', ut, [] as UnitType[], setUnitTypes);
+    applyOrKeep('event_types', et, [] as EventType[], setEventTypes);
+  };
+
   const fetchData = async (id: string, role: string) => {
     const notificationQuery = role === 'Admin'
       ? supabase.from('notifications').select('*')
@@ -285,30 +385,29 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     // 20261207103000_scaling_indexes_rls_cron_log.sql for the matching indexes.
     // A player's OWN feed, for every role including Admin — see `gameFeed` on the context type
     // for why the Admin is not special-cased here any more.
-    const feedQuery = supabase
-      .from('game_feed')
-      .select('*')
-      .eq('nation', id)
-      .order('created_at', { ascending: false })
-      .limit(GAME_FEED_PAGE);
+    //
+    // Both feed reads are skipped entirely unless something is showing the feed. `null` rather
+    // than an empty page on purpose: an empty page would be APPLIED, blanking a feed the player
+    // can still see on screen. `null` means "not asked for", and the apply step below leaves the
+    // held rows alone. `Promise.all` passes a non-promise through untouched, so a skipped read
+    // costs nothing and keeps the destructuring positions identical.
+    const wantFeed = feedDemand.current > 0;
+    const wantBoard = boardDemand.current > 0;
+    const feedQuery = wantFeed ? ownFeedPage(id) : null;
 
     // The host's cross-nation view, for the admin panel only. A player must not pay for a query
     // whose rows RLS would refuse them anyway, so this is skipped entirely rather than filtered.
-    const adminFeedQuery = role === 'Admin'
-      ? supabase.from('game_feed').select('*').order('created_at', { ascending: false }).limit(GAME_FEED_PAGE)
-      : Promise.resolve({ data: [] as GameFeed[], error: null });
+    const adminFeedQuery = wantFeed ? adminFeedPage(role) : null;
 
     // NOTE on the contract/planet queries below: they are deliberately unfiltered.
     // RLS scopes them server-side (planets are world data; contracts and their children
     // are visible only to the two party nations; auto_transfers only to their owner), so
     // adding an .eq() here would duplicate the rule in a second place and let the two
     // drift apart. See migration 20260817190000_rls_realtime_spatial_contract_tables.sql.
-    const [u, f, ft, ut, g, set, ship, n, ord, comb, notifs, feed, adminFeedResult, et, breakdownResult, nationScores,
+    const [u, f, g, set, ship, n, ord, comb, notifs, feed, adminFeedResult, breakdownResult, nationScores,
            plan, con, clauses, dues, fulfills, autos, shipItems, board, world] = await Promise.all([
       supabase.from('units').select('*').eq('nation_id', id),
       supabase.from('facilities').select('*').eq('owner_nation', id),
-      supabase.from('facility_types').select('*'),
-      supabase.from('unit_types').select('*'),
       supabase.from('game_state').select('*').maybeSingle(),
       supabase.from('settlements').select('*').eq('owner_nation', id),
       supabase.from('shipments').select('*').eq('origin_nation', id),
@@ -318,7 +417,6 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       notificationQuery,
       feedQuery,
       adminFeedQuery,
-      supabase.from('event_types').select('*'), 
       supabase.rpc('get_nation_score_breakdown', { target_nation_id: id }),
       supabase.from('nation_scores').select('*'),
       supabase.from('planets').select('*').order('slot'),
@@ -330,74 +428,82 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       supabase.from('shipment_items').select('*'),
       // UNFILTERED on purpose — see `boardPieces` on the context type. This is the one read that
       // is meant to cross nation lines, and the view is what makes that safe.
-      supabase.from('board_pieces').select('*'),
+      wantBoard ? supabase.from('board_pieces').select('*') : null,
       // Also unfiltered, and for the same reason — see `worldShipments` on the context type.
-      supabase.from('world_shipments').select('*'),
+      wantBoard ? supabase.from('world_shipments').select('*') : null,
     ]);
 
-    // Map the RPC row returns into a dynamic key-value lookup map
-    const breakdownObj: Record<string, number> = {};
-    let grandTotal = 0;
-    
-    if (breakdownResult.data) {
-      breakdownResult.data.forEach((row: { event_type: string; total_points: number | string }) => {
-        const points = Number(row.total_points) || 0;
-        breakdownObj[row.event_type] = points;
-        grandTotal += points;
-      });
-    }
-    breakdownObj['grand_total'] = grandTotal;
+    // Shared with the feed slice — see src/lib/scoreBreakdown.ts.
+    const breakdownObj = scoreBreakdownFrom(breakdownResult.data);
 
-    setUnits(u.data || []);
-    setFacilities(f.data || []);
-    setFacilityTypes(ft.data || []);
-    setUnitTypes(ut.data || []);
-    setGameState(g.data || null);
-    setSettlements(set.data || []);
-    setShipments(ship.data || []);
-    setNation(n.data || null);
-    setOrders(ord.data || []); 
-    setCombat(comb.data || []);
-    setNotifications(notifs.data || []);
-    applyFeedPage(feed.data || [], setGameFeed, setFeedHasMore);
-    applyFeedPage((adminFeedResult.data as GameFeed[]) || [], setAdminFeed, setAdminFeedHasMore);
-    setEventTypes(et.data || []);
-    setScoreBreakdown(breakdownObj);
-    setNationScores(nationScores.data || []);
-    setPlanets(plan.data || []);
-    setContracts(con.data || []);
-    setContractClauses(clauses.data || []);
-    setContractDues(dues.data || []);
-    setContractFulfillments(fulfills.data || []);
-    setAutoTransfers(autos.data || []);
-    setShipmentItems(shipItems.data || []);
+    // Every read goes through `applyOrKeep`, so a failed one leaves what is on screen alone
+    // instead of replacing a nation with an empty one. See src/lib/applyFetch.ts for why `|| []`
+    // was the wrong default. `.maybeSingle()` reads pass `null` as their fallback, because for
+    // them "no row" is a real answer rather than a failure.
+    applyOrKeep('units', u, [] as Unit[], setUnits);
+    applyOrKeep('facilities', f, [] as Facility[], setFacilities);
+    applyOrKeep('game_state', g, null as gameStateData | null, setGameState);
+    applyOrKeep('settlements', set, [] as Settlement[], setSettlements);
+    applyOrKeep('shipments', ship, [] as Shipment[], setShipments);
+    applyOrKeep('nation', n, null as Nation | null, setNation);
+    applyOrKeep('factory_orders', ord, [] as Order[], setOrders);
+    applyOrKeep('combat_exchanges', comb, [] as CombatExchange[], setCombat);
+    applyOrKeep('notifications', notifs, [] as Notification[], setNotifications);
+    applyOrKeep('nation_scores', nationScores, [] as ScoreObject[], setNationScores);
+    applyOrKeep('planets', plan, [] as Planet[], setPlanets);
+    applyOrKeep('contracts', con, [] as Contract[], setContracts);
+    applyOrKeep('contract_clauses', clauses, [] as ContractClause[], setContractClauses);
+    applyOrKeep('contract_dues', dues, [] as ContractDue[], setContractDues);
+    applyOrKeep('contract_fulfillments', fulfills, [] as ContractFulfillment[], setContractFulfillments);
+    applyOrKeep('auto_transfers', autos, [] as AutoTransfer[], setAutoTransfers);
+    applyOrKeep('shipment_items', shipItems, [] as ShipmentItem[], setShipmentItems);
+
+    // The feed pages carry their own has-more flag, so they cannot go through `applyOrKeep`
+    // directly — but the rule is the same: a failed read must not empty the dispute record.
+    if (feed) {
+      applyOrKeep('game_feed', feed, [] as GameFeed[], (rows) =>
+        applyFeedPage(rows, setGameFeed, setFeedHasMore),
+      );
+    }
+    if (adminFeedResult) {
+      applyOrKeep('game_feed (admin)', adminFeedResult, [] as GameFeed[], (rows) =>
+        applyFeedPage(rows, setAdminFeed, setAdminFeedHasMore),
+      );
+    }
+
+    // Likewise the breakdown: a failed RPC would otherwise publish `{ grand_total: 0 }` and show
+    // the player a score of zero.
+    if (!breakdownResult.error) setScoreBreakdown(breakdownObj);
+    else console.warn('[GameContext] score breakdown failed; keeping previous:', breakdownResult.error.message);
 
     // The board view is the only query here that is allowed to be absent: it arrives with its own
     // migration, and until that is applied every player still gets a working (own-nation) board
     // rather than an empty one.
-    if (board.error) {
-      console.warn('[GameContext] board_pieces unavailable — board shows this nation only:', board.error.message);
-      setBoardPieces(
-        boardRowsFromOwnTables({
-          planets: plan.data || [],
-          units: u.data || [],
-          facilities: f.data || [],
-          settlements: set.data || [],
-        }),
-      );
-    } else {
-      setBoardPieces((board.data as BoardPieceRow[]) || []);
-    }
+    if (board && world) {
+      if (board.error) {
+        console.warn('[GameContext] board_pieces unavailable — board shows this nation only:', board.error.message);
+        setBoardPieces(
+          boardRowsFromOwnTables({
+            planets: plan.data || [],
+            units: u.data || [],
+            facilities: f.data || [],
+            settlements: set.data || [],
+          }),
+        );
+      } else {
+        setBoardPieces((board.data as BoardPieceRow[]) || []);
+      }
 
-    if (world.error) {
-      console.warn('[GameContext] world_shipments unavailable — no cross-nation trade view:', world.error.message);
-      setWorldShipments([]);
-    } else {
-      // `cargo` arrives only once the manifest view (20260910150000) is applied; default it so
-      // every consumer can treat a shipment as having a manifest, empty or not.
-      setWorldShipments(
-        ((world.data as WorldShipmentRow[]) || []).map((row) => ({ ...row, cargo: row.cargo ?? [] })),
-      );
+      if (world.error) {
+        console.warn('[GameContext] world_shipments unavailable — no cross-nation trade view:', world.error.message);
+        setWorldShipments([]);
+      } else {
+        // `cargo` arrives only once the manifest view (20260910150000) is applied; default it so
+        // every consumer can treat a shipment as having a manifest, empty or not.
+        setWorldShipments(
+          ((world.data as WorldShipmentRow[]) || []).map((row) => ({ ...row, cargo: row.cargo ?? [] })),
+        );
+      }
     }
   };
   
@@ -468,7 +574,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
    * views instead of fetchData's twenty-odd queries, because it fires whenever ANY nation moves a
    * piece. A failed read keeps what the board already has rather than blanking it.
    */
-  const fetchBoard = async () => {
+  const fetchBoard = useCallback(async () => {
     const [board, world] = await Promise.all([
       supabase.from('board_pieces').select('*'),
       supabase.from('world_shipments').select('*'),
@@ -479,7 +585,61 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         ((world.data as WorldShipmentRow[]) || []).map((row) => ({ ...row, cargo: row.cargo ?? [] })),
       );
     }
-  };
+  }, []);
+
+  /**
+   * Re-read ONLY the two feed pages — the board's opposite number, for when a surface that shows
+   * the feed first appears and the held page may be an interval or more old.
+   *
+   * Two reads instead of fetchData's twenty-odd, because the only thing that just changed is that
+   * somebody is now looking. A failed read keeps what is held rather than blanking the dispute
+   * record, exactly as the full refetch does.
+   *
+   * Stable identity (`useCallback` with no deps) because `registerFeedDemand` depends on it and
+   * must not change between renders; it touches only state setters, which React guarantees are
+   * stable, and reads the nation through `subjectRef`.
+   */
+  const fetchFeedPages = useCallback(async () => {
+    const subject = subjectRef.current;
+    // Before sign-in there is nothing to fetch, and `fetchData` will bring the feed in anyway as
+    // soon as there is — demand is already registered by then.
+    if (!subject) return;
+    const [feed, adminFeedResult] = await Promise.all([
+      ownFeedPage(subject.id),
+      adminFeedPage(subject.role),
+    ]);
+    applyOrKeep('game_feed', feed, [] as GameFeed[], (rows) =>
+      applyFeedPage(rows, setGameFeed, setFeedHasMore),
+    );
+    applyOrKeep('game_feed (admin)', adminFeedResult, [] as GameFeed[], (rows) =>
+      applyFeedPage(rows, setAdminFeed, setAdminFeedHasMore),
+    );
+  }, []);
+
+  /**
+   * Called by `useLiveFeed` / `useLiveBoard` when a surface that displays this data mounts; the
+   * returned function is its unmount.
+   *
+   * Fetching on the 0 -> 1 edge only: the second surface to ask is already covered by the first,
+   * and what is held is current. The held rows are never cleared on the way down, so returning to
+   * a surface shows the last known state immediately and updates when the read lands — about
+   * 80 ms for the board, against the 5-10 seconds its planets take to generate.
+   */
+  const registerFeedDemand = useCallback(() => {
+    feedDemand.current += 1;
+    if (feedDemand.current === 1) void fetchFeedPages();
+    return () => { feedDemand.current -= 1; };
+  }, [fetchFeedPages]);
+
+  const registerBoardDemand = useCallback(() => {
+    boardDemand.current += 1;
+    // `subjectRef` check for the same reason `fetchFeedPages` makes one internally: the board can
+    // mount before sign-in resolves, and an unauthenticated read would return an empty set that
+    // then BLANKS the board until the next refetch. Demand is still registered, so the sign-in
+    // refetch brings the board in.
+    if (boardDemand.current === 1 && subjectRef.current) void fetchBoard();
+    return () => { boardDemand.current -= 1; };
+  }, [fetchBoard]);
 
   /**
    * Refetch on demand — see `refresh` on the context type. Reads the nation/role out of state
@@ -494,6 +654,9 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     let channel: RealtimeChannel;
     let boardChannel: RealtimeChannel | undefined;
+    // Declared out here, not beside the subscribe, so it survives the callback being invoked
+    // again on every reconnect. See the note at that callback.
+    let boardHasSubscribed = false;
     let isMounted = true;
     // One board refetch per burst of broadcasts (an interval advance sends several).
     const boardRefetch = coalesce(() => void fetchBoard(), REFETCH_WINDOW_MS);
@@ -502,6 +665,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     // `fetchData` needs the nation and role, which only exist once `init` has the profile, so
     // the effect holds them and the coalesced callback reads them when the timer fires.
     let subject: { id: string; role: string } | null = null;
+
     const fullRefetch = coalesce(() => {
       if (subject) void fetchData(subject.id, subject.role);
     }, REFETCH_WINDOW_MS);
@@ -523,7 +687,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       setNationId(id);
       // Tell the coalesced refetch who it is fetching for, before any subscription can fire.
       subject = { id, role };
-      await fetchData(id, role);
+      // The lookup tables load alongside the first refetch, not inside it — see `fetchStatic`.
+      await Promise.all([fetchStatic(), fetchData(id, role)]);
       setLoading(false);
   
       if (isMounted) {
@@ -539,8 +704,19 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'game_state' }, () => fullRefetch.call())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'combat_exchanges' }, () => fullRefetch.call())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => fullRefetch.call())
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'game_feed' }, () => fullRefetch.call())
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'event_types' }, () => fullRefetch.call())
+          // NOT subscribed: `game_feed`. Measured on production: an ordinary interval writes 2
+          // feed rows in total, but a CYCLE boundary writes 1,078 at once — 41 per client on
+          // average and 163 for the busiest nation, all inside one second. Every one of those
+          // messages was redundant: `interval_update` writes the feed rows and bumps
+          // `game_state` in the SAME transaction, and the `game_state` subscription above is
+          // unfiltered, so every client already refetches on the tick and picks the new rows up.
+          // At 100 players that burst alone is ~4,000 realtime messages/second against the free
+          // tier's limit of 100/s. Dropping it costs no freshness at all: interval-driven events
+          // arrive with the tick, and a player's own actions already call `refresh()`.
+          // NOT subscribed: `event_types`. It is read once by `fetchStatic` and nothing can write
+          // it — it is the only table here whose policy is a bare `true`, so unlike every other
+          // subscription this one really would have woken every client in the game, for an event
+          // that cannot happen. Restore it only alongside a writer.
           // Contract layer + board geometry. No `filter` on these: realtime applies the
           // same RLS policies as the initial fetch, so a nation is only notified about
           // contracts it is a party to and auto-transfers it owns.
@@ -553,10 +729,49 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'shipment_items' }, () => fullRefetch.call())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles', filter: `id=eq.${user.id}` }, (payload) => {
              setProfile(payload.new as Profile);
-          })
+          });
+
+        // ── The host's war log — the one `game_feed` subscription that remains ──────────────
+        // The host needs to know an attack happened as it happens, to arbitrate it. The rest of
+        // the feed does not need pushing (see the note above), and an UNFILTERED admin
+        // subscription would be worse than what was removed: admin RLS on `game_feed` is
+        // `nation = my_nation() OR role = 'Admin'`, so the host would receive EVERY nation's
+        // rows — all 1,078 of a cycle boundary — on one socket.
+        //
+        // So: admins only, and only the three destruction events. Those have fired 0 times in
+        // 27,119 feed rows, because they fire on combat rather than on the clock; the burst is
+        // entirely `industrial_index`/`population_index`/`in_debt`. Cost scales with the number
+        // of hosts, not players. INSERT only — feed rows are never updated or deleted, and a
+        // DELETE would not be delivered under replica identity DEFAULT anyway.
+        //
+        // This is a backstop, not the primary signal: `combat_exchanges` is subscribed
+        // unfiltered above and its RLS admits the admin to every exchange, so the host already
+        // learns of an attack when it is launched and when it is answered.
+        if (role === 'Admin') {
+          channel.on('postgres_changes', {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'game_feed',
+            filter: 'event_type=in.(unit_lost,facility_lost,settlement_lost)',
+          }, () => fullRefetch.call());
+        }
           
+          // `postgres_changes` has NO replay. A socket that drops and comes back delivers only
+          // what happens AFTER it reconnects — everything missed in between is gone for good, and
+          // the client sits on stale data until some unrelated row happens to change. A laptop lid
+          // closed over one interval is enough. So the SECOND and every later SUBSCRIBED is
+          // treated as "catch up": the first is just the initial connect, which `init` has already
+          // fetched for. Both refetches are the coalesced ones, so a flapping connection asks once
+          // rather than once per flap.
+          let hasSubscribed = false;
           channel.subscribe((status, err) => {
             if (status === 'SUBSCRIBED') {
+              if (hasSubscribed) {
+                console.log('%c⚡ Supabase Realtime: reconnected — resyncing.', 'color: #00ff00;');
+                fullRefetch.call();
+                boardRefetch.call();
+              }
+              hasSubscribed = true;
               console.log('%c⚡ Supabase Realtime: Successfully connected!', 'color: #00ff00; font-weight: bold;');
             }
             if (status === 'TIMED_OUT') {
@@ -579,6 +794,13 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
             .channel('board', { config: { private: true } })
             .on('broadcast', { event: 'board_changed' }, () => boardRefetch.call())
             .subscribe((status, err) => {
+              // Same gap as the postgres_changes channel above, and worse here: a broadcast is
+              // fire-and-forget, so every "board_changed" sent while this was down is simply lost
+              // and the 3D board would keep drawing pieces where they used to be.
+              if (status === 'SUBSCRIBED') {
+                if (boardHasSubscribed) boardRefetch.call();
+                boardHasSubscribed = true;
+              }
               if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
                 console.error('❌ Board broadcast:', status, err?.message || '');
               }
@@ -603,11 +825,28 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         feedLoadingMore, loadMoreFeed, eventTypes, scoreBreakdown, nationScores, nation,
         nationId, profile, gameState, loading, refresh, boardPieces, worldShipments,
         planets, contracts, contractClauses, contractDues, contractFulfillments, autoTransfers,
-        shipmentItems
+        shipmentItems, registerFeedDemand, registerBoardDemand
     }}>
       {children}
     </GameContext.Provider>
   );
+};
+
+/**
+ * Declare that this component is displaying the feed, for as long as it is mounted.
+ *
+ * Call it in any surface that renders `gameFeed` or `adminFeed`. Without it the feed is simply
+ * not fetched, and whatever was last held is what you get.
+ */
+export const useLiveFeed = () => {
+  const { registerFeedDemand } = useGameData();
+  useEffect(() => registerFeedDemand(), [registerFeedDemand]);
+};
+
+/** The same, for a surface displaying `boardPieces` / `worldShipments`. */
+export const useLiveBoard = () => {
+  const { registerBoardDemand } = useGameData();
+  useEffect(() => registerBoardDemand(), [registerBoardDemand]);
 };
 
 export const useGameData = () => {

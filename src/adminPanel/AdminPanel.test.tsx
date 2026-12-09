@@ -12,6 +12,8 @@ import { axe } from '../test/axe';
 vi.mock('../GameContext', () => ({
   useGameData: vi.fn(),
   GameProvider: (props: { children?: unknown }) => props.children as never,
+  // Declares that the host's feed is on screen; the provider is mocked away, so a no-op suffices.
+  useLiveFeed: () => {},
 }));
 
 // --- mock the supabase client (auth + chainable query + rpc) ---

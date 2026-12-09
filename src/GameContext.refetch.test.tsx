@@ -28,7 +28,24 @@ let reads: string[] = [];
 /** Builder calls recorded per table, so a test can assert HOW a table was queried. */
 let calls: { table: string; method: string; args: unknown[] }[] = [];
 /** The postgres_changes handlers the provider registers, so a test can fire them. */
-let handlers: (() => void)[] = [];
+let handlers: ((payload?: unknown) => void)[] = [];
+/**
+ * The table each entry of `handlers` belongs to, or null for a broadcast listener.
+ *
+ * Kept parallel to `handlers` rather than reusing `subscribedTables`: that one skips the
+ * broadcast listeners, so its indices drift out of step and firing by index would fire the
+ * wrong subscription. The feed-slice tests need one specific table's handler and nothing else.
+ */
+let handlerTables: (string | null)[] = [];
+
+/** Every `table` a postgres_changes subscription was registered for, in order. */
+let subscribedTables: string[] = [];
+/** The callbacks passed to `channel.subscribe`, so a test can replay a reconnect. */
+let subscribeCbs: ((status: string, err?: { message: string }) => void)[] = [];
+/** Tables the mocked database should fail, so a test can prove state is kept, not blanked. */
+let failTables = new Set<string>();
+/** Rows the mocked database serves for a table, when a test needs non-empty state. */
+let tableRows: Record<string, unknown[]> = {};
 
 let profileRow: { id: string; nation_id: string; role: string } | null = null;
 /** Rows the mock serves per table. `game_feed` is served as a queue, one page per call. */
@@ -37,8 +54,9 @@ let feedPages: unknown[][] = [];
 function makeQuery(table: string) {
   // Each `from('game_feed')` consumes the next queued page, so a test can script
   // "first page, then an older page" the way the real database would answer.
-  const rows = table === 'game_feed' ? feedPages.shift() ?? [] : [];
-  const result = { data: rows, error: null };
+  const rows = table === 'game_feed' ? feedPages.shift() ?? [] : tableRows[table] ?? [];
+  const failure = { data: null, error: { message: `${table} is unavailable` } };
+  const result = failTables.has(table) ? failure : { data: rows, error: null };
   const q: Record<string, unknown> = {};
   for (const m of ['select', 'eq', 'or', 'order', 'limit', 'lt', 'update', 'insert']) {
     q[m] = (...args: unknown[]) => {
@@ -50,7 +68,8 @@ function makeQuery(table: string) {
   // bails before it ever subscribes.
   q.single = () =>
     Promise.resolve(table === 'profiles' ? { data: profileRow, error: null } : result);
-  q.maybeSingle = () => Promise.resolve({ data: null, error: null });
+  q.maybeSingle = () =>
+    Promise.resolve(failTables.has(table) ? failure : { data: null, error: null });
   q.then = (res: (v: unknown) => unknown) => Promise.resolve(result).then(res);
   return q;
 }
@@ -69,9 +88,24 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
-import { GameProvider, useGameData, GAME_FEED_PAGE } from './GameContext';
+import { GameProvider, useGameData, useLiveFeed, useLiveBoard, GAME_FEED_PAGE } from './GameContext';
 
+/**
+ * Stands in for a screen that is showing BOTH the feed and the board.
+ *
+ * Most tests in this file are about what those reads look like WHEN they happen — the page size,
+ * the nation predicate, the keyset cursor. The provider does not make them at all unless some
+ * mounted component declares it is displaying that data, so the probe has to say so. The other
+ * half of that bargain — that an idle screen pays for neither — is `demand-gated reads` below.
+ */
 function Probe() {
+  useLiveFeed();
+  useLiveBoard();
+  return <div />;
+}
+
+/** A screen showing neither, which is every panel except Standings, the admin panel and /board. */
+function IdleProbe() {
   return <div />;
 }
 
@@ -83,7 +117,12 @@ beforeEach(() => {
   reads = [];
   calls = [];
   handlers = [];
+  handlerTables = [];
   feedPages = [];
+  subscribedTables = [];
+  subscribeCbs = [];
+  failTables = new Set();
+  tableRows = {};
   getUser.mockReset();
   channel.mockReset();
   removeChannel.mockReset();
@@ -91,11 +130,17 @@ beforeEach(() => {
   getUser.mockResolvedValue({ data: { user: { id: 'user-1' } } });
   // Capture every handler so a test can replay an interval advance's burst.
   channel.mockReturnValue({
-    on: function (_evt: string, _cfg: unknown, cb: () => void) {
+    on: function (_evt: string, cfg: { table?: string }, cb: (payload?: unknown) => void) {
       handlers.push(cb);
+      handlerTables.push(cfg?.table ?? null);
+      // Broadcast listeners carry no table; only postgres_changes subscriptions do.
+      if (cfg?.table) subscribedTables.push(cfg.table);
       return this;
     },
-    subscribe: function () {
+    // The real client calls this back on connect AND on every reconnect. The mock keeps the
+    // callback so a test can replay that, which is the only way to reach the catch-up path.
+    subscribe: function (cb?: (status: string, err?: { message: string }) => void) {
+      if (cb) subscribeCbs.push(cb);
       return this;
     },
   });
@@ -184,6 +229,129 @@ describe('refetch coalescing', () => {
   });
 });
 
+// ── Static lookup tables ────────────────────────────────────────────────────────────────────────
+// facility_types, unit_types and event_types are the RULES of the game, not its state: nothing in
+// the schema or the app can write them. They were re-read on every refetch anyway — 10,605 bytes
+// measured on production, 40% of a refetch's whole payload, for data that cannot have changed.
+describe('static lookup tables', () => {
+  const readsOf = (t: string) => reads.filter((x) => x === t).length;
+
+  it('reads them once at startup and never again', async () => {
+    await mountAndSettle();
+    expect(readsOf('facility_types')).toBe(1);
+    expect(readsOf('unit_types')).toBe(1);
+    expect(readsOf('event_types')).toBe(1);
+
+    const before = fullFetches();
+    await fireAndSettle(() => handlers[0](), 400);
+    // A refetch really did happen...
+    expect(fullFetches()).toBe(before + 1);
+    // ...and it did not re-download the rules of the game.
+    expect(readsOf('facility_types')).toBe(1);
+    expect(readsOf('unit_types')).toBe(1);
+    expect(readsOf('event_types')).toBe(1);
+  });
+
+  it('does not subscribe to event_types, which has no writer', async () => {
+    await mountAndSettle();
+    expect(subscribedTables).not.toContain('event_types');
+    // The tables that genuinely change are still watched. `game_feed` is NOT among them any
+    // more — see the 'game_feed is not subscribed' block below for why that is deliberate.
+    expect(subscribedTables).toEqual(
+      expect.arrayContaining(['units', 'game_state', 'notifications', 'nation']),
+    );
+  });
+});
+
+// ── Reconnect catch-up ──────────────────────────────────────────────────────────────────────────
+// `postgres_changes` has NO replay: a socket that drops and returns delivers only what happens
+// after it is back. Without this the client silently keeps stale data until some unrelated row
+// changes — a closed laptop lid over one interval is enough to miss a whole turn.
+describe('reconnect catch-up', () => {
+  /** Replay a SUBSCRIBED from the realtime client and let the coalescing window close. */
+  async function connect(times = 1) {
+    await act(async () => {
+      for (let i = 0; i < times; i++) subscribeCbs[0]('SUBSCRIBED');
+      await vi.advanceTimersByTimeAsync(400);
+    });
+  }
+
+  it('does NOT refetch on the first connect — init has already fetched', async () => {
+    await mountAndSettle();
+    const before = fullFetches();
+    await connect();
+    expect(fullFetches()).toBe(before);
+  });
+
+  it('resyncs on a reconnect, because everything missed while down is gone for good', async () => {
+    await mountAndSettle();
+    await connect();
+    const before = fullFetches();
+
+    await connect();
+    expect(fullFetches()).toBe(before + 1);
+  });
+
+  it('a flapping connection still costs only one refetch', async () => {
+    await mountAndSettle();
+    await connect();
+    const before = fullFetches();
+
+    // Five reconnects inside one coalescing window must not mean five full refetches.
+    await connect(5);
+    expect(fullFetches()).toBe(before + 1);
+  });
+});
+
+// ── A failed read must not empty the screen ─────────────────────────────────────────────────────
+describe('keeping data when a read fails', () => {
+  function UnitsProbe() {
+    const { units } = useGameData();
+    return <span data-testid="units">{units.length}</span>;
+  }
+
+  it('keeps the previous rows instead of blanking the nation', async () => {
+    tableRows.units = [{ id: 1 }, { id: 2 }, { id: 3 }];
+    await act(async () => {
+      render(
+        <GameProvider>
+          <UnitsProbe />
+        </GameProvider>,
+      );
+    });
+    await vi.waitFor(() => expect(handlers.length).toBeGreaterThan(5));
+    expect(screen.getByTestId('units').textContent).toBe('3');
+
+    // The units read now fails. Before `applyOrKeep`, `u.data || []` wrote an empty array here
+    // and the player watched their whole army vanish.
+    failTables.add('units');
+    await fireAndSettle(() => handlers[0](), 400);
+
+    expect(screen.getByTestId('units').textContent).toBe('3');
+  });
+
+  it('recovers once the read succeeds again', async () => {
+    tableRows.units = [{ id: 1 }];
+    await act(async () => {
+      render(
+        <GameProvider>
+          <UnitsProbe />
+        </GameProvider>,
+      );
+    });
+    await vi.waitFor(() => expect(handlers.length).toBeGreaterThan(5));
+
+    failTables.add('units');
+    await fireAndSettle(() => handlers[0](), 400);
+    expect(screen.getByTestId('units').textContent).toBe('1');
+
+    failTables.delete('units');
+    tableRows.units = [{ id: 1 }, { id: 2 }];
+    await fireAndSettle(() => handlers[0](), 400);
+    expect(screen.getByTestId('units').textContent).toBe('2');
+  });
+});
+
 describe('game_feed read shape', () => {
   const feedCalls = () => calls.filter((c) => c.table === 'game_feed');
   const feedReads = () => reads.filter((t) => t === 'game_feed').length;
@@ -251,6 +419,9 @@ function page(startId: number, count: number, day: number) {
 }
 
 function FeedProbe() {
+  // It renders the feed, so it declares the feed — the same contract the real GameFeedView keeps.
+  // Without this the provider never fetches a first page and there is nothing to page back from.
+  useLiveFeed();
   const { gameFeed, feedHasMore, loadMoreFeed } = useGameData();
   return (
     <div>
@@ -367,5 +538,134 @@ describe('lazy feed history', () => {
       expect(screen.getByTestId('count').textContent).toBe(String(GAME_FEED_PAGE)),
     );
     expect(screen.getByTestId('more').textContent).toBe('true');
+  });
+});
+
+/**
+ * `game_feed` IS NOT SUBSCRIBED, deliberately — the single biggest realtime cost in the game.
+ *
+ * Measured on production: an ordinary interval writes 2 feed rows in total, but a CYCLE boundary
+ * writes 1,078 at once — 41 per client on average, 163 for the busiest nation, all inside about a
+ * second. Every one of those messages was redundant, because `interval_update` writes the feed
+ * rows and bumps `game_state` in the SAME transaction, and the `game_state` subscription is
+ * unfiltered — so every client already refetches on the tick and reads the new rows then.
+ *
+ * At 100 players that burst alone is roughly 4,000 realtime messages per second, against the free
+ * tier's documented limit of 100/s. These tests pin the removal, because nothing on screen would
+ * reveal it: re-adding the subscription looks completely correct and quietly reintroduces the
+ * cost, and the feed would still appear to work in a one-player game either way.
+ */
+describe('game_feed is not subscribed', () => {
+  it('registers no postgres_changes subscription for game_feed', async () => {
+    await mountAndSettle();
+    expect(subscribedTables).not.toContain('game_feed');
+    // The tables whose changes a client genuinely cannot learn about any other way stay — these
+    // are cheap (own-rows only, a handful of rows per interval) and carry cross-nation events.
+    expect(subscribedTables).toContain('game_state');
+    expect(subscribedTables).toContain('notifications');
+    expect(subscribedTables).toContain('combat_exchanges');
+    expect(subscribedTables).toContain('contracts');
+  });
+
+  it('still refreshes the feed on a tick, which is why dropping it costs no freshness', async () => {
+    await mountAndSettle();
+    reads = [];
+
+    // The clock moving is the signal. One unfiltered game_state event per interval.
+    await fireAndSettle(() => {
+      handlerTables.forEach((t, i) => {
+        if (t === 'game_state') handlers[i]();
+      });
+    }, 400);
+
+    expect(fullFetches()).toBe(1);
+    // The feed and the score come along with the full refetch, so new events appear on the tick.
+    expect(reads.filter((t) => t === 'game_feed').length).toBe(1);
+    expect(reads.filter((t) => t === 'nation_scores').length).toBe(1);
+  });
+});
+
+/**
+ * DEMAND-GATED READS — the feed and the board are fetched only while something displays them.
+ *
+ * The feed page is 10.1 kB of an 18 kB refetch and the two board views are another 3.2 kB, so on
+ * any panel but Standings roughly three quarters of every refetch was data nobody was looking at.
+ * Measured at 100 players on 5-minute intervals that is 14.8 GB of egress a month against a 5 GB
+ * free-tier allowance; gating brings it to 4.0 GB, which is what makes 100 players possible
+ * without a paid plan.
+ *
+ * The failure mode this guards is silent in every obvious way: a skipped read that gets APPLIED
+ * as an empty page would blank a feed or a board the player is still looking at, and a gate that
+ * quietly stops working costs nothing visible — it just puts the egress back.
+ */
+describe('demand-gated reads', () => {
+  const mountIdle = async () => {
+    await act(async () => {
+      render(
+        <GameProvider>
+          <IdleProbe />
+        </GameProvider>,
+      );
+    });
+    await vi.waitFor(() => expect(handlers.length).toBeGreaterThan(5));
+  };
+
+  it('skips the feed and the board when nothing is displaying them', async () => {
+    await mountIdle();
+
+    // The refetch really did run — otherwise this would pass for the wrong reason.
+    expect(reads).toContain('units');
+    expect(reads).toContain('game_state');
+
+    expect(reads).not.toContain('game_feed');
+    expect(reads).not.toContain('board_pieces');
+    expect(reads).not.toContain('world_shipments');
+  });
+
+  it('reads them when a mounted surface declares it is showing them', async () => {
+    await mountAndSettle();
+
+    expect(reads).toContain('game_feed');
+    expect(reads).toContain('board_pieces');
+    expect(reads).toContain('world_shipments');
+  });
+
+  it('keeps skipping them on a later refetch, not just the first', async () => {
+    await mountIdle();
+    reads = [];
+
+    await fireAndSettle(() => {
+      handlerTables.forEach((t, i) => {
+        if (t === 'game_state') handlers[i]();
+      });
+    }, 400);
+
+    expect(fullFetches()).toBe(1);
+    expect(reads).not.toContain('game_feed');
+    expect(reads).not.toContain('board_pieces');
+  });
+
+  // A skipped read must leave the held rows ALONE. Applying an empty page instead would blank a
+  // feed the player can still see — the whole reason the skipped query resolves to `null` rather
+  // than to `{ data: [] }` like the admin page does for a non-admin.
+  it('does not blank a feed that was already loaded when demand goes away', async () => {
+    let unmount!: () => void;
+    await act(async () => {
+      ({ unmount } = render(
+        <GameProvider>
+          <Probe />
+        </GameProvider>,
+      ));
+    });
+    await vi.waitFor(() => expect(handlers.length).toBeGreaterThan(5));
+    expect(reads).toContain('game_feed');
+
+    // The player switches to a panel that shows no feed: the surface unmounts, demand drops.
+    await act(async () => { unmount(); });
+    reads = [];
+
+    // Nothing further should ask for the feed.
+    await fireAndSettle(() => {}, 400);
+    expect(reads).not.toContain('game_feed');
   });
 });

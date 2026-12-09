@@ -44,4 +44,5 @@ describe('coalesce', () => {
     vi.advanceTimersByTime(1000);
     expect(fn).not.toHaveBeenCalled();
   });
+
 });

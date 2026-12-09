@@ -8,7 +8,9 @@ import { axe } from '../../test/axe';
 import { useGameData } from '../../GameContext';
 import type { Mock } from 'vitest';
 
-vi.mock('../../GameContext', () => ({ useGameData: vi.fn() }));
+// `useLiveFeed` only declares that this screen is showing the feed; the provider is mocked away
+// here, so a no-op is the whole of what this suite needs from it.
+vi.mock('../../GameContext', () => ({ useGameData: vi.fn(), useLiveFeed: () => {} }));
 const mockUseGameData = useGameData as unknown as Mock;
 
 import StandingsPanel from './StandingsPanel';

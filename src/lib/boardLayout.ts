@@ -1,78 +1,42 @@
 /**
- * Pure helper for the `/board` 2×2 planet-tile layout.
+ * Pure helper for the `/board` planet layout.
  *
- * The board shows a fixed 2×2 grid of four planet tiles (see `ART_SPEC.md` §1).
- * This function decides *which nation occupies which slot* and *how it's tinted /
- * labelled*, from the same live `nationScores` the leaderboard uses — so the
- * numeric truth on each tile matches the tables. Keeping it here (no React, no
- * `three`) makes the selection/ordering trivially unit-testable and keeps the
- * 3D component a thin presentation layer.
+ * The board draws four planets in a fixed 2×2 arrangement (see `ART_SPEC.md` §1). This module
+ * supplies the slots, and nothing else.
  *
- * Deliberately NOT here (pending game-design, `ART_SPEC.md` §10): per-hex
- * placement, terrain, and which planet a nation actually lives on. These are
- * placeholder tiles — the slot mapping is just "top active nations by score".
+ * WHAT USED TO BE HERE, and why it is gone. This file used to rank every nation by live score and
+ * assign the top four to the four slots, tinting and labelling each one — a leftover of the era
+ * when the board WAS four coloured placeholder tiles, before real planets existed. It encoded a
+ * rule the game does not have: that a nation owns a planet by being high on the leaderboard. The
+ * real model is four named planets (Acra, Magister, Quoron, Moon Zy) that nations place pieces on
+ * at planet-local `q,r`, with `nation.home_planet_id` saying where a nation lives.
+ *
+ * The ranking was only ever read by a caption over each planet. That caption never actually
+ * rendered — it was gated on an active nation, and no nation has ever had `is_active = true` — so
+ * turning on the admin feature that sets that flag would have made it appear, announcing something
+ * untrue. Caption and ranking both removed 2026-12-09.
+ *
+ * The slots are a frozen constant rather than a function: they never vary, and handing the board a
+ * fresh array on every render made `tiles` a new identity each time for no reason.
  */
-import { nationColors } from '../styleConstants';
 
-/** How many tiles the 2×2 board shows. */
+/** How many planets the board shows. */
 export const TILE_COUNT = 4;
 
-/** Tint for a slot with no nation yet (signed-out / fewer than 4 nations). */
+/** Tint for a piece whose nation has no colour of its own. */
 export const PLACEHOLDER_TILE_COLOR = '#33475a';
 
 export interface PlanetTile {
   /** Grid slot 0..3 (row-major: 0=top-left, 1=top-right, 2=bottom-left, 3=bottom-right). */
   slot: number;
-  /** Nation letter occupying this slot, or null for an empty placeholder slot. */
-  nationId: string | null;
-  /** Live score for the nation, or null when the slot is empty. */
-  points: number | null;
-  /** Tile tint — the nation colour, or the placeholder colour for an empty slot. */
-  color: string;
-  /** True when this slot is the signed-in player's own nation (for highlighting). */
-  isYou: boolean;
 }
 
 /**
- * Build the four board tiles from live scores.
+ * The four board slots, in order.
  *
- * Active nations are ranked by score (highest first; ties broken by nation id for
- * a stable, deterministic order) and the top four fill the slots. Any remaining
- * slots are neutral placeholder tiles. Inactive nations are ignored, matching the
- * leaderboard's `isactive` filter.
- *
- * @param nationScores  Live `nationScores` from `useGameData()`.
- * @param myNationId    The signed-in player's nation id, if any.
+ * Everything a planet actually draws — its geometry, terrain, pieces, spin and click handling — is
+ * looked up by this slot number, so the slot is the whole of what the board needs from here.
  */
-export function planetTiles(
-  nationScores: readonly { id: string; total_points: number; isactive?: boolean }[],
-  myNationId: string | null | undefined,
-): PlanetTile[] {
-  const ranked = nationScores
-    .filter((n) => n.isactive !== false)
-    .slice()
-    .sort((a, b) =>
-      b.total_points - a.total_points || a.id.localeCompare(b.id),
-    )
-    .slice(0, TILE_COUNT);
-
-  return Array.from({ length: TILE_COUNT }, (_, slot): PlanetTile => {
-    const nation = ranked[slot];
-    if (!nation) {
-      return {
-        slot,
-        nationId: null,
-        points: null,
-        color: PLACEHOLDER_TILE_COLOR,
-        isYou: false,
-      };
-    }
-    return {
-      slot,
-      nationId: nation.id,
-      points: nation.total_points,
-      color: nationColors[nation.id] ?? PLACEHOLDER_TILE_COLOR,
-      isYou: !!myNationId && nation.id === myNationId,
-    };
-  });
-}
+export const PLANET_TILES: readonly PlanetTile[] = Object.freeze(
+  Array.from({ length: TILE_COUNT }, (_, slot) => Object.freeze({ slot })),
+);

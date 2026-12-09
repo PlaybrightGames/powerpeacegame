@@ -12,8 +12,6 @@ export interface BoardSettings {
   spinSpeed: number;
   /** Starfield + space backdrop (true) vs a plain black background (false). */
   showStars: boolean;
-  /** Show the per-tile nation/score labels. */
-  showLabels: boolean;
   /** Show the corner interval-clock instrument (viewers can hide it to keep the
    *  board undistracting). */
   showClock: boolean;
@@ -35,7 +33,6 @@ export const DEFAULT_BOARD_SETTINGS: BoardSettings = {
   // A gentle default — perceptible but calm. Viewers can slow, stop, or raise it.
   spinSpeed: 0.2,
   showStars: true,
-  showLabels: true,
   showClock: true,
   showGauge: true,
   // Expanded by default: collapsed hides the board's only write path, which would be a poor
@@ -76,7 +73,6 @@ export function loadBoardSettings(): BoardSettings {
             ? clampSpinSpeed(saved.spinSpeed)
             : base.spinSpeed,
         showStars: typeof saved.showStars === 'boolean' ? saved.showStars : base.showStars,
-        showLabels: typeof saved.showLabels === 'boolean' ? saved.showLabels : base.showLabels,
         showClock: typeof saved.showClock === 'boolean' ? saved.showClock : base.showClock,
         showGauge: typeof saved.showGauge === 'boolean' ? saved.showGauge : base.showGauge,
         placementCollapsed:

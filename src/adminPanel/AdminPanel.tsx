@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { GameProvider, useGameData } from '../GameContext';
+import { GameProvider, useGameData, useLiveFeed } from '../GameContext';
 import { supabase } from '../supabaseClient';
 import { classifyRpcMessage } from '../lib/rpcStatus';
 import { resolveIntervalMs, clockStalledBy } from '../lib/interval';
@@ -57,6 +57,9 @@ function AdminNotificationView() {
  * sensible default even for the host.
  */
 function GameFeedView() {
+  // The host's cross-nation feed is on screen whenever the admin panel is — see the matching note
+  // in the dashboard's own GameFeedView.
+  useLiveFeed();
   const { adminFeed, adminFeedHasMore, feedLoadingMore, loadMoreFeed } = useGameData();
   const filtered = [...adminFeed]
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());

@@ -77,17 +77,6 @@ export function SettingsMenu({ settings, onChange, onResetView }: SettingsMenuPr
               onSelect={(v) => onChange({ showStars: v })}
             />
           </Row>
-          <Row label="Labels">
-            <Segmented
-              label="Nation labels"
-              options={[
-                { label: 'Show', value: true },
-                { label: 'Hide', value: false },
-              ]}
-              value={settings.showLabels}
-              onSelect={(v) => onChange({ showLabels: v })}
-            />
-          </Row>
           {/* One tri-state control: clock with the gauge ring, clock alone, or
               hidden. Drives the two persisted booleans behind the scenes. */}
           <Row label="Timer">
