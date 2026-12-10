@@ -232,7 +232,10 @@ describe('groupTitle', () => {
   });
 
   it('never drops a piece it has no rule for', () => {
-    expect(groupTitle(facts('Snow Cell'))).toBe('Other facilities');
+    // Renamed in the DB on 2026-12-10: 'Snow Cell' -> 'Snow Cell Power Plant', which the Power
+    // rule (/power plant|reactor/i) now claims. That self-filing is the point of matching on the
+    // key rather than a hand-kept list, so assert the move rather than pinning the old home.
+    expect(groupTitle(facts('Snow Cell Power Plant'))).toBe('Power');
     expect(groupTitle(facts('Worker', { category: 'unit_types' }))).toBe('Other units');
   });
 });

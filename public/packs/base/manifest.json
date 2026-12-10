@@ -315,8 +315,8 @@
       "team_color_note": "1.72% of texels carry the #CCCCCC marker"
     },
     {
-      "key": "Snow Cell",
-      "display_name": "Snow Cell",
+      "key": "Snow Cell Power Plant",
+      "display_name": "Snow Cell Power Plant",
       "asset_ref": "pieces/snow_cell",
       "added": "2026-12-06",
       "source": "artist",
