@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { cellFill, cellSpan, PIECE_WORLD_SCALE, REFERENCE_PLANET_AUTHORED_DIAMETER } from './pieceScale';
+import {
+  cellFill,
+  cellSpan,
+  pieceScaleForCellSize,
+  PIECE_WORLD_SCALE,
+  REFERENCE_PLANET_AUTHORED_DIAMETER,
+} from './pieceScale';
 import { DEFAULT_HEX_CELL_SIZE, PLANET_WORLD_RADIUS } from '../lib/planetPresets';
 
 describe('PIECE_WORLD_SCALE', () => {
@@ -50,5 +56,29 @@ describe('cellFill', () => {
 
   it('is zero for a piece with no size yet, rather than NaN', () => {
     expect(cellFill({ x: 0, z: 0 }).worst).toBe(0);
+  });
+});
+
+describe('pieceScaleForCellSize', () => {
+  it('is the board constant itself at the default cell size', () => {
+    expect(pieceScaleForCellSize(DEFAULT_HEX_CELL_SIZE)).toBeCloseTo(PIECE_WORLD_SCALE, 12);
+  });
+
+  it('keeps a piece the same fraction of its cell on a smaller-celled planet', () => {
+    // The invariant the demo planets need. HeroPlanet tiles size-0.4 cells against the board's
+    // 1.5, so the raw constant drew a piece ~3.75x its cell — which is why a real tank.glb
+    // swallowed /world-demo the moment the art existed (it had been drawing a 1-unit fallback).
+    const tank = { x: 18.21, z: 38.42 };
+    const onBoard = cellFill(tank, DEFAULT_HEX_CELL_SIZE);
+    const ratio = pieceScaleForCellSize(0.4) / PIECE_WORLD_SCALE;
+    const onDemo = cellFill({ x: tank.x * ratio, z: tank.z * ratio }, 0.4);
+    expect(onDemo.x).toBeCloseTo(onBoard.x, 12);
+    expect(onDemo.z).toBeCloseTo(onBoard.z, 12);
+  });
+
+  it('is far smaller than the 1.1 HeroPlanet used to hardcode', () => {
+    // A guard against anyone reintroducing a hand-tuned per-piece number: at the demo's cell size
+    // the honest scale is ~0.006, three orders of magnitude off the old literal.
+    expect(pieceScaleForCellSize(0.4)).toBeLessThan(0.01);
   });
 });

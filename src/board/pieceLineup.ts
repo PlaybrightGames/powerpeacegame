@@ -53,7 +53,7 @@ export interface PieceFacts {
   sharedWith: string[];
 }
 
-/** `pieces/placeholder_craft` → `Placeholder craft`. Used when one art serves many type keys. */
+/** `pieces/factory_t1` → `Factory t1`. Used when one art serves many type keys. */
 export function artName(assetRef: string): string {
   const leaf = assetRef.split('/').pop() ?? assetRef;
   const words = leaf.replace(/_/g, ' ');

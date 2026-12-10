@@ -213,7 +213,6 @@ const ASSETS = [
   // it removed (2026-12-02): "I assume the tank piece is also something we made since it is
   // literally just a block, so just get rid of it." `Tank` is now in the missing-art list on
   // /piece-demo, which is where a piece with no art belongs.
-  { path: 'pieces/mine.glb',   geom: box(1.00, 2.50, 1.00), name: 'mine',  baseColor: [0.66, 0.62, 0.58], metallic: 0.0, roughness: 0.85 },
   { path: 'planets/terra.glb', geom: prism(25.0, 5.0, 6),   name: 'terra', baseColor: [0.34, 0.48, 0.40], metallic: 0.0, roughness: 0.9 },
   // ONE placeholder craft, shared by every unit that can leave its planet
   // (unit_types.can_leave_planet). It used to be nine byte-identical copies, one per unit name, on
@@ -222,7 +221,6 @@ const ASSETS = [
   // repeat the same art as we need to actually see we have and dont have" (founder, 2026-12-02).
   // Each unit still has its own manifest entry; they all point here until real art replaces them,
   // which is the same one-line manifest edit either way.
-  { path: 'pieces/placeholder_craft.glb', geom: craft(), name: 'placeholder_craft', baseColor: [0.62, 0.68, 0.76], metallic: 0.3, roughness: 0.5 },
 ];
 
 for (const a of ASSETS) {

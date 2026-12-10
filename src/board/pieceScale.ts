@@ -49,6 +49,25 @@ export const TALLEST_PIECE_AUTHORED_HEIGHT = 128.55;
 export const TALLEST_PIECE_WORLD_HEIGHT = TALLEST_PIECE_AUTHORED_HEIGHT * PIECE_WORLD_SCALE;
 
 /**
+ * The scale to draw a piece at on a planet whose hex cells are not the board's default size.
+ *
+ * The board tiles cells at `DEFAULT_HEX_CELL_SIZE` and draws every piece at `PIECE_WORLD_SCALE`.
+ * The demo planets (`HeroPlanet`) tile much smaller cells — 0.4 against the board's 1.5 — so a
+ * piece drawn at the raw constant there would be nearly four times its cell.
+ *
+ * This is NOT a per-piece size, which the founder's ruling forbids: it rescales the ONE constant
+ * with the terrain under it, identically for every piece. The invariant it preserves is the one
+ * gameplay cares about — `cellFill` returns the same fractions at any cell size, so a Tank that
+ * covers 14% x 35% of a board cell covers 14% x 35% of a demo cell too.
+ *
+ * Pass the `Layout.size` the terrain was built with; the board itself needs no call, since
+ * `PIECE_WORLD_SCALE` already is this at the default size.
+ */
+export function pieceScaleForCellSize(cellSize: number): number {
+  return PIECE_WORLD_SCALE * (cellSize / DEFAULT_HEX_CELL_SIZE);
+}
+
+/**
  * How high a flyer cruises above the ground on its OWN planet, in world units.
  *
  * Set from the art, not by eye: "as long as it is higher than each mountain and building its fine"

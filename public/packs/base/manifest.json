@@ -73,6 +73,46 @@
       "team_color_note": "the whole model (100% of texels)"
     },
     {
+      "key": "Troops",
+      "display_name": "Troops",
+      "kind": "surface",
+      "asset_ref": "pieces/troops",
+      "added": "2026-12-10",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "the whole model (100% of texels)"
+    },
+    {
+      "key": "Tank",
+      "display_name": "Tank",
+      "kind": "surface",
+      "asset_ref": "pieces/tank",
+      "added": "2026-12-10",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (97.27% of texels)"
+    },
+    {
+      "key": "Convoy",
+      "display_name": "Convoy",
+      "kind": "surface",
+      "asset_ref": "pieces/convoy",
+      "added": "2026-12-10",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (90.79% of texels)"
+    },
+    {
+      "key": "Plane",
+      "display_name": "Plane",
+      "kind": "air",
+      "asset_ref": "pieces/plane",
+      "added": "2026-12-10",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (82.50% of texels)"
+    },
+    {
       "key": "Barge",
       "display_name": "Barge",
       "kind": "sea",
@@ -91,78 +131,6 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "most of the hull \u2014 87% of the texture"
-    },
-    {
-      "key": "Command Ship",
-      "display_name": "Command Ship",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "Bomber",
-      "display_name": "Bomber",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "Space Fighter",
-      "display_name": "Space Fighter",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "Corvette",
-      "display_name": "Corvette",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "Missile Satellite",
-      "display_name": "Missile Satellite",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "Cruise Missile",
-      "display_name": "Cruise Missile",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "ICBM",
-      "display_name": "ICBM",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
-    },
-    {
-      "key": "Nuclear Warhead",
-      "display_name": "Nuclear Warhead",
-      "kind": "air",
-      "asset_ref": "pieces/placeholder_craft",
-      "added": "2026-09-11",
-      "source": "in_house",
-      "team_color": false
     }
   ],
   "facility_types": [

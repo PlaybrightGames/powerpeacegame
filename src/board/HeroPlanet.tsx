@@ -11,6 +11,7 @@ import {
   planetWorldRadius,
 } from './proceduralPlanet';
 import { AssetModel, usePackManifest } from './AssetModel';
+import { pieceScaleForCellSize } from './pieceScale';
 
 /**
  * A single fully-realised "hero" planet — the vertical slice proving the
@@ -45,6 +46,14 @@ export interface HeroPlanetProps {
   idleSpin?: number;
 }
 
+/**
+ * The hex layout these demo planets tile. Its `size` is well under the board's
+ * `DEFAULT_HEX_CELL_SIZE`, so the seated piece is scaled against it rather than drawn at the raw
+ * board constant — see `pieceScaleForCellSize`. Module-level so the terrain and the piece cannot
+ * drift onto different cell sizes.
+ */
+const LAYOUT: Layout = { orientation: 'flat', size: 0.4 };
+
 export function HeroPlanet({
   seed = 20260806,
   radius = 6,
@@ -59,7 +68,7 @@ export function HeroPlanet({
 
   // ── Data + generated appearance (rebuilt only when the seed/radius changes) ──
   const { field, terrainGeo, terrainMat, waterR, baseDepth, peak } = useMemo(() => {
-    const layout: Layout = { orientation: 'flat', size: 0.4 };
+    const layout: Layout = LAYOUT;
     const params: HeightfieldParams = {
       radius,
       seed,
@@ -203,7 +212,12 @@ export function HeroPlanet({
           <circleGeometry args={[waterR * 0.999, 96]} />
         </mesh>
         {/* Piece seated on the highest cell — proves the §3 elevation lift. */}
-        <AssetModel assetRef={pieceRef} manifest={manifest} position={[peak.x, peak.y, peak.z]} scale={1.1} />
+        <AssetModel
+          assetRef={pieceRef}
+          manifest={manifest}
+          position={[peak.x, peak.y, peak.z]}
+          scale={pieceScaleForCellSize(LAYOUT.size)}
+        />
       </group>
 
       {/* Atmosphere shell sits outside the spin group (it shouldn't rotate). */}

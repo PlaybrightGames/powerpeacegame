@@ -105,14 +105,15 @@ describe('every declared asset_ref is a file in the pack', () => {
  */
 describe('every piece file in the pack is declared', () => {
   /**
-   * Known orphan, kept deliberately.
+   * Known orphans, kept deliberately — currently none.
    *
-   * `mine.glb` predates the current facility list and matches no `facility_types` key at all;
-   * whether it belongs to one of the thirteen mines or is dead is question G3 in
-   * `ART_QUESTIONS.md`, which is the artist's to answer. Listing it here is what lets this test
-   * catch the NEXT orphan instead of being switched off.
+   * `mine.glb` sat here because it predated the facility list and matched no `facility_types` key,
+   * which was question G3 in `ART_QUESTIONS.md`. The founder answered it on 2026-12-10 by having
+   * the file deleted, so the allowance is empty again and every piece on disk must be declared.
+   * Keep the set rather than deleting it: a named exception is what lets this test catch the NEXT
+   * orphan instead of being switched off.
    */
-  const UNDECLARED = new Set(['pieces/mine']);
+  const UNDECLARED = new Set<string>();
 
   const declared = manifestAssetRefs(manifest);
   const onDisk = readdirSync(join(packDir, 'pieces'))

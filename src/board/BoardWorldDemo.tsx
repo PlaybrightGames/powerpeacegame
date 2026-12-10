@@ -23,11 +23,14 @@ const SLOTS: [number, number, number][] = [
 ];
 
 // A distinct seed + seated piece per planet so the four read as different worlds.
+// Every ref here must be real art: a missing one draws `AssetModel`'s fallback box rather than
+// failing, so a dead ref looks like a deliberately small piece. Two of these were `pieces/mine`
+// until that in-house block was deleted (2026-12-10).
 const PLANETS = [
   { seed: 20260806, piece: 'pieces/tank' },
-  { seed: 71234509, piece: 'pieces/mine' },
-  { seed: 44810127, piece: 'pieces/tank' },
-  { seed: 99001723, piece: 'pieces/mine' },
+  { seed: 71234509, piece: 'pieces/truck' },
+  { seed: 44810127, piece: 'pieces/troops' },
+  { seed: 99001723, piece: 'pieces/worker' },
 ];
 
 const PLANET_SCALE = 0.42;

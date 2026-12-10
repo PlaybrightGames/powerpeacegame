@@ -52,15 +52,36 @@ describe('the pack manifest describes the art it actually ships', () => {
   );
 
   it('still admits which pieces are our own placeholders', () => {
-    // If this ever reaches zero because someone relabelled rather than replaced, the artist stops
-    // being told what is outstanding.
+    // Every remaining in-house piece must look like one: no team colour it cannot honour, and
+    // small enough that nobody mistakes it for art. If an entry is ever relabelled `in_house`
+    // rather than replaced, this is what notices.
+    //
+    // The pack reached zero in_house pieces on 2026-12-10, when the founder had `mine.glb` and
+    // `placeholder_craft.glb` deleted. That makes the loop below vacuous, so the real guard is now
+    // the next test: zero is a state to hold, not a coincidence to rely on.
     const ours = pieces.filter((e) => e.source === 'in_house');
     for (const entry of ours) expect(entry.team_color).toBe(false);
     expect(ours.every((e) => inspect(fileFor(e)).triangles < 500)).toBe(true);
   });
 
-  it('has no entry for the Tank, which was a box we made and the founder had removed', () => {
-    expect(pieces.find((e) => e.key === 'Tank')).toBeUndefined();
-    expect(existsSync(join(PACK, 'pieces/tank.glb'))).toBe(false);
+  it('ships no placeholder of our own, so the missing list is what the artist is owed', () => {
+    // The founder's standing call, applied to the Tank (2026-12-02) and then to `mine` and
+    // `placeholder_craft` (2026-12-10): a box we made is worse than no art, because art that
+    // exists stops the type appearing in `/piece-demo`'s "pieces we don't have" list and the
+    // artist is never told it is outstanding. A type with no art draws nothing and says so.
+    expect(pieces.filter((e) => e.source === 'in_house')).toEqual([]);
+    expect(existsSync(join(PACK, 'pieces/mine.glb'))).toBe(false);
+    expect(existsSync(join(PACK, 'pieces/placeholder_craft.glb'))).toBe(false);
+  });
+
+  it('ships the Tank as artist art, never again as the box we made', () => {
+    // The in-house Tank blockout was deleted at the founder's instruction (2026-12-02) and this
+    // guarded its absence. The artist delivered a real Tank on 2026-12-10, so the file is back and
+    // the guard now pins what actually mattered: it is the artist's, not ours. `source: in_house`
+    // here would mean the blockout had crept back in under the same name.
+    const tank = pieces.find((e) => e.key === 'Tank');
+    expect(tank).toBeDefined();
+    expect(tank?.source).toBe('artist');
+    expect(existsSync(join(PACK, 'pieces/tank.glb'))).toBe(true);
   });
 });
