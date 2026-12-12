@@ -20,7 +20,12 @@ import { parseManifest, type AssetCategory, type AssetEntry } from '../lib/asset
 const PACK = join(process.cwd(), 'public/packs/base');
 const manifest = parseManifest(JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8')));
 
-const CATEGORIES: readonly AssetCategory[] = ['unit_types', 'facility_types', 'settlement_types'];
+const CATEGORIES: readonly AssetCategory[] = [
+  'unit_types',
+  'facility_types',
+  'settlement_types',
+  'loadouts',
+];
 const pieces: AssetEntry[] = CATEGORIES.flatMap((c) => manifest[c] ?? []);
 const fileFor = (entry: AssetEntry) => join(PACK, `${entry.asset_ref}.glb`);
 
@@ -83,5 +88,46 @@ describe('the pack manifest describes the art it actually ships', () => {
     expect(tank).toBeDefined();
     expect(tank?.source).toBe('artist');
     expect(existsSync(join(PACK, 'pieces/tank.glb'))).toBe(true);
+  });
+});
+
+/**
+ * Loadouts are the one category whose `key` is NOT a database primary key (see `PackManifest`),
+ * so the usual "the key exists in the DB" check cannot guard them. These do instead: a loadout
+ * must name a host and rider that ARE real keys, so the pair stays resolvable when the renderer
+ * eventually composes them, and a typo cannot sit in the manifest looking plausible.
+ */
+describe('loadouts', () => {
+  const loadouts = manifest.loadouts ?? [];
+  const unitKeys = new Set((manifest.unit_types ?? []).map((e) => e.key));
+
+  /**
+   * A real `unit_types` row the artist has not drawn yet, so it has no manifest entry of its own.
+   * Launcher is here because all three Launcher files the artist sent carry a missile — the bare
+   * 31,164-triangle cannon is inside them (node `newcannon.002`) but was never exported alone.
+   * Remove this the day a standalone Launcher lands; the guard below fails if you forget.
+   */
+  const AWAITING_ART = new Set(['Launcher']);
+
+  it('ships the six the artist drew', () => {
+    expect(loadouts).toHaveLength(6);
+  });
+
+  it('keeps the owed-art list honest — a key here must really have no art', () => {
+    for (const key of AWAITING_ART) expect(unitKeys).not.toContain(key);
+  });
+
+  it.each(loadouts.map((e) => [e.key, e] as const))(
+    '%s: names a real host and rider, and a count the art actually shows',
+    (_key, entry) => {
+      for (const part of [entry.host, entry.rider]) {
+        expect(unitKeys.has(part as string) || AWAITING_ART.has(part as string)).toBe(true);
+      }
+      expect([1, 2]).toContain(entry.rider_count);
+    },
+  );
+
+  it('never collides with a unit type key, so a loadout can not be resolved as a type', () => {
+    for (const entry of loadouts) expect(unitKeys).not.toContain(entry.key);
   });
 });

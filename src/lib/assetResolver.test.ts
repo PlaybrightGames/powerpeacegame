@@ -168,3 +168,29 @@ describe('art versioning', () => {
     expect(assetEntryByRef(versioned, 'pieces/nothing')).toBeNull();
   });
 });
+
+/**
+ * The manifest `key` of every other category mirrors a database primary key. Loadouts break that
+ * on purpose — "Battleship + ICBM" is a state two `units` rows are in, not a type — so they are
+ * kept in their own array. These pin the two halves of that bargain: their art still resolves and
+ * is still declared, but a loadout key can never be mistaken for a type.
+ */
+describe('loadouts', () => {
+  const withLoadout: PackManifest = {
+    pack_id: 'test',
+    unit_types: [{ key: 'Battleship', asset_ref: 'pieces/battleship' }],
+    loadouts: [{ key: 'Battleship + ICBM', asset_ref: 'pieces/battleship_icbm' }],
+  };
+
+  it('never resolves a loadout key as a unit type', () => {
+    expect(assetRefForKey(withLoadout, 'unit_types', 'Battleship + ICBM')).toBeNull();
+  });
+
+  it('counts loadout art as declared, so the pack audit does not call the file an orphan', () => {
+    expect(manifestAssetRefs(withLoadout)).toContain('pieces/battleship_icbm');
+  });
+
+  it('finds the entry by ref, so the demo page can show its provenance', () => {
+    expect(assetEntryByRef(withLoadout, 'pieces/battleship_icbm')?.key).toBe('Battleship + ICBM');
+  });
+});

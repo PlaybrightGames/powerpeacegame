@@ -73,6 +73,46 @@
       "team_color_note": "the whole model (100% of texels)"
     },
     {
+      "key": "Battleship",
+      "display_name": "Battleship",
+      "kind": "sea",
+      "asset_ref": "pieces/battleship",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (80.60% of texels)"
+    },
+    {
+      "key": "Frigate",
+      "display_name": "Frigate",
+      "kind": "sea",
+      "asset_ref": "pieces/frigate",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (78.07% of texels)"
+    },
+    {
+      "key": "Cruise Missile",
+      "display_name": "Cruise Missile",
+      "kind": "air",
+      "asset_ref": "pieces/cruise_missile",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (63.52% of texels)"
+    },
+    {
+      "key": "ICBM",
+      "display_name": "ICBM",
+      "kind": "air",
+      "asset_ref": "pieces/icbm",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "the whole model (100% of texels)"
+    },
+    {
       "key": "Troops",
       "display_name": "Troops",
       "kind": "surface",
@@ -351,6 +391,80 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "almost the whole model"
+    }
+  ],
+  "loadouts": [
+    {
+      "key": "Battleship + 1 Cruise Missile",
+      "display_name": "Battleship + 1 Cruise Missile",
+      "host": "Battleship",
+      "rider": "Cruise Missile",
+      "rider_count": 1,
+      "asset_ref": "pieces/battleship_cruise_missile_x1",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (72.06% of texels)"
+    },
+    {
+      "key": "Battleship + 2 Cruise Missiles",
+      "display_name": "Battleship + 2 Cruise Missiles",
+      "host": "Battleship",
+      "rider": "Cruise Missile",
+      "rider_count": 2,
+      "asset_ref": "pieces/battleship_cruise_missile_x2",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (69.21% of texels)"
+    },
+    {
+      "key": "Battleship + ICBM",
+      "display_name": "Battleship + ICBM",
+      "host": "Battleship",
+      "rider": "ICBM",
+      "rider_count": 1,
+      "asset_ref": "pieces/battleship_icbm",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (80.60% of texels)"
+    },
+    {
+      "key": "Launcher + 1 Cruise Missile",
+      "display_name": "Launcher + 1 Cruise Missile",
+      "host": "Launcher",
+      "rider": "Cruise Missile",
+      "rider_count": 1,
+      "asset_ref": "pieces/launcher_cruise_missile_x1",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (69.40% of texels)"
+    },
+    {
+      "key": "Launcher + 2 Cruise Missiles",
+      "display_name": "Launcher + 2 Cruise Missiles",
+      "host": "Launcher",
+      "rider": "Cruise Missile",
+      "rider_count": 2,
+      "asset_ref": "pieces/launcher_cruise_missile_x2",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (66.79% of texels)"
+    },
+    {
+      "key": "Launcher + ICBM",
+      "display_name": "Launcher + ICBM",
+      "host": "Launcher",
+      "rider": "ICBM",
+      "rider_count": 1,
+      "asset_ref": "pieces/launcher_icbm",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (92.95% of texels)"
     }
   ]
 }

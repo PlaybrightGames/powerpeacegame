@@ -25,6 +25,7 @@ export const LINEUP_CATEGORIES: readonly AssetCategory[] = [
   'unit_types',
   'facility_types',
   'settlement_types',
+  'loadouts',
 ];
 
 /** A type key as the database holds it: Title-Case primary key, plus which table it came from. */
@@ -157,6 +158,7 @@ const OTHER: Readonly<Record<AssetCategory, string>> = {
   facility_types: 'Other facilities',
   settlement_types: 'Other settlements',
   planets: 'Planets',
+  loadouts: 'Other loadouts',
 };
 
 interface GroupRule {
@@ -181,6 +183,10 @@ const named = (re: RegExp) => (p: PieceFacts) => re.test(p.key);
  */
 const GROUPS: readonly GroupRule[] = [
   { title: 'Settlements', match: (p) => p.category === 'settlement_types' },
+  // Matched on category, not name, and listed before Military on purpose: every loadout name
+  // contains "missile" or "icbm", so the Military rule would otherwise scatter them through the
+  // single pieces and you could not see at a glance which combinations the pack actually covers.
+  { title: 'Loadouts — carried combinations', match: (p) => p.category === 'loadouts' },
   { title: 'Factories', match: named(/factory/i) },
   { title: 'Power', match: named(/power plant|reactor/i) },
   { title: 'Research', match: named(/research/i) },
@@ -202,6 +208,7 @@ const GROUP_ORDER: readonly string[] = [
   OTHER.unit_types,
   OTHER.facility_types,
   OTHER.settlement_types,
+  OTHER.loadouts,
   PLACEHOLDER_GROUP,
 ];
 

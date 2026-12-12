@@ -291,3 +291,47 @@ describe('stepIndex', () => {
     expect(stepIndex(0, 1, 0)).toBe(0);
   });
 });
+
+/**
+ * Loadouts (a host carrying riders) are drawn in the lineup but are NOT database type keys.
+ * Both halves matter: they must be visible, and they must group together rather than scattering
+ * into Military — every one of their names contains "missile" or "icbm", so the Military rule
+ * would otherwise claim them and you could not see which combinations the pack covers.
+ */
+describe('loadouts in the lineup', () => {
+  const loadout = (key: string): PieceFacts => ({
+    key,
+    label: key,
+    category: 'loadouts',
+    assetRef: 'pieces/x',
+    added: '2026-12-11',
+    source: 'artist',
+    teamColor: true,
+    teamColorNote: null,
+    sharedWith: [],
+  });
+
+  it('keeps carried combinations in their own family, not Military', () => {
+    expect(groupTitle(loadout('Battleship + 2 Cruise Missiles'))).toBe(
+      'Loadouts — carried combinations',
+    );
+    expect(groupTitle(loadout('Launcher + ICBM'))).toBe('Loadouts — carried combinations');
+  });
+
+  it('still files the single pieces those names contain under Military', () => {
+    expect(groupTitle(facts('Cruise Missile'))).toBe('Military');
+    expect(groupTitle(facts('Battleship'))).toBe('Military');
+  });
+
+  it('draws them, so a combination the artist sent can be seen on the demo page', () => {
+    const manifest = {
+      pack_id: 'test',
+      unit_types: [{ key: 'Battleship', asset_ref: 'pieces/battleship' }],
+      loadouts: [{ key: 'Battleship + ICBM', asset_ref: 'pieces/battleship_icbm' }],
+    };
+    expect(lineup(manifest).map((p) => p.assetRef)).toEqual([
+      'pieces/battleship',
+      'pieces/battleship_icbm',
+    ]);
+  });
+});

@@ -46,11 +46,26 @@ export interface PackManifest {
   unit_types?: AssetEntry[];
   facility_types?: AssetEntry[];
   settlement_types?: AssetEntry[];
+  /**
+   * Art for a *combination* of two types — a host carrying riders, e.g. a Battleship with two
+   * Cruise Missiles. Unlike every other category these `key`s are NOT database primary keys:
+   * "a Battleship carrying two Cruise Missiles" is a *state* two `units` rows are in
+   * (`units.hosting` / `units.host_unit`), not a type the DB has or should have. They live in
+   * their own array precisely so `assetRefForKey` can never resolve one as a type and the
+   * key-mirrors-the-DB contract stays true for the categories where it matters.
+   */
+  loadouts?: AssetEntry[];
   [extra: string]: unknown;
 }
 
 /** The manifest arrays that carry loadable `.glb` `asset_ref`s. */
-const ASSET_ENTRY_FIELDS = ['planets', 'unit_types', 'facility_types', 'settlement_types'] as const;
+const ASSET_ENTRY_FIELDS = [
+  'planets',
+  'unit_types',
+  'facility_types',
+  'settlement_types',
+  'loadouts',
+] as const;
 
 /** A manifest category that maps a database type key to an asset. */
 export type AssetCategory = (typeof ASSET_ENTRY_FIELDS)[number];
