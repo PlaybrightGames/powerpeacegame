@@ -23,6 +23,10 @@ function setup(props: Partial<PlacementBarProps> = {}) {
     busy: false,
     signedIn: true,
     loading: false,
+    facing: 0,
+    onRotate: vi.fn(),
+    // A stand-in for the board's 3D canvas: the bar only decides whether to show the slot.
+    preview: <div data-testid="preview" />,
     collapsed: false,
     onCollapsedChange: vi.fn(),
     ...props,
@@ -150,6 +154,8 @@ describe('PlacementBar — accessibility', () => {
         loading={false}
         collapsed={false}
         onCollapsedChange={vi.fn()}
+        facing={0}
+        onRotate={vi.fn()}
       />,
     );
     expect(await axe(container)).toHaveNoViolations();
@@ -166,6 +172,8 @@ describe('PlacementBar — accessibility', () => {
         loading={false}
         collapsed={false}
         onCollapsedChange={vi.fn()}
+        facing={0}
+        onRotate={vi.fn()}
       />,
     );
     expect(await axe(container)).toHaveNoViolations();
@@ -182,6 +190,8 @@ describe('PlacementBar — accessibility', () => {
         loading={false}
         collapsed={false}
         onCollapsedChange={vi.fn()}
+        facing={0}
+        onRotate={vi.fn()}
       />,
     );
     expect(await axe(container)).toHaveNoViolations();
@@ -226,6 +236,145 @@ describe('PlacementBar — opening and closing', () => {
 
   it('has no accessibility violations while closed', async () => {
     const { container } = setup({ collapsed: true });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * Rotating before placing (founder, 2026-12-11). The control is deliberately absent for units:
+ * `place_piece()` does not store a facing for them, because a travelling unit's heading comes
+ * from its route — showing a turn control there would promise something the board cannot keep.
+ */
+describe('rotate before placing', () => {
+  const rotateButton = () => screen.queryByRole('button', { name: /rotate the piece/i });
+
+  it('offers the turn once a structure is chosen', () => {
+    setup({ selectedKey: 'facility:2', facing: 0 });
+    expect(rotateButton()).toBeTruthy();
+  });
+
+  it('shows which way the piece will face', () => {
+    setup({ selectedKey: 'facility:2', facing: 180 });
+    expect(screen.getByRole('button', { name: /rotate the piece/i }).textContent).toContain('180');
+  });
+
+  it('asks the board to step the turn', () => {
+    const onRotate = vi.fn();
+    setup({ selectedKey: 'settlement:3', facing: 90, onRotate });
+    fireEvent.click(screen.getByRole('button', { name: /rotate the piece/i }));
+    expect(onRotate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does NOT offer it for a unit, whose heading comes from its route', () => {
+    setup({ selectedKey: 'unit:1', facing: 0 });
+    expect(rotateButton()).toBeNull();
+  });
+
+  it('does not offer it before a piece is chosen', () => {
+    setup({ selectedKey: null });
+    expect(rotateButton()).toBeNull();
+  });
+
+  it('goes quiet while a placement is in flight', () => {
+    setup({ selectedKey: 'facility:2', busy: true });
+    expect(screen.getByRole('button', { name: /rotate the piece/i })).toBeDisabled();
+  });
+
+  it('states the current facing to a screen reader, not just in the glyph', async () => {
+    const { container } = setup({ selectedKey: 'facility:2', facing: 270 });
+    expect(screen.getByRole('button', { name: /currently facing 270 degrees/i })).toBeTruthy();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+/**
+ * The preview slot. The bar does not build the canvas — the board does — so what is asserted here
+ * is the only thing the bar decides: WHEN the preview is shown. Keeping the 3D on the other side
+ * of a slot is what lets this whole file run in jsdom.
+ */
+describe('preview slot', () => {
+  it('shows the preview once a structure is chosen', () => {
+    setup({ selectedKey: 'facility:2' });
+    expect(screen.queryByTestId('preview')).toBeTruthy();
+  });
+
+  it('shows it for a unit too — seeing the piece matters even without a turn to make', () => {
+    // Founder, 2026-12-12: "for the moving pieces that dont currently have previews, lets add the
+    // preview so they can still see what it looks like, but no option to rotate."
+    setup({ selectedKey: 'unit:1' });
+    expect(screen.queryByTestId('preview')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /rotate the piece/i })).toBeNull();
+  });
+
+  it('hides it before anything is chosen', () => {
+    setup({ selectedKey: null });
+    expect(screen.queryByTestId('preview')).toBeNull();
+  });
+
+  it('sits with the rotate control, so the turn and its result read together', () => {
+    setup({ selectedKey: 'settlement:3' });
+    const preview = screen.getByTestId('preview');
+    const button = screen.getByRole('button', { name: /rotate the piece/i });
+    // The preview must come BEFORE the button in document order.
+    expect(preview.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+/**
+ * Confirm placement. The bar does not own the flow — the board holds the pending piece and draws
+ * it — so what is asserted here is the only thing the bar decides: which controls are on offer,
+ * and that the one that writes is clearly the one that writes.
+ */
+describe('confirm placement', () => {
+  const confirmButton = () => screen.queryByRole('button', { name: /place it here/i });
+  const cancelButton = () => screen.queryByRole('button', { name: /cancel this placement/i });
+
+  it('offers nothing to confirm until a piece is standing on a cell', () => {
+    setup({ selectedKey: 'facility:2' });
+    expect(confirmButton()).toBeNull();
+    expect(cancelButton()).toBeNull();
+  });
+
+  it('offers to place it, or to take it back', () => {
+    setup({ selectedKey: 'facility:2', pendingPlacement: true });
+    expect(confirmButton()).toBeTruthy();
+    expect(cancelButton()).toBeTruthy();
+  });
+
+  it('asks the board to commit, and to cancel', () => {
+    const onConfirmPlacement = vi.fn();
+    const onCancelPlacement = vi.fn();
+    setup({ selectedKey: 'facility:2', pendingPlacement: true, onConfirmPlacement, onCancelPlacement });
+    fireEvent.click(screen.getByRole('button', { name: /place it here/i }));
+    expect(onConfirmPlacement).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /cancel this placement/i }));
+    expect(onCancelPlacement).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the turn on offer for a structure, so it can be adjusted before committing', () => {
+    setup({ selectedKey: 'facility:2', pendingPlacement: true });
+    expect(screen.queryByRole('button', { name: /rotate the piece/i })).toBeTruthy();
+  });
+
+  it('still offers a unit no turn, only confirm and cancel', () => {
+    setup({ selectedKey: 'unit:1', pendingPlacement: true });
+    expect(confirmButton()).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /rotate the piece/i })).toBeNull();
+  });
+
+  it('names the move gesture, which has no control of its own', () => {
+    setup({ selectedKey: 'facility:2', pendingPlacement: true });
+    expect(screen.getByText(/click another cell to move it/i)).toBeTruthy();
+  });
+
+  it('goes quiet while the write is in flight', () => {
+    setup({ selectedKey: 'facility:2', pendingPlacement: true, busy: true });
+    expect(screen.getByRole('button', { name: /place it here/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /cancel this placement/i })).toBeDisabled();
+  });
+
+  it('has no accessibility violations while confirming', async () => {
+    const { container } = setup({ selectedKey: 'facility:2', pendingPlacement: true });
     expect(await axe(container)).toHaveNoViolations();
   });
 });

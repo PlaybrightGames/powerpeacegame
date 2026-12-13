@@ -29,6 +29,7 @@ import { DEFAULT_HEX_CELL_SIZE } from '../lib/planetPresets';
 import type { PackManifest } from '../lib/assetResolver';
 import { nationColors } from '../styleConstants';
 import { supabase } from '../supabaseClient';
+import { PiecePreview } from './PiecePreview';
 
 /**
  * `/piece-demo` — the **piece lineup**: every distinct piece of art the pack ships, standing on
@@ -475,6 +476,17 @@ function useNarrow(): boolean {
   return narrow;
 }
 
+/**
+ * Which `PiecePreview` kind an art category belongs to — the reverse of `PIECE_CATEGORY`.
+ * `loadouts` has no kind: it is a combination of pieces, not a placeable type of its own.
+ */
+function previewKind(category: string): 'unit' | 'facility' | 'settlement' | null {
+  if (category === 'unit_types') return 'unit';
+  if (category === 'facility_types') return 'facility';
+  if (category === 'settlement_types') return 'settlement';
+  return null;
+}
+
 export default function PieceDemo() {
   const { active, progress, item } = useProgress();
   const manifest = usePackManifest('base');
@@ -561,6 +573,22 @@ export default function PieceDemo() {
       {focused && (
         <div style={VIEWER_SLOT}>
           <PieceCard piece={focused} authored={mesh[focused.assetRef]} />
+          {/*
+            * The REAL placement thumbnail, same component the placement bar renders. It lives here
+            * so it can be looked at without signing in and picking an unplaced piece — the reason
+            * two broken versions of it shipped unseen.
+            */}
+          {previewKind(focused.category) && (
+            <div style={{ width: 240 }}>
+              <PiecePreview
+                kind={previewKind(focused.category)!}
+                typeKey={focused.key}
+                facing={(yawStep % 4) * 90}
+                nationId={nation}
+                manifest={manifest}
+              />
+            </div>
+          )}
           <FocusNav
             label={focused.label}
             position={focused.index + 1}

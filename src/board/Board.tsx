@@ -12,6 +12,8 @@ import {
   planetAngleAt,
   planetRotationAngle,
   resolveSpinDirection,
+  facingRotationY,
+  nextFacing,
   toThreeRotationY,
   type SpinClock,
   type SpinDirection,
@@ -26,6 +28,15 @@ import { SettingsMenu } from './SettingsMenu';
 import { BiomePlanet } from './BiomePlanet';
 import { ArtPlanet } from './ArtPlanet';
 import { FittedModel } from './FittedModel';
+import { PiecePreview } from './PiecePreview';
+import {
+  beginPlacement,
+  movePlacement,
+  pendingLivePiece,
+  shouldDropPending,
+  type PendingPlacement,
+} from './pendingPlacement';
+import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, type AdminVerb } from './adminActions';
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE } from './pieceScale';
 import { BAKED_SLOTS, useBakedPlanets } from './bakedPlanets';
 import {
@@ -47,17 +58,19 @@ import { isFlying, type Domain } from '../lib/terrain';
 import { DEFAULT_TUNING } from '../lib/tuning';
 import type { PlanetMap } from '../lib/mapData';
 import { usePackManifest } from './AssetModel';
-import { assetRefForKey, type AssetCategory, type PackManifest } from '../lib/assetResolver';
+import { assetRefForKey, type PackManifest } from '../lib/assetResolver';
 import {
   boardPieces,
   piecesBySlot,
   pieceColor,
   type BoardPieceRow,
   type LivePiece,
-  type PieceKind,
+  PIECE_CATEGORY,
+  facingOf,
 } from './livePieces';
 import { PlacementBar, type BoardMode } from './PlacementBar';
 import { ShipmentPanel, cargoLineReady, type CargoLine } from './ShipmentPanel';
+import { deliveryChoiceForLines } from '../lib/contractDelivery';
 import { STORED_RESOURCES, storedResources } from '../lib/inventory';
 import { PieceInspector, type InspectorAction } from './PieceInspector';
 import { toggleFacility } from '../dashboard/economyDashboard/facilityToggle';
@@ -104,6 +117,8 @@ import {
   statusFromRpc,
   unplacedPieces,
   type PlacementStatus,
+  planetForSlot,
+  layerAt,
 } from './placementModel';
 
 
@@ -143,11 +158,8 @@ function cellPos(planet: GeneratedPlanet, q: number, r: number): [number, number
  * `facility_type` / `settlement_type`) but the manifest mirrors that split
  * one-for-one, so the kind alone says where to look the art up.
  */
-const PIECE_CATEGORY: Readonly<Record<PieceKind, AssetCategory>> = {
-  unit: 'unit_types',
-  facility: 'facility_types',
-  settlement: 'settlement_types',
-};
+// Moved to ./livePieces so the placement preview can resolve art without importing Board
+// (Board imports PlacementBar, so the other direction would be a cycle).
 
 /**
  * One REAL piece from the database, drawn as the pack's art at its planet-local hex cell.
@@ -225,13 +237,19 @@ function LivePieceMarker({
         <ringGeometry args={[ringSize * 0.52, ringSize * 0.66, 28]} />
         <meshBasicMaterial color={color} transparent opacity={0.9} />
       </mesh>
-      <FittedModel
-        assetRef={artRef}
-        manifest={manifest}
-        scale={PIECE_WORLD_SCALE}
-        teamColor={color}
-        onMeasure={(m) => setDrawnWidth(Math.max(m.x, m.z) * PIECE_WORLD_SCALE)}
-      />
+      {/* Facing is applied on a wrapper rather than passed into `FittedModel`, which drives its
+          own groups' rotation imperatively from the fit loop (the upright correction). A parent
+          yaw composes with that instead of racing it. The ownership ring above is deliberately
+          OUTSIDE this group: it is a circle, and it marks the cell, not the building. */}
+      <group rotation={[0, facingRotationY(piece.facing), 0]}>
+        <FittedModel
+          assetRef={artRef}
+          manifest={manifest}
+          scale={PIECE_WORLD_SCALE}
+          teamColor={color}
+          onMeasure={(m) => setDrawnWidth(Math.max(m.x, m.z) * PIECE_WORLD_SCALE)}
+        />
+      </group>
     </group>
   );
 }
@@ -969,6 +987,7 @@ function BoardScene() {
   const {
     gameState,
     nationId,
+    profile,
     loading,
     // The live board layer: the planets table plus every piece that may carry a
     // planet-local position. Reads come from here; the only write is place_piece(),
@@ -985,6 +1004,8 @@ function BoardScene() {
     // Which unit types can haul cargo — DB-owned game data, not a list of names in the client.
     unitTypes,
     facilityTypes,
+    // Open contract debts, so a delivery into another nation can offer to settle one.
+    contractDues,
     refresh,
   } = useGameData();
   const tiles = PLANET_TILES;
@@ -1085,6 +1106,17 @@ function BoardScene() {
   // truth — a local copy would visibly disagree with the server the moment a write is
   // refused (occupied cell, someone else's piece).
   const [mode, setMode] = useState<BoardMode>('place');
+  // The quarter-turn the NEXT structure goes down at. Deliberately not reset between placements:
+  // laying out a row of buildings that all face the same way is the common case, so the bar holds
+  // the turn until the player changes it.
+  const [facing, setFacing] = useState(0);
+  // The piece the HOST is relocating, if any. Distinct from `moveUnit` (a unit's journey).
+  const [adminMoveRow, setAdminMoveRow] = useState<BoardPieceRow | null>(null);
+
+  // The piece the player has put down but not yet committed — see `pendingPlacement.ts`. Nothing is
+  // written until they confirm, so turning and moving it cost no round trips and walking away
+  // leaves no half-placed row.
+  const [pending, setPending] = useState<PendingPlacement | null>(null);
 
   // ── Ship cargo (a real DB write, in two calls) ───────────────────────────
   // The founder's flow: click the structure you are shipping FROM, say what and on what, click
@@ -1416,6 +1448,30 @@ function BoardScene() {
   // the next refetch, and a stale key simply resolves to "nothing selected".
   const selected = placeable.find((p) => p.key === selectedKey) ?? null;
 
+  // A pending placement describes ONE chosen piece being placed on a running board. Change the
+  // piece, leave placing, or have the board pause under you, and what is drawn no longer says what
+  // confirming would do — so it goes. (`shouldDropPending` holds the rule and its tests.)
+  useEffect(() => {
+    setPending((current) => (shouldDropPending(current, { selectedKey, mode, paused }) ? null : current));
+  }, [selectedKey, mode, paused]);
+
+  /**
+   * The pieces each tile DRAWS: every placed piece, plus the one being placed.
+   *
+   * Deliberately separate from `liveBySlot`, which is what the rules read. The pending piece must
+   * not count as occupying its cell — `placementIntent` reads `liveBySlot` and would refuse the
+   * placement as blocked by the player's own preview — and `pieceAt` must not offer to identify a
+   * piece that does not exist yet.
+   */
+  const drawnBySlot = useMemo(() => {
+    if (!pending) return liveBySlot;
+    const copy = liveBySlot.map((pieces) => pieces);
+    const slot = pending.slot;
+    if (slot < 0 || slot >= copy.length) return liveBySlot;
+    copy[slot] = [...copy[slot], pendingLivePiece(pending, nationId ?? null, facing)];
+    return copy;
+  }, [liveBySlot, pending, nationId, facing]);
+
   /**
    * Place the selected piece on the clicked cell.
    *
@@ -1426,6 +1482,46 @@ function BoardScene() {
    * last word on ownership and structure-vs-structure occupancy, and its answer is
    * classified by `classifyRpcMessage`, so a `NOTICE:` reads as a refusal, not a failure.
    */
+  /**
+   * The first click of a placement: put the piece ON the board, pending confirmation.
+   *
+   * Validated HERE rather than only on confirm, so an illegal cell is refused the moment it is
+   * clicked, exactly as it was when the click wrote the row. Standing a piece somewhere it cannot
+   * go, letting the player turn it to taste and only then refusing it, would be worse than the
+   * behaviour this replaces.
+   *
+   * A second click while a placement is pending MOVES it — no separate mode, because nothing else
+   * on the board is waiting for that click (`pendingPlacement.ts`).
+   */
+  const previewPlacement = (slot: number, q: number, r: number) => {
+    if (placing) return;
+    const intent = placementIntent({
+      piece: selected,
+      nationId,
+      slot,
+      planets: dbPlanets,
+      q,
+      r,
+      map: maps[slot],
+      pieces: liveBySlot[slot] ?? [],
+      facing,
+    });
+    if (!intent.ok) {
+      setStatus(intent.status);
+      return;
+    }
+    setStatus(null);
+    setPending((current) =>
+      current ? movePlacement(current, slot, q, r) : selected ? beginPlacement(selected, slot, q, r) : null,
+    );
+  };
+
+  /** Commit the pending placement — the one write in the whole flow. */
+  const confirmPlacement = () => {
+    if (!pending) return;
+    void placeSelected(pending.slot, pending.q, pending.r);
+  };
+
   const placeSelected = async (slot: number, q: number, r: number) => {
     if (placing) return;
     if (paused) {
@@ -1441,6 +1537,7 @@ function BoardScene() {
       r,
       map: maps[slot],
       pieces: liveBySlot[slot] ?? [],
+      facing,
     });
     if (!intent.ok) {
       setStatus(intent.status);
@@ -1455,6 +1552,7 @@ function BoardScene() {
       // Clear the selection only on a real placement: after a refusal the same piece is
       // still unplaced and the player almost certainly wants to try another cell.
       if (result.tone === 'success') {
+        setPending(null);
         setSelectedKey(null);
         // Show it NOW. The realtime subscription is supposed to bring this row back on its own,
         // but a piece the player just placed must not wait on a WAL round-trip — and in practice
@@ -1953,6 +2051,90 @@ function BoardScene() {
   };
 
   /** The card's "Move / re-route": pick up this unit, then click where it should go. */
+  /**
+   * HOST verbs. The server is the real gate (`place_piece` skips its ownership check for
+   * `is_admin()`; `unplace_piece` refuses anyone else outright) — these just drive it.
+   *
+   * Rotating and moving both go through place_piece, which is why neither needed a migration:
+   * re-placing a piece on its own cell with a new facing IS a rotation, and the function already
+   * excludes the piece being moved from its own occupancy check.
+   */
+  const adminRotate = async (row: BoardPieceRow) => {
+    if (placing || row.planet_id === null || row.q === null || row.r === null) return;
+    setPlacing(true);
+    try {
+      const { data, error } = await supabase.rpc('place_piece', {
+        p_kind: row.kind,
+        p_id: row.id,
+        p_planet_id: row.planet_id,
+        p_q: row.q,
+        p_r: row.r,
+        p_layer: row.layer ?? 0,
+        p_facing: nextFacingOf(row.facing),
+      });
+      setActionStatus(statusFromRpc(data, error));
+      await refresh();
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  const adminUnplace = async (row: BoardPieceRow) => {
+    if (placing) return;
+    setPlacing(true);
+    try {
+      const { data, error } = await supabase.rpc('unplace_piece', { p_kind: row.kind, p_id: row.id });
+      const result = statusFromRpc(data, error);
+      setActionStatus(result);
+      // Only drop the card when it actually came off: after a refusal the piece is still there
+      // and its card should stay, carrying the reason.
+      if (result.tone === 'success') setInspected(null);
+      await refresh();
+    } finally {
+      setPlacing(false);
+    }
+  };
+
+  const startAdminMove = (row: BoardPieceRow) => {
+    resetShip();
+    setMode('adminMove');
+    setAdminMoveRow(row);
+    setActionStatus({ tone: 'notice', message: 'Click the cell to move this piece to.' });
+  };
+
+  /** The second half of an admin move: the cell click that says where. */
+  const adminMoveTo = async (slot: number, q: number, r: number) => {
+    const row = adminMoveRow;
+    if (!row || placing) return;
+    const planet = planetForSlot(dbPlanets, slot);
+    if (!planet) {
+      setActionStatus({ tone: 'notice', message: 'That tile has no planet row in the database.' });
+      return;
+    }
+    setPlacing(true);
+    try {
+      const { data, error } = await supabase.rpc('place_piece', {
+        p_kind: row.kind,
+        p_id: row.id,
+        p_planet_id: planet.planet_id,
+        p_q: q,
+        p_r: r,
+        p_layer: layerAt(maps[slot], q, r),
+        // A structure keeps the facing it already had; a unit stores none.
+        p_facing: row.kind === 'unit' ? 0 : facingOf(row.facing),
+      });
+      const result = statusFromRpc(data, error);
+      setActionStatus(result);
+      if (result.tone === 'success') {
+        setMode('place');
+        setAdminMoveRow(null);
+      }
+      await refresh();
+    } finally {
+      setPlacing(false);
+    }
+  };
+
   const startMove = (row: BoardPieceRow) => {
     resetShip();
     setMode('move');
@@ -1986,7 +2168,13 @@ function BoardScene() {
     setDeliverTarget(first ? `${first.kind}:${first.id}` : null);
   };
 
-  const sendDelivery = async () => {
+  /**
+   * Unload the carrier into the chosen neighbour. With `contractId`, the same unload goes through
+   * `deliver_for_contract`, which performs the physical delivery and THEN credits that contract's
+   * open dues oldest-first. Without it, a plain `complete_shipment` — shipping to a nation you owe
+   * is not by itself a payment, and only the sender knows which it was.
+   */
+  const sendDelivery = async (contractId?: number) => {
     if (!deliverUnit) return;
     if (paused) {
       setShipStatus({ tone: 'notice', message: PAUSED_NOTICE });
@@ -2011,7 +2199,9 @@ function BoardScene() {
       // complete_shipment: into a building or town when the target is one, a TRANSFER when it is a
       // carrier, and international whenever the target's nation is not yours — one verb for all three.
       for (const args of plan.calls) {
-        const res = await supabase.rpc('complete_shipment', args as unknown as Record<string, unknown>);
+        const res = contractId == null
+          ? await supabase.rpc('complete_shipment', args as unknown as Record<string, unknown>)
+          : await supabase.rpc('deliver_for_contract', { ...args, p_contract_id: contractId } as unknown as Record<string, unknown>);
         const outcome = statusFromRpc(res.data, res.error);
         if (outcome.tone === 'error') {
           setShipStatus(outcome);
@@ -2022,13 +2212,34 @@ function BoardScene() {
       const done = targetLabel(target);
       await refresh();
       resetShip();
-      setActionStatus({ tone: 'success', message: `Delivered to ${done}.` });
+      setActionStatus({
+        tone: 'success',
+        message: contractId == null
+          ? `Delivered to ${done}.`
+          : `Delivered to ${done} and credited contract #${contractId}.`,
+      });
     } catch (err) {
       setShipStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
     } finally {
       setShipping(false);
     }
   };
+
+  /**
+   * The contract debts this delivery would pay off, or null. Cheap enough to recompute each render:
+   * a filter over the nation's own open dues. Null keeps the panel on its single plain Deliver
+   * button, so the choice only appears when there is genuinely a choice to make.
+   */
+  const deliverSettle = (() => {
+    if (!deliverUnit || !deliverTarget) return null;
+    const t = targetsFor(deliverUnit).find((x) => `${x.kind}:${x.id}` === deliverTarget);
+    if (!t?.nation) return null;
+    const lines = shipCargo
+      .filter(cargoLineReady)
+      .map((l) => ({ resource: l.resource, amount: Number(l.amount) }));
+    const choice = deliveryChoiceForLines(contractDues ?? [], lines, t.nation, nationId);
+    return choice.canSettle ? choice : null;
+  })();
 
   // A paused game offers NOTHING to do. The card still names the piece and reports what it holds —
   // looking is the whole point of a pause — but every verb is withheld rather than offered and
@@ -2064,6 +2275,26 @@ function BoardScene() {
     }
   }
 
+  // HOST verbs, appended after the player's own. Deliberately OUTSIDE the `paused` guard above:
+  // players lose every verb while the clock is stopped, but pausing to correct the board is
+  // exactly when the host needs these (see `adminVerbsFor`).
+  if (inspectedRow) {
+    const row = inspectedRow;
+    const run: Record<AdminVerb, () => void> = {
+      rotate: () => void adminRotate(row),
+      move: () => startAdminMove(row),
+      unplace: () => void adminUnplace(row),
+    };
+    for (const verb of adminVerbsFor({ role: profile?.role, piece: row, paused })) {
+      inspectorActions.push({
+        key: `admin-${verb}`,
+        label: ADMIN_LABEL[verb],
+        onClick: run[verb],
+        disabled: placing,
+      });
+    }
+  }
+
   const handleCellClick = (slot: number, q: number, r: number, clicks = 1) => {
     // DOUBLE-CLICK A PLANET to go and look at it: frame that planet and put the orbit centre on it,
     // so one drag swings the camera overhead. Getting there by hand was the hard part — "even to
@@ -2083,6 +2314,14 @@ function BoardScene() {
     setActionStatus(null);
     setNowTick(gameNow());
 
+    // The HOST is exempt from the pause, and this MUST come before the guard below: the card
+    // offers Move while paused (see `adminVerbsFor`), so blocking the follow-up click would offer
+    // a verb that silently does nothing. `place_piece` enforces admin server-side regardless.
+    if (mode === 'adminMove') {
+      void adminMoveTo(slot, q, r);
+      return;
+    }
+
     // Identifying a piece is looking, so it keeps working; placing, shipping and moving do not.
     if (paused) {
       setActionStatus({ tone: 'notice', message: PAUSED_NOTICE });
@@ -2090,7 +2329,7 @@ function BoardScene() {
     }
 
     if (mode === 'place') {
-      void placeSelected(slot, q, r);
+      previewPlacement(slot, q, r);
       return;
     }
     if (mode === 'ship') {
@@ -2204,7 +2443,7 @@ function BoardScene() {
               position={[c.x, 0, c.z]}
               planet={planets[tile.slot]}
               map={maps[tile.slot]}
-              live={liveBySlot[tile.slot] ?? []}
+              live={drawnBySlot[tile.slot] ?? []}
               spinEnabled={spinEnabled}
               spinDirection={spinBySlot.get(tile.slot) ?? DEFAULT_SPIN_DIRECTION}
               domainFor={domainFor}
@@ -2345,6 +2584,8 @@ function BoardScene() {
         selectedChoice={shipChoice}
         onSelectChoice={setShipChoice}
         onSend={() => void (deliverUnit ? sendDelivery() : mode === 'move' ? sendMove() : sendShipment())}
+        settle={deliverSettle}
+        onSendForContract={(contractId) => void sendDelivery(contractId)}
         onCancel={resetShip}
         status={shipStatus}
         busy={shipping}
@@ -2352,6 +2593,28 @@ function BoardScene() {
       />
       <PlacementBar
         mode={mode}
+        facing={facing}
+        onRotate={() => setFacing(nextFacing)}
+        pendingPlacement={pending !== null}
+        onConfirmPlacement={confirmPlacement}
+        onCancelPlacement={() => {
+          setPending(null);
+          setStatus(null);
+        }}
+        preview={
+          selected ? (
+            <PiecePreview
+              kind={selected.kind}
+              typeKey={selected.typeKey}
+              // A unit is always previewed at 0°. It cannot be turned before placing (its heading
+              // comes from its route), so showing it at the facing the player last chose for a
+              // BUILDING would be showing them something the board is not about to do.
+              facing={selected.kind === 'unit' ? 0 : facing}
+              nationId={nationId ?? null}
+              manifest={manifest}
+            />
+          ) : null
+        }
         pieces={placeable}
         selectedKey={selected ? selected.key : null}
         onSelect={(key) => {
@@ -2363,7 +2626,23 @@ function BoardScene() {
         signedIn={!!nationId}
         loading={loading}
         collapsed={settings.placementCollapsed}
-        onCollapsedChange={(v) => updateSettings({ placementCollapsed: v })}
+        onCollapsedChange={(v) => {
+          // Closing the panel is how you back out of a half-finished admin move: otherwise the
+          // next cell click anywhere on the board would relocate the piece.
+          if (v && mode === 'adminMove') {
+            setMode('place');
+            setAdminMoveRow(null);
+            setActionStatus(null);
+          }
+          // Same reasoning for a pending placement: the confirm button lives in this panel, so
+          // closing it would leave a piece standing on the board with no way to commit or dismiss
+          // it, and the next cell click would silently move it.
+          if (v) {
+            setPending(null);
+            setStatus(null);
+          }
+          updateSettings({ placementCollapsed: v });
+        }}
       />
     </div>
   );

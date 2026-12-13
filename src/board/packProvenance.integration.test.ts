@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { inspect } from '../../tools/inspect-pieces.mjs';
 import { parseManifest, type AssetCategory, type AssetEntry } from '../lib/assetResolver';
+import { isLoadout, loadoutProblem, loadoutSignature, totalRiders } from '../lib/loadouts';
 
 const PACK = join(process.cwd(), 'public/packs/base');
 const manifest = parseManifest(JSON.parse(readFileSync(join(PACK, 'manifest.json'), 'utf8')));
@@ -94,23 +95,30 @@ describe('the pack manifest describes the art it actually ships', () => {
 /**
  * Loadouts are the one category whose `key` is NOT a database primary key (see `PackManifest`),
  * so the usual "the key exists in the DB" check cannot guard them. These do instead: a loadout
- * must name a host and rider that ARE real keys, so the pair stays resolvable when the renderer
+ * must name a host and riders that ARE real keys, so the parts stay resolvable when the renderer
  * eventually composes them, and a typo cannot sit in the manifest looking plausible.
+ *
+ * Two things widened on 2026-12-12, both because the art outgrew the old shape:
+ *   • RIDERS ARE A LIST. Six of the eight combinations that landed carry a Defense Radar *and* a
+ *     missile, which one `rider` field could not say (`src/lib/loadouts.ts`).
+ *   • A HOST MAY BE A FACILITY. `Military Base + Defense Radar` hangs a radar on a building.
  */
 describe('loadouts', () => {
   const loadouts = manifest.loadouts ?? [];
   const unitKeys = new Set((manifest.unit_types ?? []).map((e) => e.key));
+  const facilityKeys = new Set((manifest.facility_types ?? []).map((e) => e.key));
 
   /**
-   * A real `unit_types` row the artist has not drawn yet, so it has no manifest entry of its own.
-   * Launcher is here because all three Launcher files the artist sent carry a missile — the bare
-   * 31,164-triangle cannon is inside them (node `newcannon.002`) but was never exported alone.
-   * Remove this the day a standalone Launcher lands; the guard below fails if you forget.
+   * A real type row the artist has not drawn standalone, so it has no manifest entry of its own.
+   *
+   * `Defense Radar` is a `unit_types` row that only ever appears ATTACHED — every piece of art we
+   * have for it is a combination. It is listed here rather than quietly skipped so that the day a
+   * standalone radar lands, the guard below says so.
    */
-  const AWAITING_ART = new Set(['Launcher']);
+  const AWAITING_ART = new Set<string>(['Defense Radar']);
 
-  it('ships the six the artist drew', () => {
-    expect(loadouts).toHaveLength(6);
+  it('ships the fourteen the artist drew', () => {
+    expect(loadouts).toHaveLength(14);
   });
 
   it('keeps the owed-art list honest — a key here must really have no art', () => {
@@ -118,16 +126,41 @@ describe('loadouts', () => {
   });
 
   it.each(loadouts.map((e) => [e.key, e] as const))(
-    '%s: names a real host and rider, and a count the art actually shows',
+    '%s: is a well-formed host-and-riders combination',
     (_key, entry) => {
-      for (const part of [entry.host, entry.rider]) {
-        expect(unitKeys.has(part as string) || AWAITING_ART.has(part as string)).toBe(true);
-      }
-      expect([1, 2]).toContain(entry.rider_count);
+      expect(loadoutProblem(entry)).toBeNull();
     },
   );
 
-  it('never collides with a unit type key, so a loadout can not be resolved as a type', () => {
-    for (const entry of loadouts) expect(unitKeys).not.toContain(entry.key);
+  it.each(loadouts.map((e) => [e.key, e] as const))(
+    '%s: names real parts, and a count the art actually shows',
+    (_key, entry) => {
+      if (!isLoadout(entry)) throw new Error('not a loadout — the shape test above explains why');
+      // The HOST may come from either table: a missile rides a unit, a radar bolts onto a building.
+      expect(
+        unitKeys.has(entry.host) || facilityKeys.has(entry.host) || AWAITING_ART.has(entry.host),
+      ).toBe(true);
+      for (const rider of entry.riders) {
+        expect(unitKeys.has(rider.type) || AWAITING_ART.has(rider.type)).toBe(true);
+        expect([1, 2]).toContain(rider.count);
+      }
+      // Nothing in the pack shows more than a radar plus a pair of missiles. A bigger number is a
+      // manifest claim about art nobody has looked at.
+      expect(totalRiders(entry)).toBeLessThanOrEqual(3);
+    },
+  );
+
+  it('never collides with a type key, so a loadout can not be resolved as a type', () => {
+    for (const entry of loadouts) {
+      expect(unitKeys).not.toContain(entry.key);
+      expect(facilityKeys).not.toContain(entry.key);
+    }
+  });
+
+  it('no two loadouts describe the same combination', () => {
+    // By SIGNATURE, not by parts: x1 and x2 of the same missile are different art for the same
+    // two types, and comparing parts alone would call them duplicates.
+    const seen = loadouts.filter(isLoadout).map(loadoutSignature);
+    expect(new Set(seen).size).toBe(seen.length);
   });
 });

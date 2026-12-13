@@ -25,6 +25,7 @@ const TAG: Readonly<Record<AssetCategory, string>> = {
   facility_types: 'facility',
   settlement_types: 'settlement',
   planets: 'planet',
+  loadouts: 'loadout',
 };
 
 // ── Piece card (shown on click, inside the canvas as an Html overlay) ────────

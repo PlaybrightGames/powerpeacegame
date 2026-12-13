@@ -53,10 +53,19 @@ const multiply = (a: Mat, b: Mat): Mat => {
   }
   return out;
 };
-const applyY = (m: Mat, p: number[]): number => m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13];
+/** One corner through a node's world matrix. */
+const apply = (m: Mat, p: number[]): number[] =>
+  [0, 1, 2].map((i) => m[i] * p[0] + m[4 + i] * p[1] + m[8 + i] * p[2] + m[12 + i]);
 
-/** Authored height of one model, every node transform applied (a stray parent scale is real). */
-function authoredHeight(path: string): number {
+/**
+ * Authored extents of one model in all three axes, every node transform applied (a stray parent
+ * scale is real).
+ *
+ * All three, not just height: the placement preview frames a SQUARE box sized by the tallest piece
+ * (`previewFit.ts`), which only holds every piece if the tallest is also the largest across. That
+ * is a fact about the art, so it is measured here rather than assumed there.
+ */
+function authoredSize(path: string): { x: number; y: number; z: number } {
   const g = glbJson(path) as unknown as {
     nodes: Record<string, unknown>[];
     meshes: { primitives: { attributes: Record<string, number> }[] }[];
@@ -64,8 +73,8 @@ function authoredHeight(path: string): number {
     scenes: { nodes: number[] }[];
     scene?: number;
   };
-  let lo = Infinity;
-  let hi = -Infinity;
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
   const walk = (index: number, parent: Mat): void => {
     const node = g.nodes[index];
     const world = multiply(parent, localMatrix(node));
@@ -77,9 +86,11 @@ function authoredHeight(path: string): number {
         for (const cx of [acc.min[0], acc.max[0]]) {
           for (const cy of [acc.min[1], acc.max[1]]) {
             for (const cz of [acc.min[2], acc.max[2]]) {
-              const y = applyY(world, [cx, cy, cz]);
-              lo = Math.min(lo, y);
-              hi = Math.max(hi, y);
+              const corner = apply(world, [cx, cy, cz]);
+              for (const i of [0, 1, 2]) {
+                lo[i] = Math.min(lo[i], corner[i]);
+                hi[i] = Math.max(hi[i], corner[i]);
+              }
             }
           }
         }
@@ -88,12 +99,16 @@ function authoredHeight(path: string): number {
     for (const child of (node.children as number[]) ?? []) walk(child, world);
   };
   for (const root of g.scenes[g.scene ?? 0].nodes) walk(root, IDENTITY);
-  return Number.isFinite(hi) ? hi - lo : 0;
+  const span = (i: number): number => (Number.isFinite(hi[i]) ? hi[i] - lo[i] : 0);
+  return { x: span(0), y: span(1), z: span(2) };
 }
 
 const measured = readdirSync(PIECES_DIR)
   .filter((f) => f.endsWith('.glb'))
-  .map((file) => ({ file, authored: authoredHeight(join(PIECES_DIR, file)) }))
+  .map((file) => {
+    const size = authoredSize(join(PIECES_DIR, file));
+    return { file, authored: size.y, size };
+  })
   .sort((a, b) => b.authored - a.authored);
 
 describe('a flyer clears everything on the ground', () => {
@@ -113,5 +128,29 @@ describe('a flyer clears everything on the ground', () => {
   it('keeps the recorded tallest-piece height honest', () => {
     // If this fails, the art changed: re-measure and update TALLEST_PIECE_AUTHORED_HEIGHT.
     expect(measured[0].authored).toBeCloseTo(TALLEST_PIECE_AUTHORED_HEIGHT, 0);
+  });
+});
+
+/**
+ * The placement preview frames one square box sized by the tallest piece, and draws every piece at
+ * the one shared scale inside it. That only works while the tallest piece is also the biggest in
+ * every other direction — otherwise some wider, shorter piece hangs out of the sides.
+ *
+ * Measured here rather than asserted in `previewFit.test.ts`, because it is a claim about the
+ * shipped `.glb` files: new art that breaks it should fail the moment it lands.
+ */
+describe('the preview frame holds every piece in the pack', () => {
+  it('has no piece wider or deeper than the tallest one is tall', () => {
+    const side = measured[0].authored;
+    for (const m of measured) {
+      expect(Math.max(m.size.x, m.size.z), `${m.file} overflows the preview frame`).toBeLessThanOrEqual(side);
+    }
+  });
+
+  it('measures all three axes, so the check above is not comparing zeroes', () => {
+    for (const m of measured) {
+      expect(m.size.x).toBeGreaterThan(0);
+      expect(m.size.z).toBeGreaterThan(0);
+    }
   });
 });

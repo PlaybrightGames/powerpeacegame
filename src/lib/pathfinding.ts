@@ -17,9 +17,27 @@
  */
 import { axialNeighbors, type Axial } from './hex';
 import { canEnter, stepCost } from './cost';
+import { edgeCrossesWater } from './waterEdges';
 import type { Domain } from './terrain';
 import type { MapTile, PlanetMap } from './mapData';
 import type { MovementTuning } from './tuning';
+
+/**
+ * True when the step out of `tile` in direction `dir` crosses water the grid is too coarse to
+ * record, for a piece that cannot travel on water.
+ *
+ * Only `surface` is ever stopped by it. `air` flies over anything, and `sea` is irrelevant here:
+ * such an edge joins two LAND cells, which a sea piece cannot enter from either end.
+ */
+function crossesWater(
+  tile: MapTile,
+  dir: number,
+  domain: Domain,
+  tuning: MovementTuning,
+): boolean {
+  if (canEnter(domain, 'ocean', tuning)) return false;
+  return edgeCrossesWater(tile.waterEdges, dir);
+}
 
 export interface PathOptions {
   /** Air units only: the constant altitude layer they fly at (default 0). Ignored otherwise. */
@@ -175,10 +193,12 @@ export function findPath(
     const u = nodeOf.get(uKey)!;
     const uTile = map.tileAt(u.q, u.r)!;
 
-    for (const nb of axialNeighbors(u)) {
+    for (const [dir, nb] of axialNeighbors(u).entries()) {
       const nbTile = map.tileAt(nb.q, nb.r);
       if (!nbTile) continue; // off the baked extent
       if (blocked && blocked(nb.q, nb.r)) continue; // something is standing there
+      // Water too thin for the grid still separates the land it runs between.
+      if (crossesWater(uTile, dir, domain, tuning)) continue;
       const w = edgeCost(uTile, nbTile, domain, tuning, flightLayer);
       if (!Number.isFinite(w)) continue; // impassable
       // A toll makes a cell unattractive, never impassable: an alternative route search must not

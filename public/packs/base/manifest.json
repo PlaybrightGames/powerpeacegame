@@ -73,6 +73,36 @@
       "team_color_note": "the whole model (100% of texels)"
     },
     {
+      "key": "Launcher",
+      "display_name": "Launcher",
+      "kind": "surface",
+      "asset_ref": "pieces/launcher",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (92.95% of texels)"
+    },
+    {
+      "key": "Space Fighter",
+      "display_name": "Space Fighter",
+      "kind": "air",
+      "asset_ref": "pieces/space_fighter",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (56.93% of texels)"
+    },
+    {
+      "key": "Corvette",
+      "display_name": "Corvette",
+      "kind": "air",
+      "asset_ref": "pieces/corvette",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (40.15% of texels)"
+    },
+    {
       "key": "Battleship",
       "display_name": "Battleship",
       "kind": "sea",
@@ -171,9 +201,38 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "most of the hull \u2014 87% of the texture"
+    },
+    {
+      "key": "Missile Satellite",
+      "display_name": "Missile Satellite",
+      "kind": "air",
+      "asset_ref": "pieces/missile_satellite",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (65.75% of texels)"
+    },
+    {
+      "key": "Bomber",
+      "display_name": "Bomber",
+      "kind": "air",
+      "asset_ref": "pieces/bomber",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (88.12% of texels)"
     }
   ],
   "facility_types": [
+    {
+      "key": "Oxygen Condenser",
+      "display_name": "Oxygen Condenser",
+      "asset_ref": "pieces/oxygen_condenser",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (34.37% of texels)"
+    },
     {
       "key": "Tier I Factory",
       "display_name": "Tier I Factory",
@@ -398,8 +457,12 @@
       "key": "Battleship + 1 Cruise Missile",
       "display_name": "Battleship + 1 Cruise Missile",
       "host": "Battleship",
-      "rider": "Cruise Missile",
-      "rider_count": 1,
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
       "asset_ref": "pieces/battleship_cruise_missile_x1",
       "added": "2026-12-11",
       "source": "artist",
@@ -410,8 +473,12 @@
       "key": "Battleship + 2 Cruise Missiles",
       "display_name": "Battleship + 2 Cruise Missiles",
       "host": "Battleship",
-      "rider": "Cruise Missile",
-      "rider_count": 2,
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 2
+        }
+      ],
       "asset_ref": "pieces/battleship_cruise_missile_x2",
       "added": "2026-12-11",
       "source": "artist",
@@ -422,8 +489,12 @@
       "key": "Battleship + ICBM",
       "display_name": "Battleship + ICBM",
       "host": "Battleship",
-      "rider": "ICBM",
-      "rider_count": 1,
+      "riders": [
+        {
+          "type": "ICBM",
+          "count": 1
+        }
+      ],
       "asset_ref": "pieces/battleship_icbm",
       "added": "2026-12-11",
       "source": "artist",
@@ -434,8 +505,12 @@
       "key": "Launcher + 1 Cruise Missile",
       "display_name": "Launcher + 1 Cruise Missile",
       "host": "Launcher",
-      "rider": "Cruise Missile",
-      "rider_count": 1,
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
       "asset_ref": "pieces/launcher_cruise_missile_x1",
       "added": "2026-12-11",
       "source": "artist",
@@ -446,8 +521,12 @@
       "key": "Launcher + 2 Cruise Missiles",
       "display_name": "Launcher + 2 Cruise Missiles",
       "host": "Launcher",
-      "rider": "Cruise Missile",
-      "rider_count": 2,
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 2
+        }
+      ],
       "asset_ref": "pieces/launcher_cruise_missile_x2",
       "added": "2026-12-11",
       "source": "artist",
@@ -458,13 +537,161 @@
       "key": "Launcher + ICBM",
       "display_name": "Launcher + ICBM",
       "host": "Launcher",
-      "rider": "ICBM",
-      "rider_count": 1,
+      "riders": [
+        {
+          "type": "ICBM",
+          "count": 1
+        }
+      ],
       "asset_ref": "pieces/launcher_icbm",
       "added": "2026-12-11",
       "source": "artist",
       "team_color": true,
       "team_color_note": "almost the whole model (92.95% of texels)"
+    },
+    {
+      "key": "Missile Satellite + ICBM",
+      "display_name": "Missile Satellite + ICBM",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "ICBM",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_icbm",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (93.15% of texels)"
+    },
+    {
+      "key": "Missile Satellite + Defense Radar + 1 Cruise Missile",
+      "display_name": "Missile Satellite + Defense Radar + 1 Cruise Missile",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        },
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_radar_cruise_missile_x1",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (48.86% of texels)"
+    },
+    {
+      "key": "Missile Satellite + Defense Radar + 2 Cruise Missiles",
+      "display_name": "Missile Satellite + Defense Radar + 2 Cruise Missiles",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        },
+        {
+          "type": "Cruise Missile",
+          "count": 2
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_radar_cruise_missile_x2",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (53.37% of texels)"
+    },
+    {
+      "key": "Missile Satellite + Defense Radar + ICBM",
+      "display_name": "Missile Satellite + Defense Radar + ICBM",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        },
+        {
+          "type": "ICBM",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_radar_icbm",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (65.08% of texels)"
+    },
+    {
+      "key": "Military Base + Defense Radar",
+      "display_name": "Military Base + Defense Radar",
+      "host": "Military Base",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/military_base_radar",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (57.87% of texels)"
+    },
+    {
+      "key": "Convoy + Defense Radar",
+      "display_name": "Convoy + Defense Radar",
+      "host": "Convoy",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/convoy_radar",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (42.15% of texels)"
+    },
+    {
+      "key": "Convoy + 1 Cruise Missile",
+      "display_name": "Convoy + 1 Cruise Missile",
+      "host": "Convoy",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/convoy_cruise_missile_x1",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (68.97% of texels)"
+    },
+    {
+      "key": "Convoy + Defense Radar + 1 Cruise Missile",
+      "display_name": "Convoy + Defense Radar + 1 Cruise Missile",
+      "host": "Convoy",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        },
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/convoy_radar_cruise_missile_x1",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (51.64% of texels)"
     }
   ]
 }

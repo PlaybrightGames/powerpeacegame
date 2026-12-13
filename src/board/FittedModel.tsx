@@ -63,8 +63,13 @@ interface FittedModelBaseProps {
    * sculpted art sits above the mesh's lowest geometry (`PlanetFieldData.baseOffset`).
    */
   lift?: number;
-  /** Reports the model's own footprint once loaded, in the units it was exported in. */
-  onMeasure?: (mesh: { x: number; z: number }) => void;
+  /**
+   * Reports the model's own extents once loaded, in the units it was exported in.
+   *
+   * `y` is here for the placement preview, which frames a piece by its own height rather than by
+   * the footprint every other caller wants. Callers that only declare `{ x, z }` still type-check.
+   */
+  onMeasure?: (mesh: { x: number; y: number; z: number }) => void;
 }
 
 /** Exactly one of `scale` (pieces) or `footprint` (planets) — see the component doc. */
@@ -97,7 +102,7 @@ export function FittedModel({
 }: FittedModelProps) {
   const outer = useRef<Group>(null);
   const inner = useRef<Group>(null);
-  const measured = useRef({ x: 0, z: 0 });
+  const measured = useRef({ x: 0, y: 0, z: 0 });
   /** Scratch box for the per-frame measurement — allocated once, not per frame. */
   const frameBox = useRef(new Box3());
   /** Corrective rotation currently applied to `inner`, in radians about X. */
@@ -130,8 +135,15 @@ export function FittedModel({
       }
     }
 
-    if (Math.abs(extents.x - measured.current.x) > 0.5 || Math.abs(extents.z - measured.current.z) > 0.5) {
-      measured.current = { x: extents.x, z: extents.z };
+    // HEIGHT counts as a change too: a model arrives progressively, and a growing tower can leave
+    // the footprint untouched for several frames. The preview frames by height, so a report that
+    // ignored y would leave it framing a fraction of the piece.
+    if (
+      Math.abs(extents.x - measured.current.x) > 0.5 ||
+      Math.abs(extents.y - measured.current.y) > 0.5 ||
+      Math.abs(extents.z - measured.current.z) > 0.5
+    ) {
+      measured.current = { x: extents.x, y: extents.y, z: extents.z };
       onMeasure?.(measured.current);
     }
 

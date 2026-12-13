@@ -29,7 +29,12 @@ import { type PieceKind } from './livePieces';
  */
 
 /** Neither `ship` nor `move` has a button here: both start from a piece's card. */
-export type BoardMode = 'place' | 'ship' | 'move';
+/**
+ * `adminMove` is the HOST re-placing any nation's piece: the next cell click moves it there.
+ * Separate from `move`, which routes a UNIT along a journey — this one writes a position
+ * directly through place_piece() and applies to structures too.
+ */
+export type BoardMode = 'place' | 'ship' | 'move' | 'adminMove';
 
 const PANEL_ID = 'board-placement-panel';
 
@@ -51,6 +56,30 @@ export interface PlacementBarProps {
   /** Collapsed to a single button, so the bar stops covering the board. */
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
+  /** Quarter-turn the next structure will be placed at, in degrees (0/90/180/270). */
+  facing: number;
+  /**
+   * The 3D preview of the selected piece at `facing`, supplied by the board.
+   *
+   * A SLOT rather than a `<PiecePreview>` rendered here, because this bar deliberately knows
+   * nothing about three.js (see the note above) — that is what lets its tests run in jsdom. The
+   * board owns the canvas; the bar only decides where it sits and when it is shown.
+   */
+  preview?: React.ReactNode;
+  /** Step to the next quarter-turn. */
+  onRotate: () => void;
+  /**
+   * True once the player has put the piece on a cell but not yet confirmed it.
+   *
+   * The bar is told WHETHER something is pending, not what or where: the piece itself is on the
+   * board, which is the whole point of the step (`pendingPlacement.ts`). All this changes here is
+   * which controls are on offer.
+   */
+  pendingPlacement?: boolean;
+  /** Commit the pending placement — the one write in the flow. */
+  onConfirmPlacement?: () => void;
+  /** Take it back off the board without writing anything. */
+  onCancelPlacement?: () => void;
 }
 
 /** Kind order matches the live legend and the draw order: structures first, units last. */
@@ -73,6 +102,18 @@ function placeHint(signedIn: boolean, loading: boolean, hasPieces: boolean, hasS
   return 'Click land on a planet to place the selected piece.';
 }
 
+/**
+ * What to say once the piece is standing on the board waiting to be confirmed.
+ *
+ * It names the move gesture because there is no control for it: clicking another cell moves the
+ * piece, and a gesture nobody mentions is a gesture nobody finds.
+ */
+function pendingHint(canRotate: boolean): string {
+  return canRotate
+    ? 'Look it over. Click another cell to move it, rotate it, then place it.'
+    : 'Look it over. Click another cell to move it, then place it.';
+}
+
 export function PlacementBar({
   mode,
   pieces,
@@ -84,13 +125,22 @@ export function PlacementBar({
   loading,
   collapsed,
   onCollapsedChange,
+  facing,
+  onRotate,
+  preview,
+  pendingPlacement = false,
+  onConfirmPlacement,
+  onCancelPlacement,
 }: PlacementBarProps) {
   const hasPieces = pieces.length > 0;
   const selected = pieces.find((p) => p.key === selectedKey) ?? null;
 
   // Only place mode has a hint of its own; ship and move carry their instructions in their status
   // line. (A shared hint once showed the demo trade route's text under Ship cargo.)
-  const hint = placeHint(signedIn, loading, hasPieces, !!selected);
+  const canRotate = !!selected && selected.kind !== 'unit';
+  const hint = pendingPlacement
+    ? pendingHint(canRotate)
+    : placeHint(signedIn, loading, hasPieces, !!selected);
 
   const open = !collapsed;
 
@@ -106,7 +156,12 @@ export function PlacementBar({
       >
         <div style={HEADER_STYLE}>Pieces</div>
         <div style={BODY_STYLE}>
-          {mode === 'move' ? (
+          {mode === 'adminMove' ? (
+            <p style={{ ...STATUS_STYLE, color: TEXT_DIM }} role="status" aria-live="polite">
+              Host: moving the piece you chose — click the cell to put it on. It keeps the facing
+              it already has; rotate it from its card afterwards. Close the panel to stop.
+            </p>
+          ) : mode === 'move' ? (
             <p style={{ ...STATUS_STYLE, color: TEXT_DIM }} role="status" aria-live="polite">
               Moving the unit you chose — click where it should go, or close the panel to stop. A unit
               already on its way is re-routed from wherever it has got to. Start a move from any of
@@ -145,6 +200,50 @@ export function PlacementBar({
                 })}
               </select>
               <span style={COUNT_STYLE}>{pieces.length} unplaced</span>
+              {/* EVERY piece gets a preview, units included (founder, 2026-12-12): seeing what you
+                  are about to put on the board is worth as much for a truck as for a factory. The
+                  board previews a unit at 0° — see the `preview` slot it passes in. */}
+              {selected && preview}
+              {/* ROTATE is structures only. A unit's heading comes from its route, so offering to
+                  turn one would promise something the board does not keep. Hidden rather than
+                  disabled: a control that can never apply to the chosen piece is noise, not
+                  feedback. It sits under the preview so the turn and its result read as one thing. */}
+              {selected && selected.kind !== 'unit' && (
+                <button
+                  type="button"
+                  onClick={onRotate}
+                  disabled={busy}
+                  style={ROTATE_STYLE}
+                  aria-label={`Rotate the piece before placing it. Currently facing ${facing} degrees.`}
+                >
+                  Rotate 90° — facing {facing}°
+                </button>
+              )}
+              {/* CONFIRM PLACEMENT. Shown only once the piece is standing on a cell, because until
+                  then there is nothing to confirm — and hidden again the moment it is written, so
+                  the panel never offers to place a piece that is already placed. The board owns
+                  both verbs; this bar only decides when they are on offer. */}
+              {pendingPlacement && (
+                <div style={CONFIRM_ROW_STYLE}>
+                  <button
+                    type="button"
+                    onClick={onConfirmPlacement}
+                    disabled={busy}
+                    style={CONFIRM_STYLE}
+                  >
+                    Place it here
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelPlacement}
+                    disabled={busy}
+                    style={CANCEL_STYLE}
+                    aria-label="Cancel this placement and take the piece back off the board"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -300,6 +399,54 @@ const COUNT_STYLE: React.CSSProperties = {
   fontSize: 12,
   fontWeight: 500,
   color: TEXT_DIM,
+};
+
+const CONFIRM_ROW_STYLE: React.CSSProperties = {
+  marginTop: 8,
+  display: 'flex',
+  gap: 8,
+};
+
+/**
+ * The one button in this panel that writes anything, so it is the one that looks like it.
+ *
+ * Deliberately louder than `ROTATE_STYLE`: rotating and moving are free and reversible, placing is
+ * neither — a nation cannot move or turn its own piece once it is down (founder, 2026-12-11), which
+ * is the whole reason this step exists.
+ */
+const CONFIRM_STYLE: React.CSSProperties = {
+  flex: 2,
+  padding: '7px 10px',
+  font: 'inherit',
+  fontWeight: 600,
+  color: '#07121d',
+  background: '#5ec2ff',
+  border: '1px solid #5ec2ff',
+  borderRadius: 4,
+  cursor: 'pointer',
+};
+
+const CANCEL_STYLE: React.CSSProperties = {
+  flex: 1,
+  padding: '7px 10px',
+  font: 'inherit',
+  color: TEXT_DIM,
+  background: 'rgba(255,255,255,0.06)',
+  border: '1px solid rgba(255,255,255,0.18)',
+  borderRadius: 4,
+  cursor: 'pointer',
+};
+
+const ROTATE_STYLE: React.CSSProperties = {
+  marginTop: 8,
+  width: '100%',
+  padding: '6px 10px',
+  font: 'inherit',
+  color: TEXT_DIM,
+  background: 'rgba(255,255,255,0.06)',
+  border: '1px solid rgba(255,255,255,0.18)',
+  borderRadius: 4,
+  cursor: 'pointer',
 };
 
 const HINT_STYLE: React.CSSProperties = {

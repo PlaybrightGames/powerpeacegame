@@ -12,6 +12,7 @@
  * It composes the tested `heightfield` (elevation) with `biome` (moisture/temperature → type). Pure:
  * seeded noise only, no three.js, no React. Same params → same world everywhere.
  */
+import { waterEdgeMask } from './waterEdges';
 import { axialToWorld } from './hex';
 import {
   generateHeightfield,
@@ -44,6 +45,8 @@ export interface PlanetCell {
   r: number;
   elevation: number;
   type: TerrainType;
+  /** Steps out of this cell that cross water — see `./waterEdges.ts`. */
+  waterEdges?: number;
 }
 
 /** A fully generated planet: elevation + biome, with the samplers the renderer and bake share. */
@@ -102,7 +105,10 @@ export function generatePlanet(params: PlanetParams): GeneratedPlanet {
   for (const cell of field.cells) {
     const p = axialToWorld({ q: cell.q, r: cell.r }, layout);
     const type = sampleType(p.x, p.z);
-    cells.push({ q: cell.q, r: cell.r, elevation: cell.elevation, type });
+    // Which steps out of this cell cross water too thin for the grid to hold. Computed here,
+    // where the continuous sampler lives — nothing downstream can recover it from the tiles.
+    const waterEdges = waterEdgeMask({ q: cell.q, r: cell.r }, layout, sampleType);
+    cells.push({ q: cell.q, r: cell.r, elevation: cell.elevation, type, waterEdges });
     typeMap.set(cellKey(cell.q, cell.r), type);
   }
 
@@ -123,6 +129,7 @@ export function generatePlanet(params: PlanetParams): GeneratedPlanet {
           height: c.elevation,
           layer: heightToLayer(c.elevation, layerSize, rounding),
           type: c.type,
+          waterEdges: c.waterEdges,
         })),
       }),
   };

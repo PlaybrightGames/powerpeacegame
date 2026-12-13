@@ -1,0 +1,70 @@
+import { describe, it, expect } from 'vitest';
+import { adminVerbsFor, nextFacingOf, ADMIN_LABEL } from './adminActions';
+
+const facility = { kind: 'facility', nation: 'B' };
+const unit = { kind: 'unit', nation: 'B' };
+
+describe('adminVerbsFor', () => {
+  it('gives the host every verb on another nation’s building', () => {
+    expect(adminVerbsFor({ role: 'Admin', piece: facility, paused: false })).toEqual([
+      'rotate',
+      'move',
+      'unplace',
+    ]);
+  });
+
+  it('offers a player NOTHING, even on their own piece', () => {
+    // The founder's rule: a nation commits when it places. Only the host corrects the board.
+    expect(adminVerbsFor({ role: 'Player', piece: { kind: 'facility', nation: 'A' }, paused: false })).toEqual([]);
+  });
+
+  it('offers nothing when nobody is signed in', () => {
+    expect(adminVerbsFor({ role: null, piece: facility, paused: false })).toEqual([]);
+    expect(adminVerbsFor({ role: undefined, piece: facility, paused: false })).toEqual([]);
+  });
+
+  it('does not offer rotate for a unit, which stores no facing', () => {
+    expect(adminVerbsFor({ role: 'Admin', piece: unit, paused: false })).toEqual(['move', 'unplace']);
+  });
+
+  it('still offers them while the game is PAUSED — the host is exempt', () => {
+    // Players lose every verb while paused; fixing the board is exactly when the host needs these.
+    expect(adminVerbsFor({ role: 'Admin', piece: facility, paused: true })).toEqual([
+      'rotate',
+      'move',
+      'unplace',
+    ]);
+  });
+
+  it('offers nothing with no piece selected', () => {
+    expect(adminVerbsFor({ role: 'Admin', piece: null, paused: false })).toEqual([]);
+  });
+});
+
+describe('nextFacingOf', () => {
+  it('steps a quarter turn and wraps', () => {
+    expect(nextFacingOf(0)).toBe(90);
+    expect(nextFacingOf(270)).toBe(0);
+  });
+
+  it('starts the cycle from a row that has no facing yet', () => {
+    expect(nextFacingOf(null)).toBe(90);
+    expect(nextFacingOf(undefined)).toBe(90);
+    expect(nextFacingOf(45)).toBe(90);
+  });
+
+  it('accepts a numeric that arrived as a string over the wire', () => {
+    expect(nextFacingOf('180')).toBe(270);
+  });
+
+  it('returns to the start after four steps', () => {
+    expect([0, 0, 0, 0].reduce((f) => nextFacingOf(f), 0)).toBe(0);
+  });
+});
+
+describe('ADMIN_LABEL', () => {
+  it('says "Take off board", not "Delete" — the row survives', () => {
+    expect(ADMIN_LABEL.unplace).toBe('Take off board');
+    expect(ADMIN_LABEL.unplace.toLowerCase()).not.toContain('delete');
+  });
+});

@@ -23,6 +23,13 @@ export interface MapTile {
   layer: number;
   /** Terrain/biome type sampled from the vertex-colour layer. */
   type: TerrainType;
+  /**
+   * Six-bit mask of the steps out of this tile that cross water — see `./waterEdges.ts`.
+   *
+   * Optional: a map baked before this existed simply has none, and routing falls back to
+   * per-cell types alone (the behaviour that let a truck cross a thin channel).
+   */
+  waterEdges?: number;
 }
 
 /** All baked tiles for one planet, with O(1) lookup. */
