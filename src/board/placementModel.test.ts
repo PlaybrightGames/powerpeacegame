@@ -291,8 +291,41 @@ describe('placementIntent', () => {
         p_q: 1,
         p_r: 0,
         p_layer: 2,
+        p_facing: 0,
       },
     });
+  });
+
+  /**
+   * `placementIntent` promises it never produces an argument the server would reject. For facing
+   * that means the four quarter-turns the CHECK constraint in
+   * 20261211100000_structure_facing.sql allows, and nothing else.
+   */
+  describe('facing', () => {
+    it('carries the quarter-turn the player dialled up', () => {
+      const intent = placementIntent({ ...base, facing: 270 });
+      expect(intent.ok === true && intent.args.p_facing).toBe(270);
+    });
+
+    it('defaults to 0 when the caller passes none', () => {
+      expect(placementIntent(base).ok === true).toBe(true);
+      const intent = placementIntent({ ...base, facing: undefined });
+      expect(intent.ok === true && intent.args.p_facing).toBe(0);
+    });
+
+    it('never sends a facing for a unit, whatever the bar says', () => {
+      const truck = { key: 'unit:1', kind: 'unit', globalId: 1, typeKey: 'Truck', label: 'Truck #1' } as PlaceablePiece;
+      const intent = placementIntent({ ...base, piece: truck, facing: 180 });
+      expect(intent.ok === true && intent.args.p_facing).toBe(0);
+    });
+
+    it.each([[360, 0], [450, 90], [-90, 270], [45, 0], [Number.NaN, 0]])(
+      'folds %s to the legal quarter-turn %s rather than letting the DB reject it',
+      (given, want) => {
+        const intent = placementIntent({ ...base, facing: given });
+        expect(intent.ok === true && intent.args.p_facing).toBe(want);
+      },
+    );
   });
 
   it('refuses without a signed-in nation', () => {

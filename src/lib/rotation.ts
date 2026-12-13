@@ -58,6 +58,34 @@ export function toThreeRotationY(angle: number): number {
   return -angle;
 }
 
+/** The quarter-turns a structure can be placed at, in degrees, in step order. */
+export const FACING_STEPS = [0, 90, 180, 270] as const;
+
+/**
+ * The next quarter-turn after `facing` — what the placement bar's rotate button steps to.
+ *
+ * Pure and total: anything that is not already a legal quarter-turn restarts the cycle at 90, so a
+ * row written before the column existed still rotates sensibly on its first click.
+ */
+export function nextFacing(facing: number): number {
+  const i = (FACING_STEPS as readonly number[]).indexOf(facing);
+  return i === -1 ? 90 : FACING_STEPS[(i + 1) % FACING_STEPS.length];
+}
+
+/**
+ * The value for a three.js `rotation.y` that draws a STRUCTURE at `facing` degrees.
+ *
+ * Applied inside the planet's rotating group, so it is planet-local: a facing of 90 means "a
+ * quarter turn from however this planet's north happens to be pointing right now", and the piece
+ * keeps that bearing relative to the ground as the planet spins.
+ *
+ * Shares the sign convention of {@link toThreeRotationY} — negated, so a growing angle reads as
+ * the same direction of turn for a piece as it does for the planet under it.
+ */
+export function facingRotationY(facing: number): number {
+  return toThreeRotationY((facing * Math.PI) / 180);
+}
+
 /** The game clock, as `planetAngleAt` needs it. */
 export interface SpinClock {
   /** `game_state.interval` — the running interval count. */

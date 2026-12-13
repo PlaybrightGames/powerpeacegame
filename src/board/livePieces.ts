@@ -26,6 +26,7 @@
  *     `owner_nation` on facilities and settlements) and drives the piece colour.
  */
 import type { Facility, Planet, Settlement, Unit } from '../types';
+import type { AssetCategory } from '../lib/assetResolver';
 import { SLOT_COUNT } from '../lib/boardGeometry';
 import { PLACEHOLDER_TILE_COLOR } from '../lib/boardLayout';
 import { nationColors } from '../styleConstants';
@@ -83,6 +84,12 @@ export interface LivePiece {
    * 2026-11-30).
    */
   hover?: number;
+  /**
+   * The quarter-turn this piece is drawn at, in DEGREES (0/90/180/270), in the PLANET-LOCAL frame
+   * — so it turns with the planet's spin rather than against it. Structures only; a unit is always
+   * 0, because a travelling unit's heading comes from its route, not from a stored value.
+   */
+  facing: number;
 }
 
 /**
@@ -118,6 +125,12 @@ export interface BoardPieceRow {
    * delivery DESTINATION up by. Optional so rows read before the column existed still type-check.
    */
   type_id?: number | null;
+  /**
+   * Quarter-turn in degrees for a structure, 0 for a unit. Optional, and read through
+   * {@link facingOf}, so the board keeps working against a database where
+   * `20261211100000_structure_facing.sql` has not been applied yet — those rows simply draw at 0.
+   */
+  facing?: number | string | null;
 }
 
 /** One step of a stored route. `p` is the planet it is on, or null for the between-planets grid. */
@@ -251,6 +264,7 @@ export function livePieces(input: LivePieceInput): LivePiece[] {
       layer: layerOf(s.layer),
       nationId: typeKeyOf(s.owner_nation),
       typeKey: typeKeyOf(s.settlement_type),
+      facing: facingOf(s.facing),
     });
   }
 
@@ -265,6 +279,7 @@ export function livePieces(input: LivePieceInput): LivePiece[] {
       layer: layerOf(f.layer),
       nationId: typeKeyOf(f.owner_nation),
       typeKey: typeKeyOf(f.facility_type),
+      facing: facingOf(f.facing),
     });
   }
 
@@ -278,6 +293,8 @@ export function livePieces(input: LivePieceInput): LivePiece[] {
       ...at,
       layer: layerOf(u.layer),
       nationId: typeKeyOf(u.nation_id),
+      // Units carry no stored facing: a travelling unit's heading comes from its route.
+      facing: 0,
       typeKey: typeKeyOf(u.unit_type),
     });
   }
@@ -326,6 +343,31 @@ const ROW_KINDS: Readonly<Record<string, PieceKind>> = {
  * Kept beside `livePieces` rather than replacing it: the per-nation path is still what the board
  * falls back to when the view is missing, and both must agree about what "placed" means.
  */
+/**
+ * Which manifest category holds a kind's art.
+ *
+ * The DB splits type keys across three tables (`unit_type` / `facility_type` / `settlement_type`)
+ * but the manifest mirrors that split one-for-one, so the kind alone says where to look.
+ */
+export const PIECE_CATEGORY: Readonly<Record<PieceKind, AssetCategory>> = {
+  unit: 'unit_types',
+  facility: 'facility_types',
+  settlement: 'settlement_types',
+};
+
+/** Legal quarter-turns, in the order the rotate control steps through them. */
+export const FACINGS = [0, 90, 180, 270] as const;
+
+/**
+ * Read a row's `facing` defensively. Anything that is not one of the four quarter-turns becomes 0:
+ * a row written before the column existed, a unit (always 0), or a numeric that arrived as a
+ * string over the wire. Drawing a piece at its default beats refusing to draw it.
+ */
+export function facingOf(value: number | string | null | undefined): number {
+  const n = typeof value === 'string' ? Number(value) : value;
+  return typeof n === 'number' && (FACINGS as readonly number[]).includes(n) ? n : 0;
+}
+
 export function boardPieces(
   rows: readonly BoardPieceRow[] | null | undefined,
   planets: readonly Planet[],
@@ -353,6 +395,7 @@ export function boardPieces(
       globalId: row.id,
       ...at,
       layer: layerOf(row.layer),
+      facing: facingOf(row.facing),
       nationId: typeKeyOf(row.nation),
       typeKey: typeKeyOf(row.type_key),
       ...(journey ? { journey } : {}),

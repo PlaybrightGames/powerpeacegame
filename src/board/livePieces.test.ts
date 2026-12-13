@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   boardPieces,
+  facingOf,
   livePieces,
   piecesBySlot,
   planetSlotsById,
@@ -93,6 +94,8 @@ describe('livePieces', () => {
         nationId: 'B',
         typeKey: 'Truck',
         planetId: 'p-moon',
+        // A unit never carries a stored facing — its heading comes from its route.
+        facing: 0,
       },
     ]);
   });
@@ -283,5 +286,41 @@ describe('boardPieces', () => {
   it('returns nothing without planets — a slot map is what makes a row drawable', () => {
     expect(boardPieces([row()], [])).toEqual([]);
     expect(boardPieces(null, planets)).toEqual([]);
+  });
+});
+
+/**
+ * `facing` comes off `board_pieces` and must survive the trip into the draw model, including
+ * against a database where 20261211100000_structure_facing.sql has not been applied yet — those
+ * rows have no column at all and must draw at 0 rather than not draw.
+ */
+describe('facing', () => {
+  it('keeps a stored quarter-turn', () => {
+    expect(facingOf(270)).toBe(270);
+    expect(facingOf(0)).toBe(0);
+  });
+
+  it('folds a row from before the column existed to 0', () => {
+    expect(facingOf(undefined)).toBe(0);
+    expect(facingOf(null)).toBe(0);
+  });
+
+  it('accepts a numeric that arrived as a string over the wire', () => {
+    expect(facingOf('90')).toBe(90);
+  });
+
+  it('refuses anything that is not a quarter-turn', () => {
+    expect(facingOf(45)).toBe(0);
+    expect(facingOf(360)).toBe(0);
+    expect(facingOf('nonsense')).toBe(0);
+  });
+
+  it('carries the turn from a board_pieces row onto the drawn piece', () => {
+    const pieces = boardPieces(
+      [{ kind: 'facility', id: 9, nation: 'A', type_key: 'Mine', planet_id: 'p-test', q: 0, r: 0, layer: 1, facing: 180 }],
+      [planet('p-test', 0)],
+    );
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0].facing).toBe(180);
   });
 });

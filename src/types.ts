@@ -104,6 +104,12 @@ export interface UnitType {
 export interface Facility extends BoardPositionFields {
     global_id: number;
     facility_type: string;
+    /**
+     * Quarter-turn the model is drawn at, in degrees (0/90/180/270), planet-local. Optional so
+     * rows read before 20261211100000_structure_facing.sql was applied still type-check; read it
+     * through `facingOf()` rather than directly, which folds anything unexpected back to 0.
+     */
+    facing?: number;
     /** Player-chosen display name; null means show the generated "<type> #<id>" label. */
     custom_name: string | null;
     is_active: boolean;
@@ -175,6 +181,16 @@ export interface FacilityType {
 export interface Settlement extends BoardPositionFields {
     global_id: number;
     type_id: number;
+    /**
+     * Quarter-turn the model is drawn at, in degrees (0/90/180/270), planet-local. Optional so
+     * rows read before 20261211100000_structure_facing.sql was applied still type-check; read it
+     * through `facingOf()` rather than directly, which folds anything unexpected back to 0.
+     *
+     * `number | null` rather than optional: this interface's index signature is
+     * `string | number | null`, which `undefined` does not satisfy. A row that predates the
+     * column still arrives as undefined at RUNTIME, which `facingOf()` folds to 0.
+     */
+    facing: number | null;
     name: string;
     settlement_type: string;
     owner_nation: string;
@@ -353,6 +369,8 @@ export interface Contract {
     end_interval: number | null;
     breached_at: string | null;
     breach_reason: string | null;
+    /** Nation the creditor named as defaulter when declaring breach. NULL = never breached. */
+    breached_by: string | null;
 }
 
 /**

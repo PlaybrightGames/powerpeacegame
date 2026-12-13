@@ -250,6 +250,22 @@ export interface PlacePieceArgs {
   p_q: number;
   p_r: number;
   p_layer: number;
+  /**
+   * Quarter-turn to place the structure at, in degrees (0/90/180/270). Units ignore it — their
+   * heading comes from their route — and `place_piece()` does not write it for them.
+   */
+  p_facing: number;
+}
+
+/**
+ * Fold any facing to one of the four legal quarter-turns, matching the CHECK constraint in
+ * `20261211100000_structure_facing.sql`. Keeping it here means the client never produces an
+ * argument the database would reject — the same guarantee `placementIntent` gives for terrain.
+ */
+export function normaliseFacing(facing: number | null | undefined): number {
+  if (typeof facing !== 'number' || !Number.isFinite(facing)) return 0;
+  const wrapped = ((Math.trunc(facing) % 360) + 360) % 360;
+  return wrapped % 90 === 0 ? wrapped : 0;
 }
 
 /** Everything one click on the board carries. */
@@ -267,6 +283,8 @@ export interface PlacementIntentInput {
   map: PlanetMap;
   /** Live pieces already on THAT planet (occupancy + territory anchors). */
   pieces: readonly LivePiece[];
+  /** The quarter-turn the player has dialled up on the placement bar. Defaults to 0. */
+  facing?: number;
 }
 
 /** Either "don't call the server, here's why" or "call it with exactly these arguments". */
@@ -285,6 +303,9 @@ export type PlacementIntent =
  */
 export function placementIntent(input: PlacementIntentInput): PlacementIntent {
   const { piece, nationId, slot, planets, q, r, map, pieces } = input;
+  // A unit is always sent as 0: `place_piece()` ignores facing for units, and sending the bar's
+  // dialled-up value would imply the board stores something it does not.
+  const facing = input.piece?.kind === 'unit' ? 0 : normaliseFacing(input.facing);
 
   if (!nationId) {
     return {
@@ -327,6 +348,7 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
       p_q: q,
       p_r: r,
       p_layer: layerAt(map, q, r),
+      p_facing: facing,
     },
   };
 }

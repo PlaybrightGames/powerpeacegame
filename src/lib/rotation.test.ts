@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_SPIN_DIRECTION,
+  FACING_STEPS,
+  facingRotationY,
+  nextFacing,
   INTERVALS_PER_CYCLE,
   planetAngleAt,
   planetRotationAngle,
@@ -84,5 +87,46 @@ describe('planetAngleAt — now, the future, and paused', () => {
     const a = planetAngleAt(next, paused, 'clockwise');
     expect(a).toBeCloseTo(planetRotationAngle(5, 0.75, 'clockwise'));
     expect(planetAngleAt(next + 999_999, paused, 'clockwise')).toBe(a);
+  });
+});
+
+/**
+ * Facing is a structure's quarter-turn, chosen at placement. The sign convention is shared with
+ * `toThreeRotationY` on purpose: a piece and the planet under it must read as turning the same
+ * way for a growing angle, or a building appears to counter-rotate as its planet spins.
+ */
+describe('facing', () => {
+  it('steps through the four quarter-turns and wraps', () => {
+    expect(nextFacing(0)).toBe(90);
+    expect(nextFacing(90)).toBe(180);
+    expect(nextFacing(180)).toBe(270);
+    expect(nextFacing(270)).toBe(0);
+  });
+
+  it('restarts the cycle from a value that is not a quarter-turn', () => {
+    // A row written before the column existed, or anything unexpected off the wire.
+    expect(nextFacing(45)).toBe(90);
+    expect(nextFacing(-1)).toBe(90);
+    expect(nextFacing(Number.NaN)).toBe(90);
+  });
+
+  it('draws 0 as no rotation at all', () => {
+    // Negation yields -0, which is NOT Object.is-equal to 0 but is the same rotation to three.js.
+    // Asserting the magnitude says what matters without pinning the sign of zero.
+    expect(Math.abs(facingRotationY(0))).toBe(0);
+  });
+
+  it('shares the sign convention of the planet spin', () => {
+    // Both negate: facingRotationY(d) must equal toThreeRotationY of the same angle in radians.
+    for (const deg of FACING_STEPS) {
+      expect(facingRotationY(deg)).toBeCloseTo(toThreeRotationY((deg * Math.PI) / 180), 12);
+    }
+  });
+
+  it('is a true quarter turn, and four of them return to the start', () => {
+    expect(Math.abs(facingRotationY(90))).toBeCloseTo(Math.PI / 2, 12);
+    expect(Math.abs(facingRotationY(180))).toBeCloseTo(Math.PI, 12);
+    const fourSteps = [0, 90, 180, 270].reduce((f) => nextFacing(f), 0);
+    expect(fourSteps).toBe(0);
   });
 });
