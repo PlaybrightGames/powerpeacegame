@@ -2,15 +2,18 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import '../../styles/economyStyles.css';
-import ContractPropose from './ContractPropose';
-import ProposalsInbox from './ProposalsInbox';
 
 /**
- * ContractsAccountant — the "You owe / You're owed" panel: the soft-enforcement accountant surface.
- * Reads the caller's open dues via the my_dues() RPC (SECURITY DEFINER → only your nation's rows; the
- * contract tables have no RLS, so the UI must never read them directly). Treasury dues get a working
- * "Pay now" (contract_pay); resource dues are settled by delivering the resource through the Shipments
- * flow, so here they're shown with guidance rather than a button. Nothing is auto-executed.
+ * ContractsAccountant — the Ledger view of ContractsPanel: "You owe / You're owed".
+ *
+ * Reads open dues through the my_dues() RPC, which folds both sides of every contract into one list
+ * and marks each row debtor/creditor. (The contract tables themselves ARE RLS-scoped and the provider
+ * reads them directly — see ContractsPanel — but that gives four tables to join, not one list.)
+ *
+ * Treasury dues get a working "Pay now" (contract_pay). Resource dues are settled by delivering the
+ * resource through the Shipments flow, so they carry guidance rather than a button — wiring
+ * deliver_for_contract into this panel is still an open question. A creditor can forgive any open due
+ * outright (contract_waive_due). Nothing is ever paid automatically.
  */
 interface Due {
   due_id: number;
@@ -62,6 +65,18 @@ export default function ContractsAccountant() {
     await load();
   };
 
+  const forgive = async (d: Due) => {
+    setBusyId(d.due_id);
+    setError(null);
+    const { error: err } = await supabase.rpc('contract_waive_due', { p_due_id: d.due_id });
+    setBusyId(null);
+    if (err) {
+      setError(err.message);
+      return;
+    }
+    await load();
+  };
+
   const owe = dues.filter((d) => d.role === 'debtor');
   const owed = dues.filter((d) => d.role === 'creditor');
 
@@ -69,9 +84,6 @@ export default function ContractsAccountant() {
   const when = (d: Due) => (d.due_interval == null ? 'payable anytime' : `by interval ${d.due_interval}`);
 
   return (
-   <>
-    <ProposalsInbox />
-    <ContractPropose />
     <section aria-labelledby="accountant-heading" style={{ padding: '1rem', maxWidth: 760 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
         <h2 id="accountant-heading" style={{ margin: 0 }}>Accountant — contract dues</h2>
@@ -126,6 +138,9 @@ export default function ContractsAccountant() {
                     {' — '}contract #{d.contract_id}{d.contract_title ? ` “${d.contract_title}”` : ''}
                   </span>
                   {d.status === 'overdue' && <span style={{ color: '#c0392b', fontWeight: 700 }}>OVERDUE</span>}
+                  <button type="button" onClick={() => forgive(d)} disabled={busyId === d.due_id}>
+                    {busyId === d.due_id ? 'Working…' : 'Forgive'}
+                  </button>
                 </li>
               ))}
             </ul>
@@ -133,6 +148,5 @@ export default function ContractsAccountant() {
         </>
       )}
     </section>
-   </>
   );
 }

@@ -1,0 +1,84 @@
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { axe } from '../../test/axe';
+
+const rpc = vi.fn();
+vi.mock('../../supabaseClient', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
+
+import ContractCard from './ContractCard';
+import type { Contract, ContractDue } from '../../types';
+import type { ClauseRow } from '../../lib/contractClauses';
+
+const contract = (over: Partial<Contract> = {}): Contract => ({
+  id: 41, proposer_nation: 'A', counter_nation: 'B', status: 'active', title: 'Steel mill lease',
+  created_at: '', accepted_at: null, start_interval: 12, end_interval: 21,
+  breached_at: null, breach_reason: null, breached_by: null, ...over,
+});
+
+const due = (over: Partial<ContractDue> = {}): ContractDue => ({
+  id: 1, contract_id: 41, clause_id: null, debtor_nation: 'B', creditor_nation: 'A',
+  kind: 'pay_treasury', resource: null, amount: 40, percent: null, due_interval: 12,
+  status: 'paid', paid_at: null, created_at: '', paid_amount: 40, ...over,
+});
+
+const CLAUSES: ClauseRow[] = [
+  { family: 'grant', kind: 'facility_use', from_nation: 'A', to_nation: 'B', subject_kind: 'facility', subject_id: 318 },
+  { family: 'obligation', kind: 'pay_treasury', from_nation: 'B', to_nation: 'A', amount: 40, schedule: 'per_interval' },
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  rpc.mockResolvedValue({ data: 'Breach declared.', error: null });
+});
+
+const renderCard = (c: Contract, dues: ContractDue[], nation = 'A') =>
+  render(<ContractCard contract={c} clauses={CLAUSES} dues={dues} nationId={nation} nowInterval={18} onChanged={() => {}} />);
+
+describe('ContractCard', () => {
+  it('states the terms in plain English rather than clause jargon', () => {
+    renderCard(contract(), [due()]);
+    expect(screen.getByText('Loan facility #318 to B')).toBeInTheDocument();
+    expect(screen.getByText(/B pays A 40 treasury/)).toBeInTheDocument();
+  });
+
+  it('labels each interval of the payment strip for screen readers, not by colour alone', () => {
+    renderCard(contract(), [due({ id: 1, due_interval: 12, status: 'paid' }), due({ id: 2, due_interval: 16, status: 'overdue' })]);
+    expect(screen.getByText('Interval 12: paid')).toBeInTheDocument();
+    expect(screen.getByText('Interval 16: overdue')).toBeInTheDocument();
+  });
+
+  it('offers Declare breach only when a payment is actually overdue to you', () => {
+    renderCard(contract(), [due({ status: 'paid' })]);
+    expect(screen.queryByRole('button', { name: /Declare breach/ })).not.toBeInTheDocument();
+  });
+
+  it('offers Declare breach once something is overdue, and calls the RPC with the contract id', async () => {
+    renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
+    fireEvent.click(screen.getByRole('button', { name: /Declare breach/ }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_declare_breach', { p_contract_id: 41 }));
+  });
+
+  it('does not offer repossession until a breach has been declared', () => {
+    renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
+    expect(screen.queryByRole('button', { name: /Repossess/ })).not.toBeInTheDocument();
+  });
+
+  it('offers repossession to the lender once breach is declared, and says the deal still runs', () => {
+    renderCard(contract({ breached_at: 't', breached_by: 'B', breach_reason: 'A declared breach over 2 overdue payment(s)' }), [due()]);
+    expect(screen.getByRole('button', { name: /Repossess/ })).toBeInTheDocument();
+    expect(screen.getByText(/still running/)).toBeInTheDocument();
+  });
+
+  it('does not offer repossession to the borrower — they loaned nothing', () => {
+    render(<ContractCard
+      contract={contract({ breached_at: 't', breached_by: 'B' })}
+      clauses={CLAUSES} dues={[due()]} nationId="B" nowInterval={18} onChanged={() => {}}
+    />);
+    expect(screen.queryByRole('button', { name: /Repossess/ })).not.toBeInTheDocument();
+  });
+
+  it('has no axe violations', async () => {
+    const { container } = renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

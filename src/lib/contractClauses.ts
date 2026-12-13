@@ -8,10 +8,17 @@
  * Payment direction: for a GIVE or TRADE-LINK the recipient pays the proposer; for a LOAN the borrower
  * (counterparty) pays the lender (proposer). Nothing here is auto-executed — obligations become tracked
  * dues the accountant handles.
+ *
+ * A loan is paid by flat rent or not at all. The 'output_split' option was dropped from this form on
+ * 2026-12-12 for SIMPLICITY, not because it was broken. An earlier note here said it was never
+ * billed; that was wrong. `process_output_splits` is live, `process_contracts` calls it every
+ * interval, and it prices the cut from `loan_output_estimate` and raises a `pay_resource` due that it
+ * can auto-pay. The SQL is untouched, so restoring the option is a UI change only — the clause
+ * builder and `describeClause` need their `output_split` branches back. See DEFERRED_TODO.md row 1.
  */
 export type Template = 'give' | 'loan' | 'trade_link';
 export type PaySchedule = 'upfront' | 'per_interval' | 'by_interval' | 'open';
-export type LoanPay = 'none' | 'flat_rent' | 'output_split';
+export type LoanPay = 'none' | 'flat_rent';
 export type WorkerMode = 'owner_stays' | 'borrower_staffs';
 
 export interface Clause {
@@ -40,10 +47,6 @@ export interface ProposeForm {
   durationIntervals: number | null;
   workerMode: WorkerMode;
   loanPay: LoanPay;
-  // output split (loan)
-  splitPercent: number | null;
-  splitAuto: boolean;
-  splitToFacility: number | null;
   // flat payment (give/trade-link: whether to attach one; loan flat_rent: always)
   hasPayment: boolean;
   payAsResource: boolean;
@@ -63,9 +66,6 @@ export function defaultForm(): ProposeForm {
     durationIntervals: 5,
     workerMode: 'owner_stays',
     loanPay: 'flat_rent',
-    splitPercent: 20,
-    splitAuto: false,
-    splitToFacility: null,
     hasPayment: false,
     payAsResource: false,
     payResource: 'Steel',
@@ -100,10 +100,6 @@ export function validateForm(f: ProposeForm): string | null {
   if (f.template === 'loan') {
     if (f.durationIntervals == null || f.durationIntervals <= 0) return 'Set a loan duration (intervals).';
     if (f.loanPay === 'flat_rent' && (f.payAmount == null || f.payAmount <= 0)) return 'Set the rent amount.';
-    if (f.loanPay === 'output_split') {
-      if (f.splitPercent == null || f.splitPercent <= 0 || f.splitPercent > 100) return 'Set an output-split percent (1–100).';
-      if (f.splitAuto && f.splitToFacility == null) return 'Choose a facility to receive the auto-paid split.';
-    }
   }
   if ((f.template === 'give' || f.template === 'trade_link') && f.hasPayment && (f.payAmount == null || f.payAmount <= 0)) {
     return 'Set the payment amount (or turn payment off).';
@@ -139,7 +135,6 @@ export function describeClause(c: ClauseRow): string {
     case 'grant:trade_link': return `Open a trade link with ${c.to_nation}`;
     case 'obligation:pay_treasury': return `${c.from_nation} pays ${c.to_nation} ${c.amount} treasury${when ? ` (${when})` : ''}`;
     case 'obligation:pay_resource': return `${c.from_nation} pays ${c.to_nation} ${c.amount} ${c.resource}${when ? ` (${when})` : ''}`;
-    case 'obligation:output_split': return `${c.from_nation} gives ${c.to_nation} ${c.percent}% of facility #${c.subject_id} output${p.auto ? ' (auto)' : ''}`;
     case 'condition:duration': return `Duration: ${p.intervals} intervals`;
     case 'condition:workers': return `Workers: ${p.mode === 'borrower_staffs' ? 'borrower staffs it' : "owner's workers stay"}`;
     default: return `${c.family}: ${c.kind}`;
@@ -159,10 +154,6 @@ export function buildClauses(f: ProposeForm, myNation: string): Clause[] {
     if (f.workerMode === 'borrower_staffs') out.push({ family: 'condition', kind: 'workers', params: { mode: 'borrower_staffs' } });
     if (f.loanPay === 'flat_rent') {
       const p = paymentClause(f.counter, myNation, f); if (p) out.push(p);
-    } else if (f.loanPay === 'output_split' && f.splitPercent != null) {
-      const c: Clause = { family: 'obligation', kind: 'output_split', from_nation: f.counter, to_nation: myNation, subject_kind: 'facility', subject_id: f.subjectId ?? undefined, percent: f.splitPercent };
-      if (f.splitAuto && f.splitToFacility != null) c.params = { auto: true, to_facility: f.splitToFacility };
-      out.push(c);
     }
   } else if (f.template === 'trade_link') {
     out.push({ family: 'grant', kind: 'trade_link', from_nation: myNation, to_nation: f.counter });

@@ -3,7 +3,7 @@ import EconomyDashboard from '../economyDashboard/EconomyDashboard';
 import MilitaryDashboard from '../militaryDashboard/MilitaryDashboard';
 import StoreDashboard from '../storeDashboard/StoreDashboard';
 import StandingsPanel from '../standings/StandingsPanel';
-import ContractsAccountant from '../contracts/ContractsAccountant';
+import ContractsPanel from '../contracts/ContractsPanel';
 import {
   panelForView,
   panelPresentation,
@@ -28,7 +28,7 @@ const PANEL_COMPONENTS: Record<string, React.ComponentType<PanelProps>> = {
   Military: MilitaryDashboard,
   Store: StoreDashboard,
   Standings: StandingsPanel,
-  Contracts: ContractsAccountant,
+  Contracts: ContractsPanel,
 };
 
 interface PanelHostProps {

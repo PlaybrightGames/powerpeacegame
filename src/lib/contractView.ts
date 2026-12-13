@@ -1,0 +1,143 @@
+/**
+ * contractView.ts — PURE read-side logic for the Contracts panel. Kept out of the components so the
+ * grouping, the payment timeline and the breach record are unit-testable and cannot drift.
+ *
+ * The model, in one paragraph: a contract is a bundle of clauses between two nations. An obligation
+ * clause on a `per_interval` schedule raises one `contract_dues` row per interval. A due starts
+ * `pending`, tips to `overdue` the first interval after it was owed (no grace window), and is settled
+ * by paying, or forgiven by the creditor (`waived`). A late payment does NOT end the deal: breach is
+ * declared by the creditor, and repossession is a further, separate choice. See migration
+ * 20261212160000_contract_breach_is_declared.sql.
+ */
+import type { Contract, ContractDue } from '../types';
+
+export type DueState = 'paid' | 'waived' | 'overdue' | 'due' | 'future';
+
+export interface TimelineCell {
+  interval: number;
+  state: DueState;
+}
+
+/** The four buckets the panel's sub-tabs render. A contract appears in exactly one. */
+export interface ContractBuckets {
+  proposalsIn: Contract[];
+  proposalsOut: Contract[];
+  active: Contract[];
+  history: Contract[];
+}
+
+const HISTORY_STATUSES = new Set(['fulfilled', 'expired', 'breached', 'cancelled', 'declined']);
+
+/**
+ * Split a nation's contracts into the panel's four buckets. `proposed` splits by direction so the
+ * inbox only ever shows deals awaiting YOUR answer; anything terminal becomes history.
+ */
+export function bucketContracts(contracts: Contract[], nationId: string | null): ContractBuckets {
+  const out: ContractBuckets = { proposalsIn: [], proposalsOut: [], active: [], history: [] };
+  if (!nationId) return out;
+  for (const c of contracts) {
+    if (c.proposer_nation !== nationId && c.counter_nation !== nationId) continue;
+    if (c.status === 'proposed') {
+      (c.counter_nation === nationId ? out.proposalsIn : out.proposalsOut).push(c);
+    } else if (c.status === 'active') {
+      out.active.push(c);
+    } else if (HISTORY_STATUSES.has(c.status)) {
+      out.history.push(c);
+    }
+  }
+  return out;
+}
+
+/** The other party to a contract, from your side. */
+export function counterparty(c: Contract, nationId: string | null): string {
+  return c.proposer_nation === nationId ? c.counter_nation : c.proposer_nation;
+}
+
+/**
+ * One cell per interval of the contract's term, each carrying how that interval's payment went.
+ * Intervals with no due at all read as 'future' when ahead of now and 'paid' when behind — a term
+ * interval that never raised a due is nothing owed, not something missed.
+ *
+ * The whole term is returned, however long: a player who agrees a 200-interval loan wants to see all
+ * 200. The strip wraps rather than truncating, so the view never silently hides a missed payment.
+ */
+export function paymentTimeline(
+  dues: ContractDue[],
+  startInterval: number | null,
+  endInterval: number | null,
+  nowInterval: number,
+): TimelineCell[] {
+  if (startInterval == null) return [];
+  const last = endInterval ?? Math.max(nowInterval, startInterval);
+  const count = Math.max(0, last - startInterval) + 1;
+  const first = startInterval;
+
+  const byInterval = new Map<number, ContractDue>();
+  for (const d of dues) {
+    if (d.due_interval == null) continue;
+    const seen = byInterval.get(d.due_interval);
+    // An unsettled due wins the cell: it is the one the player must act on.
+    if (!seen || (seen.status === 'paid' || seen.status === 'waived')) byInterval.set(d.due_interval, d);
+  }
+
+  const cells: TimelineCell[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const interval = first + i;
+    const due = byInterval.get(interval);
+    if (!due) {
+      cells.push({ interval, state: interval > nowInterval ? 'future' : 'paid' });
+      continue;
+    }
+    if (due.status === 'paid') cells.push({ interval, state: 'paid' });
+    else if (due.status === 'waived') cells.push({ interval, state: 'waived' });
+    else if (due.status === 'overdue') cells.push({ interval, state: 'overdue' });
+    else cells.push({ interval, state: interval > nowInterval ? 'future' : 'due' });
+  }
+  return cells;
+}
+
+/** How far through its term a contract is, 0–1. Open-ended contracts report 0. */
+export function termProgress(c: Contract, nowInterval: number): number {
+  if (c.start_interval == null || c.end_interval == null) return 0;
+  const span = c.end_interval - c.start_interval;
+  if (span <= 0) return 1;
+  const done = nowInterval - c.start_interval;
+  return Math.min(1, Math.max(0, done / span));
+}
+
+/** Intervals left on the term, or null when open-ended. Never negative. */
+export function intervalsLeft(c: Contract, nowInterval: number): number | null {
+  if (c.end_interval == null) return null;
+  return Math.max(0, c.end_interval - nowInterval);
+}
+
+export interface BreachRecord {
+  /** Contracts where the other nation was named as the defaulter. */
+  theyBroke: Contract[];
+  /** Contracts where YOU were named as the defaulter. */
+  youBroke: Contract[];
+}
+
+/**
+ * Who has broken deals with you, and which you have broken. Reads `breached_by`, which records the
+ * nation the creditor named when declaring — so this is the standing record a nation can point at.
+ */
+export function breachRecord(contracts: Contract[], nationId: string | null): BreachRecord {
+  const rec: BreachRecord = { theyBroke: [], youBroke: [] };
+  if (!nationId) return rec;
+  for (const c of contracts) {
+    if (!c.breached_by) continue;
+    if (c.proposer_nation !== nationId && c.counter_nation !== nationId) continue;
+    if (c.breached_by === nationId) rec.youBroke.push(c);
+    else rec.theyBroke.push(c);
+  }
+  return rec;
+}
+
+/** Open dues on a contract that YOU are owed, i.e. the ones that unlock declaring a breach. */
+export function overdueToMe(dues: ContractDue[], contractId: number, nationId: string | null): ContractDue[] {
+  if (!nationId) return [];
+  return dues.filter(
+    (d) => d.contract_id === contractId && d.status === 'overdue' && d.creditor_nation === nationId,
+  );
+}

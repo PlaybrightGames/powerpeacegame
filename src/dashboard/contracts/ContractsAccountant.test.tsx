@@ -54,6 +54,20 @@ describe('ContractsAccountant', () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_pay', { p_due_id: 1 }));
   });
 
+  it('lets the nation that is OWED forgive a payment outright', async () => {
+    render(<ContractsAccountant />);
+    const btn = await screen.findByRole('button', { name: /Forgive/ });
+    fireEvent.click(btn);
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_waive_due', { p_due_id: 3 }));
+  });
+
+  it('does not offer Forgive on money YOU owe', async () => {
+    render(<ContractsAccountant />);
+    await screen.findByRole('heading', { name: 'You owe' });
+    // DUES has two debtor rows and one creditor row, so exactly one Forgive button.
+    expect(screen.getAllByRole('button', { name: /Forgive/ })).toHaveLength(1);
+  });
+
   it('shows an error when the read RPC fails', async () => {
     rpc.mockImplementationOnce(() => Promise.resolve({ data: null, error: { message: 'boom' } }));
     render(<ContractsAccountant />);

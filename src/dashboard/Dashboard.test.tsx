@@ -33,7 +33,7 @@ vi.mock('./economyDashboard/EconomyDashboard', () => ({ default: () => <div>Econ
 vi.mock('./militaryDashboard/MilitaryDashboard', () => ({ default: () => <div>Military panel</div> }));
 vi.mock('./storeDashboard/StoreDashboard', () => ({ default: () => <div>Store panel</div> }));
 vi.mock('./standings/StandingsPanel', () => ({ default: () => <div>Standings panel</div> }));
-vi.mock('./contracts/ContractsAccountant', () => ({ default: () => <div>Contracts panel</div> }));
+vi.mock('./contracts/ContractsPanel', () => ({ default: () => <div>Contracts panel</div> }));
 vi.mock('./CombatAlert', () => ({ default: () => null }));
 vi.mock('./NotificationWindow', () => ({ NotificationWindow: () => null }));
 // The 3D board cannot render in jsdom; the shell only needs to prove it mounts it.
