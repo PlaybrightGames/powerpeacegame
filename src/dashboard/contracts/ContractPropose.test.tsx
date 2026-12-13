@@ -74,3 +74,17 @@ describe('ContractPropose', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+// A player cannot be offered a deal the game cannot then honour: adjacency-link trading has no UI,
+// so the template that extends it must not appear in the picker. Guards the 2026-12-12 removal
+// against someone re-adding the option without building the feature. See DEFERRED_TODO.md.
+describe('ContractPropose — templates on offer', () => {
+  it('does not offer a trade link, because adjacency linking has no UI to use it', () => {
+    render(<ContractPropose />);
+    const select = screen.getByLabelText('Type') as HTMLSelectElement;
+    const values = [...select.options].map((o) => o.value);
+    expect(values).toContain('give');
+    expect(values).toContain('loan');
+    expect(values).not.toContain('trade_link');
+  });
+});

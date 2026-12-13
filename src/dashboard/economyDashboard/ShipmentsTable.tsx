@@ -6,6 +6,7 @@ import { supabase } from '../../supabaseClient';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { RESOURCE_OPTIONS } from './ManagementActions';
 import { classifyRpcMessage } from '../../lib/rpcStatus';
+import { ShipmentHistory } from './ShipmentHistory';
 
 interface ShippingUnit {
   id: number;          // global_id
@@ -14,7 +15,26 @@ interface ShippingUnit {
   display_name: string;
 }
 
-export function ShipmentsTable() {
+/**
+ * Cargo is moved from the 3D board now — that is where you can see what sits next to what, and a
+ * contract delivery can only offer to settle a debt there. So the three cargo buttons in this
+ * header are HIDDEN (founder, 2026-12-12) while everything worth LOOKING at stays: the active
+ * shipments, the shipping fleet, and the record of completed deliveries.
+ *
+ * Nothing was deleted. Flip this to `true` and the three buttons and their modals come straight
+ * back, untouched. Tracked in DEFERRED_TODO.md.
+ *
+ * "Send Payment" (`pay_nation`) is deliberately NOT hidden: paying another nation is not a board
+ * action, and this is the only place in the app that offers it.
+ */
+const SHOW_CARGO_ACTIONS = false;
+
+/**
+ * `showCargoActions` exists so the hidden flow stays TESTED rather than just undeleted: the suite
+ * renders this with the prop on and keeps exercising Load Cargo, Transfer and Deliver, so the code
+ * behind the flag cannot quietly rot while it is switched off. Production uses the default.
+ */
+export function ShipmentsTable({ showCargoActions = SHOW_CARGO_ACTIONS }: { showCargoActions?: boolean } = {}) {
   const { shipments, shipmentItems, units, facilityTypes, unitTypes, profile, settlements, facilities } = useGameData();
   
   const [activeModal, setActiveModal] = useState<null | 'delivery' | 'payment' | 'transfer' | 'load'>(null);
@@ -160,16 +180,20 @@ const handleTransfer = async (e: React.FormEvent) => {
         className="consumption-header" style={{ display: 'flex', alignItems: 'center', gap: '30px', flexWrap: 'wrap' }}>
         <h3 className="settlement-title" style={{ margin: 0 }}>Active Shipments</h3>
         <span className="sub-text">{shipments.length} Total</span>
-        <button className="btn-primary" onClick={() => setActiveModal('transfer')}>
-          Transfer Units
-        </button>
-        <button className="btn-primary" onClick={() => setActiveModal('delivery')}>
-          Deliver Internationally
-        </button>
+        {showCargoActions && (
+          <>
+            <button className="btn-primary" onClick={() => setActiveModal('transfer')}>
+              Transfer Units
+            </button>
+            <button className="btn-primary" onClick={() => setActiveModal('delivery')}>
+              Deliver Internationally
+            </button>
 
-        <button className="btn-primary" onClick={() => setActiveModal('load')}>
-          Load Cargo
-        </button>
+            <button className="btn-primary" onClick={() => setActiveModal('load')}>
+              Load Cargo
+            </button>
+          </>
+        )}
 
         <button className="btn-primary" onClick={() => setActiveModal('payment')}>
           Send Payment
@@ -183,6 +207,10 @@ const handleTransfer = async (e: React.FormEvent) => {
       </div>
 
       <ShippingFleet />
+
+      {/* The record of what has actually been delivered. Mounting this fetches the game feed (see
+          the note in ShipmentHistory), which is why it lives here rather than on every panel. */}
+      <ShipmentHistory />
 
       {activeModal === 'load' && (
         <div className="modal-overlay">

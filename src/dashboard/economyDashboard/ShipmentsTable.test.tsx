@@ -13,7 +13,9 @@ import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { axe } from '../../test/axe';
 
-vi.mock('../../GameContext', () => ({ useGameData: vi.fn() }));
+// ShipmentsTable now mounts ShipmentHistory, which declares the feed with `useLiveFeed()`. The
+// provider is mocked away here, so a no-op is all this suite needs from it.
+vi.mock('../../GameContext', () => ({ useGameData: vi.fn(), useLiveFeed: () => {} }));
 const mockRpc = vi.fn();
 vi.mock('../../supabaseClient', () => ({
   supabase: { from: vi.fn(), rpc: (...a: unknown[]) => mockRpc(...a) },
@@ -90,7 +92,7 @@ describe('ShippingFleet rendering', () => {
 
   it('lists carrying and idle units with a count', () => {
     mockUseGameData.mockReturnValue(base);
-    render(<ShipmentsTable />);
+    render(<ShipmentsTable showCargoActions />);
     expect(screen.getByRole('heading', { name: 'Shipping Fleet' })).toBeInTheDocument();
     expect(screen.getByText('1 carrying · 1 idle')).toBeInTheDocument();
     expect(screen.getByText(/carrying #12/)).toBeInTheDocument();
@@ -103,19 +105,19 @@ describe('ShippingFleet rendering', () => {
       units: [unit({ global_id: 2, type_id: 2, unit_type: 'Barge', custom_name: 'Old Reliable' })],
       shipments: [],
     });
-    render(<ShipmentsTable />);
+    render(<ShipmentsTable showCargoActions />);
     expect(screen.getByText('Old Reliable')).toBeInTheDocument();
   });
 
   it('renders nothing when the nation has no shipping units', () => {
     mockUseGameData.mockReturnValue({ ...base, units: [], shipments: [] });
-    render(<ShipmentsTable />);
+    render(<ShipmentsTable showCargoActions />);
     expect(screen.queryByRole('heading', { name: 'Shipping Fleet' })).not.toBeInTheDocument();
   });
 
   it('has no WCAG A/AA accessibility violations', async () => {
     mockUseGameData.mockReturnValue(base);
-    const { container } = render(<ShipmentsTable />);
+    const { container } = render(<ShipmentsTable showCargoActions />);
     expect(await axe(container)).toHaveNoViolations();
   });
 });
@@ -149,14 +151,14 @@ describe('Load Cargo — adding another resource to a shipment in flight', () =>
 
   it('shows what the shipment already carries, so the player knows what they are adding to', async () => {
     const user = userEvent.setup();
-    render(<ShipmentsTable />);
+    render(<ShipmentsTable showCargoActions />);
     await user.click(screen.getByRole('button', { name: 'Load Cargo' }));
     expect(screen.getByText(/carrying 400 Steel/)).toBeInTheDocument();
   });
 
   it('calls add_shipment_resource with the shipment, resource, amount and origin pair', async () => {
     const user = userEvent.setup();
-    render(<ShipmentsTable />);
+    render(<ShipmentsTable showCargoActions />);
     await openAndFill(user);
     await user.click(screen.getByRole('button', { name: 'Load onto Shipment' }));
 
@@ -175,7 +177,7 @@ describe('Load Cargo — adding another resource to a shipment in flight', () =>
     // they did not have the stock.
     mockRpc.mockResolvedValue({ data: 'CRITICAL ERROR: Insufficient Fuel. Have: 0, Need: 50.', error: null });
     const user = userEvent.setup();
-    render(<ShipmentsTable />);
+    render(<ShipmentsTable showCargoActions />);
     await openAndFill(user);
     await user.click(screen.getByRole('button', { name: 'Load onto Shipment' }));
 
@@ -185,8 +187,53 @@ describe('Load Cargo — adding another resource to a shipment in flight', () =>
 
   it('has no WCAG A/AA accessibility violations with the modal open', async () => {
     const user = userEvent.setup();
-    const { container } = render(<ShipmentsTable />);
+    const { container } = render(<ShipmentsTable showCargoActions />);
     await user.click(screen.getByRole('button', { name: 'Load Cargo' }));
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// Cargo is moved from the 3D board now, so the three cargo buttons are off by default while the
+// things worth LOOKING at stay. Pins both halves: what is hidden, and what must not be.
+
+// Cargo is moved from the 3D board now, so the three cargo buttons are off by default while the
+// things worth LOOKING at stay. Pins both halves: what is hidden, and what must not be.
+describe('ShipmentsTable — cargo actions hidden by default', () => {
+  const ctx = {
+    shipments: [],
+    shipmentItems: [],
+    units: [],
+    unitTypes: [],
+    facilityTypes: [],
+    settlements: [],
+    facilities: [],
+    settlementTypes: [],
+    nation: { id: 'A' },
+    profile: { role: 'Player' },
+    gameFeed: [],
+    feedHasMore: false,
+    feedLoadingMore: false,
+    loadMoreFeed: vi.fn(),
+  };
+
+  it('offers no cargo buttons, because shipments are handled on the board', () => {
+    mockUseGameData.mockReturnValue(ctx);
+    render(<ShipmentsTable />);
+    expect(screen.queryByRole('button', { name: 'Load Cargo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Transfer Units' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deliver Internationally' })).not.toBeInTheDocument();
+  });
+
+  it('still offers Send Payment — paying a nation is not a board action', () => {
+    mockUseGameData.mockReturnValue(ctx);
+    render(<ShipmentsTable />);
+    expect(screen.getByRole('button', { name: 'Send Payment' })).toBeInTheDocument();
+  });
+
+  it('still shows the active shipments and the delivery record, the point of this tab', () => {
+    mockUseGameData.mockReturnValue(ctx);
+    render(<ShipmentsTable />);
+    expect(screen.getByRole('heading', { name: 'Active Shipments' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Delivery History' })).toBeInTheDocument();
   });
 });

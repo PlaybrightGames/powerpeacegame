@@ -98,6 +98,14 @@ export interface ShipmentPanelProps {
   onSelectChoice: (index: number) => void;
 
   onSend: () => void;
+  /**
+   * Contract debts this exact delivery could pay off, when there are any. Present only on a
+   * `deliver`, and only when the cargo going to that nation actually matches something owed — so
+   * the settle button appears exactly when it means something and is absent the rest of the time.
+   */
+  settle?: { contractIds: number[]; owed: number } | null;
+  /** Deliver AND credit the named contract (`deliver_for_contract`) rather than just unloading. */
+  onSendForContract?: (contractId: number) => void;
   onCancel: () => void;
   status: PlacementStatus | null;
   busy: boolean;
@@ -128,6 +136,8 @@ export function ShipmentPanel({
   selectedChoice,
   onSelectChoice,
   onSend,
+  settle = null,
+  onSendForContract,
   onCancel,
   status,
   busy,
@@ -317,9 +327,38 @@ export function ShipmentPanel({
           </>
         )}
 
-        <button type="button" style={{ ...SEND, ...(canSend ? null : SEND_OFF) }} onClick={onSend} disabled={!canSend}>
-          {busy ? (delivering ? 'Delivering…' : 'Sending…') : delivering ? 'Deliver' : 'Send'}
-        </button>
+        {delivering && settle && settle.contractIds.length > 0 ? (
+          <>
+            <p style={NOTE}>
+              {`You owe this nation ${settle.owed} of what you are carrying.`}
+            </p>
+            {/* One button per contract rather than a picker: there are rarely more than two or
+                three open with the same nation, and a button says what it will do. */}
+            {settle.contractIds.map((id) => (
+              <button
+                key={id}
+                type="button"
+                style={{ ...SEND, ...(canSend ? null : SEND_OFF) }}
+                onClick={() => onSendForContract?.(id)}
+                disabled={!canSend}
+              >
+                {busy ? 'Delivering…' : `Deliver & settle contract #${id}`}
+              </button>
+            ))}
+            <button
+              type="button"
+              style={{ ...SEND, ...SEND_PLAIN, ...(canSend ? null : SEND_OFF) }}
+              onClick={onSend}
+              disabled={!canSend}
+            >
+              {busy ? 'Delivering…' : 'Deliver — not for a contract'}
+            </button>
+          </>
+        ) : (
+          <button type="button" style={{ ...SEND, ...(canSend ? null : SEND_OFF) }} onClick={onSend} disabled={!canSend}>
+            {busy ? (delivering ? 'Delivering…' : 'Sending…') : delivering ? 'Deliver' : 'Send'}
+          </button>
+        )}
 
         {status && (
           <p
@@ -478,3 +517,5 @@ const ADD: React.CSSProperties = {
 };
 
 const SEND_OFF: React.CSSProperties = { background: 'rgba(255,255,255,0.08)', color: TEXT_DIM, cursor: 'not-allowed' };
+/** The "just unload it" twin of SEND: same shape, no accent, so the contract button leads. */
+const SEND_PLAIN: React.CSSProperties = { background: 'rgba(255,255,255,0.10)', color: '#e8e8e8' };

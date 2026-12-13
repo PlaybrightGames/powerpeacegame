@@ -73,7 +73,12 @@ export default function ContractPropose() {
             <select id="tpl" value={form.template} onChange={(e) => set({ template: e.target.value as Template })}>
               <option value="give">Give a facility/unit</option>
               <option value="loan">Loan a facility</option>
-              <option value="trade_link">Trade link</option>
+              {/* "Trade link" is NOT offered (founder, 2026-12-12). It grants cross-nation
+                  adjacency linking, and that feature has no UI at all: `src/lib/linking.ts` is
+                  imported by nothing but its own tests, and neither `auto_transfer_set` nor
+                  `link_transfer_apply` is ever called from the client — so the template could
+                  only promise something a player cannot then use. Everything behind it is
+                  intact: put this option back and it works again. See DEFERRED_TODO.md. */}
             </select>
           </div>
 
@@ -141,33 +146,10 @@ export default function ContractPropose() {
                 <label htmlFor="loanpay">Payment</label>
                 <select id="loanpay" value={form.loanPay} onChange={(e) => set({ loanPay: e.target.value as LoanPay })}>
                   <option value="flat_rent">Flat rent</option>
-                  <option value="output_split">Cut of output</option>
                   <option value="none">No payment</option>
                 </select>
               </div>
 
-              {form.loanPay === 'output_split' && (
-                <>
-                  <div>
-                    <label htmlFor="pct">Owner's cut (%)</label>
-                    <input id="pct" type="number" min={1} max={100} value={form.splitPercent ?? ''} onChange={(e) => set({ splitPercent: e.target.value ? Number(e.target.value) : null })} />
-                  </div>
-                  <div>
-                    <label htmlFor="auto"><input id="auto" type="checkbox" checked={form.splitAuto} onChange={(e) => set({ splitAuto: e.target.checked })} /> Auto-pay the cut each interval</label>
-                  </div>
-                  {form.splitAuto && (
-                    <div>
-                      <label htmlFor="tofac">Receive the cut into</label>
-                      <select id="tofac" value={form.splitToFacility ?? ''} onChange={(e) => set({ splitToFacility: e.target.value ? Number(e.target.value) : null })}>
-                        <option value="">Select a facility…</option>
-                        {myFacilities.map((p: Record<string, unknown>) => (
-                          <option key={String(p.global_id)} value={String(p.global_id)}>{String(p.facility_type)} #{String(p.type_id)}</option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                </>
-              )}
             </>
           )}
 

@@ -189,3 +189,52 @@ describe('AdminPanel host controls', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+// The host tools go through ADMIN-GATED WRAPPERS now (migration 20261212220000). `add_piece` and
+// `add_game_event` are granted to no role at all, because eight interval-clock functions reach them
+// as the owner and a plain is_admin() gate inside them would have broken construction and every
+// scoring event. Calling the bare names from here would fail with "permission denied" in production
+// while every mock in this file happily returns SUCCESS — so the RPC NAME is the thing worth pinning.
+describe('AdminPanel — host tools call the gated wrappers, not the raw internals', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getUser.mockResolvedValue({ data: { user: { id: 'u1' } } });
+    from.mockImplementation((table: string) =>
+      query(table === 'profiles' ? { data: { role: 'Admin' } } : { data: null, error: null }));
+    rpc.mockResolvedValue({ data: 'SUCCESS', error: null });
+    mockUseGameData.mockReturnValue(context());
+  });
+
+  it('awards points through admin_add_game_event, never add_game_event', async () => {
+    render(<AdminPanel />);
+    fireEvent.click(await screen.findByText('Adjust Points'));
+    fireEvent.change(screen.getByLabelText('Nation ID'), { target: { value: 'B' } });
+    fireEvent.change(
+      screen.getByLabelText('Adjustment Amount (Accepts negative values to deduct)'),
+      { target: { value: '5' } },
+    );
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'oil crisis' } });
+    fireEvent.click(screen.getByText('Apply Adjustment'));
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_add_game_event', expect.objectContaining({
+      p_event_type: 'admin_decision', p_custom_pv: true, p_point_value: '5', p_nation: 'B',
+    })));
+    expect(rpc).not.toHaveBeenCalledWith('add_game_event', expect.anything());
+  });
+
+  it('adds pieces through admin_add_piece, never add_piece', async () => {
+    mockUseGameData.mockReturnValue({ ...context(), unitTypes: [{ unit_type: 'Truck' }] });
+    render(<AdminPanel />);
+    fireEvent.click(await screen.findByText('+ Add Piece'));
+    fireEvent.change(screen.getByLabelText('Piece Type'), { target: { value: 'Truck' } });
+    fireEvent.change(screen.getByLabelText('Number of Pieces'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Nation ID'), { target: { value: 'B' } });
+    fireEvent.click(screen.getByText('Confirm'));
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_add_piece', expect.objectContaining({
+      p_piece_type: 'Truck', p_nation_id: 'B',
+    })));
+    expect(rpc).not.toHaveBeenCalledWith('add_piece', expect.anything());
+  });
+});
+

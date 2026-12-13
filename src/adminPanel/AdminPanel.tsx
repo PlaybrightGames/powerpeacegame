@@ -288,7 +288,7 @@ function AdminPanelContent() {
     try {
       const count = parseInt(numPieces, 10);
       if (isNaN(count) || count < 1) throw new Error('Number of pieces must be at least 1');
-      const { data, error: rpcError } = await supabase.rpc('add_piece', { p_piece_type: pieceType, p_num_pieces: count, p_nation_id: nationId });
+      const { data, error: rpcError } = await supabase.rpc('admin_add_piece', { p_piece_type: pieceType, p_num_pieces: count, p_nation_id: nationId });
       if (rpcError) throw new Error(rpcError.message);
       setShowAddModal(false);
       setPieceType('');
@@ -335,7 +335,7 @@ function AdminPanelContent() {
     e.preventDefault();
     setLoading(true);
     try {
-      const { error: rpcError } = await supabase.rpc('add_game_event', { 
+      const { error: rpcError } = await supabase.rpc('admin_add_game_event', { 
         p_event_type: 'admin_decision',
         p_body: 'An admin awarded ' + pointAmount + ' points to nation ' + nationId + '. Reason: "' + customPointMessage + '"',
         p_custom_pv: true,
