@@ -221,6 +221,16 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "most of the model (88.12% of texels)"
+    },
+    {
+      "key": "Command Ship",
+      "display_name": "Command Ship",
+      "kind": "air",
+      "asset_ref": "pieces/command_ship",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (56.37% of texels)"
     }
   ],
   "facility_types": [
@@ -430,6 +440,24 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "36.61% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Solar Power Plant",
+      "display_name": "Solar Power Plant",
+      "asset_ref": "pieces/solar_power_plant",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "a small part of the model (4.67% of texels)"
+    },
+    {
+      "key": "Water Purification Plant",
+      "display_name": "Water Purification Plant",
+      "asset_ref": "pieces/water_purification_plant",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "a small part of the model (1.98% of texels)"
     }
   ],
   "settlement_types": [
@@ -692,6 +720,70 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "part of the model (51.64% of texels)"
+    },
+    {
+      "key": "Missile Satellite + 1 Cruise Missile",
+      "display_name": "Missile Satellite + 1 Cruise Missile",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_cruise_missile_x1",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (63.96% of texels)"
+    },
+    {
+      "key": "Missile Satellite + 2 Cruise Missiles",
+      "display_name": "Missile Satellite + 2 Cruise Missiles",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 2
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_cruise_missile_x2",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (63.76% of texels)"
+    },
+    {
+      "key": "Command Ship + 1 Cruise Missile",
+      "display_name": "Command Ship + 1 Cruise Missile",
+      "host": "Command Ship",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/command_ship_cruise_missile_x1",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (59.94% of texels)"
+    },
+    {
+      "key": "Command Ship + 2 Cruise Missiles",
+      "display_name": "Command Ship + 2 Cruise Missiles",
+      "host": "Command Ship",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 2
+        }
+      ],
+      "asset_ref": "pieces/command_ship_cruise_missile_x2",
+      "added": "2026-12-13",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (61.13% of texels)"
     }
   ]
 }

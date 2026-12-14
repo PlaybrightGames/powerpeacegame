@@ -117,8 +117,8 @@ describe('loadouts', () => {
    */
   const AWAITING_ART = new Set<string>(['Defense Radar']);
 
-  it('ships the fourteen the artist drew', () => {
-    expect(loadouts).toHaveLength(14);
+  it('ships the eighteen the artist drew', () => {
+    expect(loadouts).toHaveLength(18);
   });
 
   it('keeps the owed-art list honest — a key here must really have no art', () => {
