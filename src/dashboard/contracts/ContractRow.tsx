@@ -42,7 +42,7 @@ export default function ContractRow({ contract, clauses, dues, nationId, nowInte
 
   const state = breached ? 'in breach'
     : owedToMe.length > 0 ? 'overdue'
-    : ending ? 'ending requested'
+    : ending ? 'cancellation proposed'
     : 'on track';
   const spine = breached || owedToMe.length > 0 ? '#a33a2d' : ending ? '#8a6d1f' : '#1e6b4f';
   const alarming = breached || owedToMe.length > 0;

@@ -75,6 +75,32 @@ export function rateSummary(clauses: ClauseLike[]): string | null {
   return `${recurring.amount} ${unit}${per}`;
 }
 
+/**
+ * Is this contract simply FINISHED — everything handed over, everything paid, nothing recurring?
+ *
+ * Mirrors public.contract_can_close_as_fulfilled (20261213140000); the server re-checks, so this
+ * only decides whether to offer the button. Each condition rules out a way the contract could still
+ * matter to someone:
+ *   - an open due            -> a nation is still owed
+ *   - a per_interval clause  -> more will be billed; between intervals EVERY rent deal looks settled,
+ *                               so without this either side could close one the moment it paid
+ *   - a facility_use grant   -> something is on loan and has to go back
+ *   - an end_interval        -> a term both nations agreed to is still running
+ * When none apply, closing takes nothing from either nation, which is why it needs no agreement.
+ */
+export function canCloseAsFulfilled(
+  c: Contract,
+  clauses: ClauseLike[],
+  dues: ContractDue[],
+): boolean {
+  if (c.status !== 'active' || c.end_interval != null) return false;
+  const open = dues.some(
+    (d) => d.contract_id === c.id && (d.status === 'pending' || d.status === 'overdue'),
+  );
+  if (open) return false;
+  return !clauses.some((cl) => cl.schedule === 'per_interval' || cl.kind === 'facility_use');
+}
+
 export function counterparty(c: Contract, nationId: string | null): string {
   return c.proposer_nation === nationId ? c.counter_nation : c.proposer_nation;
 }

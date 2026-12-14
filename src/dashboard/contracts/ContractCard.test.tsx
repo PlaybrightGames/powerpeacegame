@@ -91,10 +91,10 @@ describe('ContractCard', () => {
     rpc.mockResolvedValue({ data: 'Request sent.', error: null });
     renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'End by agreement' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Propose cancellation' }));
     expect(screen.getByRole('radio', { name: /still owed/i })).toBeChecked();
 
-    fireEvent.click(screen.getByRole('button', { name: /Ask B to end it/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Send cancellation request to B/ }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_request_end', { p_contract_id: 41, p_forgive_dues: false }));
   });
 
@@ -103,17 +103,17 @@ describe('ContractCard', () => {
     rpc.mockResolvedValue({ data: 'Request sent.', error: null });
     renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
 
-    fireEvent.click(screen.getByRole('button', { name: 'End by agreement' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Propose cancellation' }));
     fireEvent.click(screen.getByRole('radio', { name: /Forgive/i }));
-    fireEvent.click(screen.getByRole('button', { name: /Ask B to end it/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Send cancellation request to B/ }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_request_end', { p_contract_id: 41, p_forgive_dues: true }));
   });
 
   it('spells out the other nation\'s terms before you can accept them', () => {
     renderCard(contract({ end_requested_by: 'B', end_request_forgives: true }), [due()]);
-    expect(screen.getByText(/asks to end this contract early/)).toBeInTheDocument();
+    expect(screen.getByText(/proposes cancelling this contract/)).toBeInTheDocument();
     expect(screen.getByText(/would be forgiven/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Accept and end it/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Accept cancellation/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Refuse' })).toBeInTheDocument();
   });
 
@@ -125,7 +125,7 @@ describe('ContractCard', () => {
   it('accepts on the other nation\'s request', async () => {
     rpc.mockResolvedValue({ data: 'Contract ended by agreement.', error: null });
     renderCard(contract({ end_requested_by: 'B', end_request_forgives: false }), [due()]);
-    fireEvent.click(screen.getByRole('button', { name: /Accept and end it/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Accept cancellation/ }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_respond_end', { p_contract_id: 41, p_accept: true }));
   });
 
@@ -133,12 +133,12 @@ describe('ContractCard', () => {
     renderCard(contract({ end_requested_by: 'A', end_request_forgives: false }), [due()]);
     expect(screen.getByText(/keeps running until B agrees/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Withdraw request/ })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Accept and end it/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Accept cancellation/ })).not.toBeInTheDocument();
   });
 
-  it('offers no second end request while one is already pending', () => {
+  it('offers no second cancellation proposal while one is already pending', () => {
     renderCard(contract({ end_requested_by: 'B' }), [due()]);
-    expect(screen.queryByRole('button', { name: 'End by agreement' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Propose cancellation' })).not.toBeInTheDocument();
   });
 
   it('names the exact piece a clause is about, not just "facility"', () => {
@@ -153,8 +153,41 @@ describe('ContractCard', () => {
   it('has no axe violations, including the end-request form', async () => {
     const { container } = renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
     expect(await axe(container)).toHaveNoViolations();
-    fireEvent.click(screen.getByRole('button', { name: 'End by agreement' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Propose cancellation' }));
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // ── Closing a contract that is simply done (20261213140000) ─────────────
+  const SALE: ClauseRow[] = [
+    { family: 'grant', kind: 'ownership_transfer', from_nation: 'A', to_nation: 'B', subject_kind: 'unit', subject_id: 14, subject_type: 'Truck' },
+    { family: 'obligation', kind: 'pay_treasury', from_nation: 'B', to_nation: 'A', amount: 10, schedule: 'upfront' },
+  ];
+  const renderSale = (dues: ContractDue[]) =>
+    render(<ContractCard contract={contract({ end_interval: null })} clauses={SALE} dues={dues}
+      nationId="A" nowInterval={18} onChanged={() => {}} />);
+
+  it('offers Close as fulfilled once a one-off sale is settled, and says why it needs no agreement', () => {
+    renderSale([due({ status: 'paid' })]);
+    expect(screen.getByRole('button', { name: /Close as fulfilled/ })).toBeInTheDocument();
+    expect(screen.getByText(/needs no agreement/)).toBeInTheDocument();
+  });
+
+  it('closes it via contract_mark_fulfilled', async () => {
+    rpc.mockResolvedValue({ data: 'Contract closed as fulfilled.', error: null });
+    renderSale([due({ status: 'paid' })]);
+    fireEvent.click(screen.getByRole('button', { name: /Close as fulfilled/ }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_mark_fulfilled', { p_contract_id: 41 }));
+  });
+
+  it('does not offer it while a payment is still outstanding', () => {
+    renderSale([due({ id: 9, due_interval: 16, status: 'overdue' })]);
+    expect(screen.queryByRole('button', { name: /Close as fulfilled/ })).not.toBeInTheDocument();
+  });
+
+  // The loan fixture every other test uses is recurring AND lends a facility, so it must never offer it.
+  it('does not offer it for a running loan', () => {
+    renderCard(contract(), [due({ status: 'paid' })]);
+    expect(screen.queryByRole('button', { name: /Close as fulfilled/ })).not.toBeInTheDocument();
   });
 });
 

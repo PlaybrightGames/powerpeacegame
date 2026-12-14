@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  canCloseAsFulfilled,
   rateSummary,
   bucketContracts, counterparty, paymentTimeline, termProgress, intervalsLeft,
   breachRecord, overdueToMe,
@@ -159,6 +160,41 @@ describe('rateSummary', () => {
 
   it('returns null for a pure gift, so the row omits the phrase rather than printing "null"', () => {
     expect(rateSummary([{ family: 'grant', kind: 'ownership_transfer' }])).toBeNull();
+  });
+});
+
+// A one-off sale cannot expire (no term) and cannot be breached (nothing owed), so without this it
+// stays active forever. The rules exist to prove nothing is still at stake.
+describe('canCloseAsFulfilled', () => {
+  const sale = contract({ id: 1, status: 'active', end_interval: null });
+  const paid = (over = {}) => due({ contract_id: 1, status: 'paid', ...over });
+  const GIVE = [{ family: 'grant', kind: 'ownership_transfer' }, { family: 'obligation', kind: 'pay_treasury', amount: 10, schedule: 'upfront' }];
+
+  it('is true for a one-off sale with the goods handed over and the payment made', () => {
+    expect(canCloseAsFulfilled(sale, GIVE, [paid()])).toBe(true);
+  });
+
+  it('is false while a payment is still outstanding', () => {
+    expect(canCloseAsFulfilled(sale, GIVE, [paid({ status: 'overdue' })])).toBe(false);
+  });
+
+  // The important one: between intervals, every rent deal looks settled.
+  it('is false for a recurring contract even when this interval is paid', () => {
+    const rent = [{ family: 'obligation', kind: 'pay_treasury', amount: 40, schedule: 'per_interval' }];
+    expect(canCloseAsFulfilled(sale, rent, [paid()])).toBe(false);
+  });
+
+  it('is false while a facility is still on loan', () => {
+    const loan = [{ family: 'grant', kind: 'facility_use' }];
+    expect(canCloseAsFulfilled(sale, loan, [paid()])).toBe(false);
+  });
+
+  it('is false while an agreed term is still running', () => {
+    expect(canCloseAsFulfilled(contract({ id: 1, end_interval: 40 }), GIVE, [paid()])).toBe(false);
+  });
+
+  it('ignores another contract\'s unpaid dues', () => {
+    expect(canCloseAsFulfilled(sale, GIVE, [due({ contract_id: 99, status: 'overdue' })])).toBe(true);
   });
 });
 

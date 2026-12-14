@@ -61,9 +61,9 @@ describe('ContractRow', () => {
     expect(screen.getByRole('button')).toHaveTextContent('in breach');
   });
 
-  it('says "ending requested" while one nation is waiting on an answer', () => {
+  it('says "cancellation proposed" while one nation is waiting on an answer', () => {
     renderRow(contract({ end_requested_by: 'B' }), [due()]);
-    expect(screen.getByRole('button')).toHaveTextContent('ending requested');
+    expect(screen.getByRole('button')).toHaveTextContent('cancellation proposed');
   });
 
   it('reports its open/closed state to assistive tech, not just with an arrow', () => {

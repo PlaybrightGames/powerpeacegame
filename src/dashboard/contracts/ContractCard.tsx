@@ -3,7 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { describeClause, type ClauseRow } from '../../lib/contractClauses';
 import {
   counterparty, paymentTimeline, termProgress, intervalsLeft, overdueToMe, rateSummary,
-  type DueState,
+  canCloseAsFulfilled, type DueState,
 } from '../../lib/contractView';
 import type { Contract, ContractDue } from '../../types';
 
@@ -73,6 +73,7 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
   const rate = rateSummary(clauses);
   const breached = contract.breached_at != null;
   const iAmLender = clauses.some((c) => c.kind === 'facility_use' && c.from_nation === nationId);
+  const finished = canCloseAsFulfilled(contract, clauses, dues);
 
   const endAsker = contract.end_requested_by ?? null;
   const iAsked = endAsker != null && endAsker === nationId;
@@ -189,7 +190,7 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
       {theyAsked && (
         <div style={{ background: '#1d1a19', border: '1px solid #3a3a3a', borderRadius: 4, padding: '0.6rem 0.7rem', marginBottom: '0.7rem' }}>
           <p style={{ margin: 0, fontSize: '0.82rem' }}>
-            <strong>{endAsker}</strong> asks to end this contract early.{' '}
+            <strong>{endAsker}</strong> proposes cancelling this contract.{' '}
             {contract.end_request_forgives
               ? 'Outstanding payments would be forgiven.'
               : 'Outstanding payments would still be owed.'}
@@ -197,7 +198,7 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.55rem', flexWrap: 'wrap' }}>
             <button type="button" style={BTN_PRIMARY} disabled={busy != null}
               onClick={() => call('contract_respond_end', 'Accept', { p_accept: true })}>
-              {busy === 'contract_respond_end' ? 'Working…' : 'Accept and end it'}
+              {busy === 'contract_respond_end' ? 'Working…' : 'Accept cancellation'}
             </button>
             <button type="button" style={BTN} disabled={busy != null}
               onClick={() => call('contract_respond_end', 'Refuse', { p_accept: false })}>
@@ -210,7 +211,7 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
       {iAsked && (
         <div style={{ background: '#1a1a1a', border: '1px solid #2d2d2d', borderRadius: 4, padding: '0.6rem 0.7rem', marginBottom: '0.7rem' }}>
           <p className="sub-text" style={{ margin: 0, fontSize: '0.8rem' }}>
-            You asked to end this contract{contract.end_request_forgives ? ', forgiving what is owed' : ', with what is owed still standing'}.
+            You proposed cancelling this contract{contract.end_request_forgives ? ', forgiving what is owed' : ', with what is owed still standing'}.
             It keeps running until {other} agrees.
           </p>
           <button type="button" style={{ ...BTN, marginTop: '0.5rem' }} disabled={busy != null}
@@ -238,9 +239,9 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
           <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.55rem', flexWrap: 'wrap' }}>
             <button type="button" style={BTN_PRIMARY} disabled={busy != null}
               onClick={() => call('contract_request_end', 'Request', { p_forgive_dues: forgives })}>
-              {busy === 'contract_request_end' ? 'Sending…' : `Ask ${other} to end it`}
+              {busy === 'contract_request_end' ? 'Sending…' : `Send cancellation request to ${other}`}
             </button>
-            <button type="button" style={BTN} onClick={() => setAsking(false)}>Keep the contract</button>
+            <button type="button" style={BTN} onClick={() => setAsking(false)}>Never mind</button>
           </div>
         </div>
       )}
@@ -256,10 +257,24 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
             {busy === 'contract_repossess' ? 'Working…' : 'Repossess what I loaned'}
           </button>
         )}
+        {/* A one-off exchange that has completed has no other way out: it cannot expire (no term)
+            and cannot be breached (nothing owed), so without this it stays active forever. */}
+        {finished && (
+          <button type="button" style={BTN_PRIMARY} disabled={busy != null}
+            onClick={() => call('contract_mark_fulfilled', 'Close')}>
+            {busy === 'contract_mark_fulfilled' ? 'Closing…' : 'Close as fulfilled'}
+          </button>
+        )}
         {!endAsker && !asking && (
-          <button type="button" style={BTN} onClick={() => setAsking(true)}>End by agreement</button>
+          <button type="button" style={BTN} onClick={() => setAsking(true)}>Propose cancellation</button>
         )}
       </div>
+
+      {finished && (
+        <p className="sub-text" style={{ margin: '0.5rem 0 0' }}>
+          Everything in this contract has been settled — closing it needs no agreement.
+        </p>
+      )}
 
       {breached && (
         <p className="sub-text" style={{ margin: '0.5rem 0 0', fontSize: '0.78rem' }}>
