@@ -73,6 +73,9 @@ import { CellPaintPanel } from './CellPaintPanel';
 import { CellLabelOverlay } from './CellLabelOverlay';
 import { useCellPainting, type SlotInfo } from './useCellPainting';
 import { withLabels, labelKey, type LabelSet } from '../lib/cellLabels';
+import LinkLineLayer, { LinkHintOverlay } from './LinkLineLayer';
+import { linkPreview, type StoredLink } from './linkLines';
+import { useLinks } from './useLinks';
 import { chosenColorsFrom } from '../lib/nationPalette';
 import type { PaintLayer } from '../lib/cellPaint';
 import { ShipmentPanel, cargoLineReady, type CargoLine } from './ShipmentPanel';
@@ -582,10 +585,19 @@ interface TileInteract {
   gameNow: () => number;
   /** The host's painted labels, drawn over the planet while painting. Null otherwise. */
   paintOverlay?: { labels: LabelSet; layer: PaintLayer; colors: Readonly<Record<string, string>> } | null;
+  /**
+   * The stored trading links on THIS planet. Drawn as a line between the joined cells — the whole UI
+   * for linking lives on the board, not on the piece cards (founder, 2026-12-14).
+   */
+  links?: readonly StoredLink[];
+  /** Cells to glow while a piece is being positioned: what it could link to. */
+  linkHint?: { cells: { q: number; r: number }[]; atCapacity: boolean } | null;
 }
 
 /** A single spinning tile: the planet + its live pieces (moving ones driving their routes), all clickable. */
 function Tile({
+  links,
+  linkHint,
   tile,
   position,
   interval,
@@ -698,6 +710,21 @@ function Tile({
             selected={routePreviewSelected}
             cruise={routePreviewCruise}
             ends={routePreviewEnds}
+          />
+        )}
+        {linkHint && (
+          <LinkHintOverlay
+            cells={linkHint.cells}
+            cellPos={(q: number, r: number) => cellPos(planet, q, r)}
+            cellSize={CELL}
+            atCapacity={linkHint.atCapacity}
+          />
+        )}
+        {links && links.length > 0 && (
+          <LinkLineLayer
+            links={links}
+            pieces={live.filter((p) => p.kind !== 'unit')}
+            cellPos={(q: number, r: number) => cellPos(planet, q, r)}
           />
         )}
         {paintOverlay && (
@@ -1141,6 +1168,16 @@ function BoardScene() {
     return overlay ? { ...overlay, colors: chosenColors } : null;
   };
 
+  // ── Stored trading links ────────────────────────────────────────────────────
+  // Drawn as a line between the joined cells. A handful of rows, read once per board load, so this
+  // is nothing like the per-interval traffic the free tier has to watch.
+  // `refresh` is part of the hook's API for when the chooser control lands; nothing calls it yet.
+  const { linksFor, linkOf } = useLinks();
+  const planetIdForSlot = useCallback(
+    (slot: number) => dbPlanets.find((pl) => pl.slot === slot)?.planet_id ?? '',
+    [dbPlanets],
+  );
+
   // ── Placement (a real DB write) ─────────────────────────────────────────────
   // The player picks one of their own unplaced rows, then clicks a cell. Nothing about the
   // placed piece is kept in local state: `place_piece()` writes the row, realtime refetches
@@ -1490,6 +1527,38 @@ function BoardScene() {
   // the next refetch, and a stale key simply resolves to "nothing selected".
   const selected = placeable.find((p) => p.key === selectedKey) ?? null;
 
+  /** Cells to glow while a piece is being positioned, and whether they are all in full links. */
+  const [linkHint, setLinkHint] = useState<{ slot: number; cells: { q: number; r: number }[]; atCapacity: boolean } | null>(null);
+
+  /**
+   * What linking a piece on this cell would mean. Advice only -- placement never fails for link
+   * reasons; linking is a separate act afterwards and `link_set` is what enforces the cap.
+   *
+   * Only category, nation, planet and the cell matter to the rule since it was widened, so the
+   * LinkPiece built here carries no resources and no factory flag: they would be dead weight, and
+   * inventing them would imply the rule still reads them.
+   */
+  const linkHintFor = useCallback(
+    (slot: number, q: number, r: number) => {
+      const planetId = planetIdForSlot(slot);
+      const asLink = (kind: string, id: number, nation: string | null, cq: number, cr: number) => ({
+        id,
+        category: kind === 'settlement' ? ('settlement' as const) : ('facility' as const),
+        typeName: '',
+        nationId: nation ?? '',
+        planetId,
+        q: cq,
+        r: cr,
+      });
+      const others = (liveBySlot[slot] ?? [])
+        .filter((pc) => pc.kind !== 'unit' && pc.nationId === nationId)
+        .map((pc) => asLink(pc.kind, pc.globalId, pc.nationId, pc.q, pc.r));
+      const ghost = asLink(String(selected?.kind ?? 'facility'), -1, nationId ?? '', q, r);
+      return linkPreview(ghost, others, (piece) => linkOf(piece.category, Number(piece.id)));
+    },
+    [liveBySlot, nationId, selected, planetIdForSlot, linkOf],
+  );
+
   // A pending placement describes ONE chosen piece being placed on a running board. Change the
   // piece, leave placing, or have the board pause under you, and what is drawn no longer says what
   // confirming would do — so it goes. (`shouldDropPending` holds the rule and its tests.)
@@ -1554,7 +1623,11 @@ function BoardScene() {
       setStatus(intent.status);
       return;
     }
-    setStatus(null);
+    const hint = linkHintFor(slot, q, r);
+    setLinkHint({ slot, cells: hint.highlight, atCapacity: hint.atCapacity });
+    // A full link is worth saying out loud; having nothing to link to is not, since most placements
+    // are nowhere near another piece and a notice every time would be noise.
+    setStatus(hint.atCapacity ? { tone: 'notice', message: hint.refusal ?? '' } : null);
     setPending((current) =>
       current ? movePlacement(current, slot, q, r) : selected ? beginPlacement(selected, slot, q, r) : null,
     );
@@ -2520,6 +2593,8 @@ function BoardScene() {
               routePreviewCruise={routePreviewCruise}
               gameNow={gameNow}
               paintOverlay={paintOverlayFor(tile.slot)}
+              links={linksFor(planetIdForSlot(tile.slot))}
+              linkHint={linkHint && linkHint.slot === tile.slot ? linkHint : null}
               {...clock}
             />
           );

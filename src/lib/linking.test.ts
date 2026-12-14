@@ -7,6 +7,9 @@ import {
   isFactoryType,
   facilityResources,
   type LinkPiece,
+  MAX_LINK_MEMBERS,
+  linkAtCapacity,
+  linkRefusal,
 } from './linking';
 
 // Piece builders — default to adjacent (cells (0,0) and (1,0), distance 1), same nation & planet.
@@ -91,17 +94,6 @@ describe('canLink — type rules', () => {
     expect(canLink(base, at(facility({ typeName: 'Military Base', resources: [] })))).toBe(true);
   });
 
-  it('different-type facilities link iff they share a resource', () => {
-    const oilWell = facility(); // Oil
-    const refinery = at(facility({ typeName: 'Oil Refinery', resources: ['Fuel', 'Oil'] }));
-    expect(canLink(oilWell, refinery)).toBe(true); // share Oil
-
-    const solar = at(facility({ typeName: 'Solar Power Plant', resources: ['Energy'] }));
-    expect(canLink(oilWell, solar)).toBe(false); // Oil vs Energy
-
-    const farm = at(facility({ typeName: 'Crop Field', resources: ['Food'] }));
-    expect(canLink(oilWell, farm)).toBe(false); // Oil vs Food
-  });
 
   it('supply chains link via output↔input (coal mine → coal power plant)', () => {
     const coalMine = facility({ typeName: 'Coal Mine', resources: ['Coal'] });
@@ -115,11 +107,6 @@ describe('canLink — type rules', () => {
     expect(canLink(solar, nuclear)).toBe(true); // share Energy — a known/accepted consequence
   });
 
-  it('regular facilities with no shared resource and different types do not link', () => {
-    const base = facility({ typeName: 'Military Base', resources: [] });
-    const research = at(facility({ typeName: 'Tier I Research Station', resources: [] }));
-    expect(canLink(base, research)).toBe(false);
-  });
 });
 
 describe('cross-nation trade-link', () => {
@@ -202,5 +189,55 @@ describe('cluster', () => {
     const net = clusterContaining(a, [a, b, lone]);
     expect(new Set(net.map((p) => p.id))).toEqual(new Set(['a', 'b']));
     expect(clusterContaining(lone, [a, b, lone]).map((p) => p.id)).toEqual(['z']);
+  });
+});
+
+// ── The rule as widened on 2026-12-14 ────────────────────────────────────────
+// Two plain facilities used to need a shared type or a shared resource. The founder dropped that;
+// the 3-piece cap is what stops the board turning into one big network instead.
+describe('canLink — any adjacent pair, since the resource rule was dropped', () => {
+  const fac = (q: number, typeName: string, resources: string[] = []): LinkPiece => ({
+    id: q, category: 'facility', typeName, nationId: 'A', planetId: 'p', q, r: 0,
+    isFactory: false, resources,
+  });
+
+  it('links two facilities that share neither type nor resource', () => {
+    expect(canLink(fac(0, 'Oil Well', ['Oil']), fac(1, 'Farm', ['Food']))).toBe(true);
+  });
+
+  it('links two facilities with no resources at all', () => {
+    expect(canLink(fac(0, 'Oil Well'), fac(1, 'Farm'))).toBe(true);
+  });
+
+  it('still refuses them when they are not neighbours', () => {
+    expect(canLink(fac(0, 'Oil Well'), fac(3, 'Farm'))).toBe(false);
+  });
+
+  it('still refuses two settlements', () => {
+    const town = (q: number): LinkPiece => ({
+      id: q, category: 'settlement', typeName: 'City', nationId: 'A', planetId: 'p', q, r: 0,
+    });
+    expect(canLink(town(0), town(1))).toBe(false);
+  });
+});
+
+describe('the 3-piece cap', () => {
+  it('reports capacity at MAX_LINK_MEMBERS, not before', () => {
+    expect(MAX_LINK_MEMBERS).toBe(3);
+    expect(linkAtCapacity(2)).toBe(false);
+    expect(linkAtCapacity(3)).toBe(true);
+    expect(linkAtCapacity(4)).toBe(true); // defensive: never report a full link as joinable
+  });
+
+  it('explains a full link rather than silently refusing', () => {
+    expect(linkRefusal(3, 2)).toMatch(/already holds 3 pieces/);
+  });
+
+  it('explains having nothing to link to, which is a different problem', () => {
+    expect(linkRefusal(0, 0)).toMatch(/neighbouring cells/);
+  });
+
+  it('says nothing when the piece can simply join', () => {
+    expect(linkRefusal(2, 1)).toBeNull();
   });
 });

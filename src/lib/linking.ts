@@ -12,8 +12,8 @@
  *
  * Founder rules (2026-08-11):
  *   - Factory  → links to any factory, any facility, any settlement (a hub).
- *   - Facility → links to same-nation settlements, factories, and facilities of the SAME type OR that
- *                share a resource (its {output, input} tokens intersect).
+ *   - Facility → links to any adjacent settlement or facility (the same-type / shared-resource
+ *                restriction was dropped 2026-12-14).
  *   - Settlement → never links to another settlement.
  *   - Same nation, OR two nations holding an active trade_link contract clause — the cross-nation
  *     case the founder wanted, gated on the contract layer as designed. See the `tradeLink`
@@ -76,14 +76,10 @@ export function areAdjacent(a: LinkPiece, b: LinkPiece): boolean {
   return d === 1;
 }
 
-/** Do two facilities share at least one resource token? */
-function resourcesIntersect(a?: readonly string[], b?: readonly string[]): boolean {
-  if (!a || !b || a.length === 0 || b.length === 0) return false;
-  const set = new Set(a);
-  return b.some((t) => set.has(t));
-}
-
-const isFactory = (p: LinkPiece): boolean => p.category === 'facility' && p.isFactory === true;
+// `resourcesIntersect` and an `isFactory` helper lived here until 2026-12-14. The widened rule asks
+// neither question — any two adjacent pieces may link — so they went with it. `isFactoryType` and
+// `facilityResources` are still exported: `linkable_pieces` carries both columns and callers build
+// LinkPiece from them.
 
 /** Options for the link rule. Pure: the caller supplies live state (active trade-links) as a predicate. */
 export interface LinkOptions {
@@ -105,17 +101,41 @@ export function canLink(a: LinkPiece, b: LinkPiece, opts: LinkOptions = {}): boo
   if (a.nationId !== b.nationId && !(opts.tradeLink?.(a.nationId, b.nationId) ?? false)) return false;
   if (!areAdjacent(a, b)) return false;
 
-  // Two settlements never link.
+  // Two settlements never link: settlements trade through a facility.
   if (a.category === 'settlement' && b.category === 'settlement') return false;
 
-  // A factory is a hub: it links to any facility, settlement, or other factory.
-  if (isFactory(a) || isFactory(b)) return true;
+  // Everything else adjacent may link. Until 2026-12-14 two plain facilities also had to share a
+  // type or a resource — an oil well could not feed a farm. The founder removed that ("they should
+  // be allowed to link to other resource types too"), which is only safe because a link is now
+  // capped at MAX_LINK_MEMBERS and chosen rather than derived from position.
+  return true;
+}
 
-  // Neither is a factory. A facility always links to a settlement.
-  if (a.category === 'settlement' || b.category === 'settlement') return true;
+/**
+ * The most pieces one link may hold (founder, 2026-12-14): "only 3 things should be allowed to link,
+ * no matter what the neighbours are".
+ *
+ * This is a cap on the GROUP, not on how many of its six sides a piece may use. It is also why links
+ * are stored rather than derived — four eligible neighbours in a row give no way to tell which three
+ * are linked, so the player chooses and the choice is kept. Mirrored by `link_set` in SQL.
+ */
+export const MAX_LINK_MEMBERS = 3;
 
-  // Both are regular facilities: link if same type, or their resource sets intersect.
-  return a.typeName === b.typeName || resourcesIntersect(a.resources, b.resources);
+/** True when a link is full and cannot take another piece. */
+export function linkAtCapacity(memberCount: number): boolean {
+  return memberCount >= MAX_LINK_MEMBERS;
+}
+
+/**
+ * Why a piece cannot join this link, or `null` when it can. The board shows this while a piece is
+ * being positioned, through the same status strip that reports an occupied cell.
+ */
+export function linkRefusal(memberCount: number, eligibleNeighbours: number): string | null {
+  if (eligibleNeighbours === 0) return 'Nothing here to link to — a link needs neighbouring cells.';
+  if (linkAtCapacity(memberCount)) {
+    return `That link already holds ${MAX_LINK_MEMBERS} pieces, which is the limit.`;
+  }
+  return null;
 }
 
 /**
