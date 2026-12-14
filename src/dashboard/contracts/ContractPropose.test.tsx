@@ -6,10 +6,20 @@ import { axe } from '../../test/axe';
 vi.mock('../../GameContext', () => ({ useGameData: vi.fn() }));
 
 const rpc = vi.fn();
+// `from` used to ignore its argument, so these tests passed whichever table the component read —
+// which is how it shipped reading `nation`, a table RLS limits to your own row. The table name is
+// now recorded and asserted.
+const { from, rows } = vi.hoisted(() => ({
+  from: vi.fn(),
+  rows: { current: [{ id: 'A' }, { id: 'B' }] as { id: string }[] },
+}));
 vi.mock('../../supabaseClient', () => ({
   supabase: {
     rpc: (...a: unknown[]) => rpc(...a),
-    from: () => ({ select: () => Promise.resolve({ data: [{ id: 'A' }, { id: 'B' }], error: null }) }),
+    from: (table: string) => {
+      from(table);
+      return { select: () => Promise.resolve({ data: rows.current, error: null }) };
+    },
   },
 }));
 
@@ -25,9 +35,29 @@ beforeEach(() => {
     units: [{ global_id: 8001, unit_type: 'Truck', type_id: 1 }],
   });
   rpc.mockResolvedValue({ data: 42, error: null });
+  rows.current = [{ id: 'A' }, { id: 'B' }];
 });
 
 describe('ContractPropose', () => {
+  // THE REGRESSION. `public.nation` carries every nation's treasury/income/points, so its single
+  // RLS policy scopes SELECT to `id = your own nation`. Reading it returns exactly one row — your
+  // own — which the component then filters out, leaving the picker permanently empty for every
+  // player in every game state. `nation_scores` is the narrow view that is actually readable.
+  it('reads the nation_scores view, never the RLS-scoped nation table', async () => {
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    expect(from).toHaveBeenCalledWith('nation_scores');
+    expect(from).not.toHaveBeenCalledWith('nation');
+  });
+
+  // An empty dropdown looks exactly like the bug above. It has to say which it is.
+  it('says so when there is genuinely no one to contract with, instead of showing an empty list', async () => {
+    rows.current = [{ id: 'A' }];
+    render(<ContractPropose />);
+    expect(await screen.findByText(/no other nation to contract with/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Counterparty')).toBeDisabled();
+  });
+
   it('loads counterparties (excluding my own nation)', async () => {
     render(<ContractPropose />);
     expect(await screen.findByRole('option', { name: 'B' })).toBeInTheDocument();

@@ -11,13 +11,27 @@ import {
  * ContractPropose — the proposal form. Three templates (Give / Loan / Trade-link) map to one contract via
  * the pure buildClauses() helper, then contract_propose(). The counterparty is notified (no inbox — the
  * existing notification system carries the proposal). Reads my own pieces from useGameData; fetches the
- * nation list for the counterparty picker.
+ * nation list for the counterparty picker from the nation_scores view (see loadNations for why
+ * it cannot read the nation table).
  */
 const RESOURCES = [
   'Energy', 'Gas', 'Coal', 'Fuel', 'Water', 'Food', 'Oxygen', 'Steel', 'Aluminum', 'Copper',
   'Platinum', 'Titanium', 'Gold', 'Diamond', 'Uranium', 'Oil', 'Methane',
   'Copper Ore', 'Gold Ore', 'Iron Ore', 'Aluminum Ore', 'Titanium Ore', 'Platinum Ore', 'Uranium Ore',
 ];
+
+const LABEL: React.CSSProperties = {
+  display: 'block', fontSize: '0.72rem', color: '#8a8a8a', marginBottom: 3,
+};
+const CONTROL: React.CSSProperties = {
+  width: '100%', maxWidth: 340, background: '#1a1a1a', border: '1px solid #3a3a3a',
+  color: 'inherit', borderRadius: 4, padding: '0.4rem 0.5rem', font: 'inherit', fontSize: '0.85rem',
+};
+const CHECK_LABEL: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.85rem' };
+const BTN_PRIMARY: React.CSSProperties = {
+  background: '#3b7dd8', border: '1px solid #3b7dd8', color: '#fff',
+  borderRadius: 4, padding: '0.45rem 0.9rem', fontSize: '0.85rem', cursor: 'pointer',
+};
 
 export default function ContractPropose() {
   const { nationId, facilities, units } = useGameData();
@@ -29,9 +43,20 @@ export default function ContractPropose() {
 
   const set = (patch: Partial<ProposeForm>) => setForm((f) => ({ ...f, ...patch }));
 
+  // Reads nation_scores, NOT the nation table. `nation` carries every nation's economics
+  // (treasury, income, points), so its one RLS policy scopes SELECT to your own row — a player
+  // reading it gets exactly one nation back, their own, which this then filters out. The picker was
+  // therefore empty for everyone, in every game state. `nation_scores` is a non-security_invoker
+  // view over all 26 nations exposing only id/points/active, already granted to `authenticated`,
+  // and is the same narrow-view pattern the board uses with board_pieces.
   const loadNations = useCallback(async () => {
-    const { data } = await supabase.from('nation').select('id');
-    setNations((data ?? []).map((r: { id: string }) => r.id).filter((id) => id !== nationId));
+    const { data } = await supabase.from('nation_scores').select('id');
+    setNations(
+      (data ?? [])
+        .map((r: { id: string }) => r.id)
+        .filter((id) => id !== nationId)
+        .sort(),
+    );
   }, [nationId]);
 
   useEffect(() => { loadNations(); }, [loadNations]);
@@ -69,8 +94,8 @@ export default function ContractPropose() {
       <form onSubmit={submit}>
         <div style={{ display: 'grid', gap: '0.75rem' }}>
           <div>
-            <label htmlFor="tpl">Type</label>
-            <select id="tpl" value={form.template} onChange={(e) => set({ template: e.target.value as Template })}>
+            <label style={LABEL} htmlFor="tpl">Type</label>
+            <select style={CONTROL} id="tpl" value={form.template} onChange={(e) => set({ template: e.target.value as Template })}>
               <option value="give">Give a facility/unit</option>
               <option value="loan">Loan a facility</option>
               {/* "Trade link" is NOT offered (founder, 2026-12-12). It grants cross-nation
@@ -83,31 +108,38 @@ export default function ContractPropose() {
           </div>
 
           <div>
-            <label htmlFor="counter">Counterparty</label>
-            <select id="counter" value={form.counter} onChange={(e) => set({ counter: e.target.value })}>
-              <option value="">Select a nation…</option>
+            <label style={LABEL} htmlFor="counter">Counterparty</label>
+            <select style={CONTROL} id="counter" value={form.counter} onChange={(e) => set({ counter: e.target.value })} disabled={nations.length === 0}>
+              <option value="">{nations.length === 0 ? 'No other nation yet' : 'Select a nation…'}</option>
               {nations.map((n) => <option key={n} value={n}>{n}</option>)}
             </select>
+            {/* An empty dropdown is indistinguishable from a broken one, which is exactly how the
+                RLS bug above presented. Say which it is. */}
+            {nations.length === 0 && (
+              <p className="sub-text" style={{ margin: '0.3rem 0 0', fontSize: '0.75rem' }}>
+                There is no other nation to contract with yet.
+              </p>
+            )}
           </div>
 
           <div>
-            <label htmlFor="title">Title (optional)</label>
-            <input id="title" type="text" value={form.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Copper mine loan" />
+            <label style={LABEL} htmlFor="title">Title (optional)</label>
+            <input style={CONTROL} id="title" type="text" value={form.title} onChange={(e) => set({ title: e.target.value })} placeholder="e.g. Copper mine loan" />
           </div>
 
           {/* GIVE: pick a piece */}
           {form.template === 'give' && (
             <>
               <div>
-                <label htmlFor="givekind">Piece type</label>
-                <select id="givekind" value={form.subjectKind} onChange={(e) => set({ subjectKind: e.target.value as 'facility' | 'unit', subjectId: null })}>
+                <label style={LABEL} htmlFor="givekind">Piece type</label>
+                <select style={CONTROL} id="givekind" value={form.subjectKind} onChange={(e) => set({ subjectKind: e.target.value as 'facility' | 'unit', subjectId: null })}>
                   <option value="facility">Facility</option>
                   <option value="unit">Unit</option>
                 </select>
               </div>
               <div>
-                <label htmlFor="givepiece">Piece to give</label>
-                <select id="givepiece" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
+                <label style={LABEL} htmlFor="givepiece">Piece to give</label>
+                <select style={CONTROL} id="givepiece" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">Select…</option>
                   {(form.subjectKind === 'facility' ? myFacilities : myUnits).map((p: Record<string, unknown>) => (
                     <option key={String(p.global_id)} value={String(p.global_id)}>
@@ -123,8 +155,8 @@ export default function ContractPropose() {
           {form.template === 'loan' && (
             <>
               <div>
-                <label htmlFor="loanfac">Facility to loan</label>
-                <select id="loanfac" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
+                <label style={LABEL} htmlFor="loanfac">Facility to loan</label>
+                <select style={CONTROL} id="loanfac" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">Select…</option>
                   {myFacilities.map((p: Record<string, unknown>) => (
                     <option key={String(p.global_id)} value={String(p.global_id)}>{String(p.facility_type)} #{String(p.type_id)}</option>
@@ -132,19 +164,19 @@ export default function ContractPropose() {
                 </select>
               </div>
               <div>
-                <label htmlFor="dur">Duration (intervals)</label>
-                <input id="dur" type="number" min={1} value={form.durationIntervals ?? ''} onChange={(e) => set({ durationIntervals: e.target.value ? Number(e.target.value) : null })} />
+                <label style={LABEL} htmlFor="dur">Duration (intervals)</label>
+                <input style={CONTROL} id="dur" type="number" min={1} value={form.durationIntervals ?? ''} onChange={(e) => set({ durationIntervals: e.target.value ? Number(e.target.value) : null })} />
               </div>
               <div>
-                <label htmlFor="workers">Workers</label>
-                <select id="workers" value={form.workerMode} onChange={(e) => set({ workerMode: e.target.value as WorkerMode })}>
+                <label style={LABEL} htmlFor="workers">Workers</label>
+                <select style={CONTROL} id="workers" value={form.workerMode} onChange={(e) => set({ workerMode: e.target.value as WorkerMode })}>
                   <option value="owner_stays">My workers stay & operate it</option>
                   <option value="borrower_staffs">Borrower staffs it (I reclaim my workers)</option>
                 </select>
               </div>
               <div>
-                <label htmlFor="loanpay">Payment</label>
-                <select id="loanpay" value={form.loanPay} onChange={(e) => set({ loanPay: e.target.value as LoanPay })}>
+                <label style={LABEL} htmlFor="loanpay">Payment</label>
+                <select style={CONTROL} id="loanpay" value={form.loanPay} onChange={(e) => set({ loanPay: e.target.value as LoanPay })}>
                   <option value="flat_rent">Flat rent</option>
                   <option value="none">No payment</option>
                 </select>
@@ -156,7 +188,7 @@ export default function ContractPropose() {
           {/* GIVE / TRADE-LINK optional payment toggle */}
           {(form.template === 'give' || form.template === 'trade_link') && (
             <div>
-              <label htmlFor="haspay"><input id="haspay" type="checkbox" checked={form.hasPayment} onChange={(e) => set({ hasPayment: e.target.checked })} /> They pay me</label>
+              <label style={CHECK_LABEL} htmlFor="haspay"><input id="haspay" type="checkbox" checked={form.hasPayment} onChange={(e) => set({ hasPayment: e.target.checked })} /> They pay me</label>
             </div>
           )}
 
@@ -165,23 +197,23 @@ export default function ContractPropose() {
             <fieldset style={{ display: 'grid', gap: '0.5rem', border: '1px solid #333', padding: '0.75rem' }}>
               <legend>Payment</legend>
               <div>
-                <label htmlFor="payasres"><input id="payasres" type="checkbox" checked={form.payAsResource} onChange={(e) => set({ payAsResource: e.target.checked })} /> Pay in a resource (else treasury)</label>
+                <label style={CHECK_LABEL} htmlFor="payasres"><input id="payasres" type="checkbox" checked={form.payAsResource} onChange={(e) => set({ payAsResource: e.target.checked })} /> Pay in a resource (else treasury)</label>
               </div>
               {form.payAsResource && (
                 <div>
-                  <label htmlFor="payres">Resource</label>
-                  <select id="payres" value={form.payResource} onChange={(e) => set({ payResource: e.target.value })}>
+                  <label style={LABEL} htmlFor="payres">Resource</label>
+                  <select style={CONTROL} id="payres" value={form.payResource} onChange={(e) => set({ payResource: e.target.value })}>
                     {RESOURCES.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
                 </div>
               )}
               <div>
-                <label htmlFor="payamt">Amount</label>
-                <input id="payamt" type="number" min={1} value={form.payAmount ?? ''} onChange={(e) => set({ payAmount: e.target.value ? Number(e.target.value) : null })} />
+                <label style={LABEL} htmlFor="payamt">Amount</label>
+                <input style={CONTROL} id="payamt" type="number" min={1} value={form.payAmount ?? ''} onChange={(e) => set({ payAmount: e.target.value ? Number(e.target.value) : null })} />
               </div>
               <div>
-                <label htmlFor="paysched">When</label>
-                <select id="paysched" value={form.paySchedule} onChange={(e) => set({ paySchedule: e.target.value as PaySchedule })}>
+                <label style={LABEL} htmlFor="paysched">When</label>
+                <select style={CONTROL} id="paysched" value={form.paySchedule} onChange={(e) => set({ paySchedule: e.target.value as PaySchedule })}>
                   <option value="upfront">Upfront (on accept)</option>
                   <option value="per_interval">Every interval</option>
                   <option value="by_interval">By a specific interval</option>
@@ -190,21 +222,23 @@ export default function ContractPropose() {
               </div>
               {form.paySchedule === 'by_interval' && (
                 <div>
-                  <label htmlFor="paydue">By interval #</label>
-                  <input id="paydue" type="number" min={1} value={form.payDueInterval ?? ''} onChange={(e) => set({ payDueInterval: e.target.value ? Number(e.target.value) : null })} />
+                  <label style={LABEL} htmlFor="paydue">By interval #</label>
+                  <input style={CONTROL} id="paydue" type="number" min={1} value={form.payDueInterval ?? ''} onChange={(e) => set({ payDueInterval: e.target.value ? Number(e.target.value) : null })} />
                 </div>
               )}
             </fieldset>
           )}
 
-          {error && <p role="alert" style={{ color: '#c0392b' }}>{error}</p>}
-          {result && <p role="status" style={{ color: '#2e7d32' }}>{result}</p>}
+          {/* #c0392b / #2e7d32 are light-theme colours; on this panel's near-black they fail
+              contrast badly. These are the pair used across the rest of the contracts views. */}
+          {error && <p role="alert" style={{ color: '#e07a6c', fontSize: '0.82rem' }}>{error}</p>}
+          {result && <p role="status" style={{ color: '#7fd1a8', fontSize: '0.82rem' }}>{result}</p>}
 
-          <div>
-            <button type="submit" disabled={busy || !!validationError}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <button type="submit" style={BTN_PRIMARY} disabled={busy || !!validationError}>
               {busy ? 'Sending…' : 'Send proposal'}
             </button>
-            {validationError && <span className="sub-text" style={{ marginLeft: '0.75rem' }}>{validationError}</span>}
+            {validationError && <span className="sub-text" style={{ fontSize: '0.78rem' }}>{validationError}</span>}
           </div>
         </div>
       </form>
