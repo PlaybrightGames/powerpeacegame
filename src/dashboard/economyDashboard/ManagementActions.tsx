@@ -5,6 +5,7 @@ import '../../styles/economyStyles.css';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { InfoTooltip } from '../InfoTooltip';
 import { shippingUnits } from './shippingUnits';
+import { carrierName, facilityNameWithType, unitNameWithType } from '../../lib/pieceNames';
 
 // Resource options helper
 export const RESOURCE_OPTIONS = [
@@ -97,7 +98,7 @@ export function ManagementActions() {
       group: 'Facilities',
       pieceType: f.facility_type,
       typeId: Number(f.type_id),
-      display_name: `${f.facility_type} #${f.type_id}`,
+      display_name: facilityNameWithType(f),
     }));
 
     const unitPieces: PieceOption[] = (units || [])
@@ -109,7 +110,7 @@ export function ManagementActions() {
         group: 'Units',
         pieceType: u.unit_type,
         typeId: Number(u.type_id),
-        display_name: `${u.unit_type} #${u.type_id}`,
+        display_name: unitNameWithType(u),
       }));
 
     return [...settlementPieces, ...facilityPieces, ...unitPieces];
@@ -281,7 +282,7 @@ export function ManagementActions() {
             <div className="info-box" style={{ gridColumn: 'span 2', background: '#222', padding: '10px', borderRadius: '4px', border: '1px solid #444', marginBottom: '10px' }}>
               <p style={{ margin: 0, fontSize: '0.85rem', color: '#aaa' }}>
                 <strong>Cargo:</strong> {manifestLabel(shipmentItems, selectedShipment.shipment_id)} <br />
-                <strong>Currently on:</strong> {selectedShipment.unit_type} #{units?.find(u => u.global_id === selectedShipment.unit_id)?.type_id || "Unknown ID"}<br />
+                <strong>Currently on:</strong> {carrierName(selectedShipment.unit_type, units?.find(u => u.global_id === selectedShipment.unit_id), "Unknown ID")}<br />
                 <strong>Destination:</strong> {selectedShipment.destination}
               </p>
             </div>

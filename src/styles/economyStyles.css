@@ -685,7 +685,9 @@ input::-webkit-inner-spin-button {
   z-index: 5;
 }
 
-.facility-card-wrapper:hover .card-overlay {
+.facility-card-wrapper:hover .card-overlay,
+/* Keyboard users reach the card's buttons by Tab; the overlay must show while one has focus. */
+.facility-card-wrapper:focus-within .card-overlay {
   opacity: 1;
 }
 
@@ -795,6 +797,46 @@ input::-webkit-inner-spin-button {
  * reachable from the keyboard, which a <div> never was. These strip the user-agent button chrome
  * so it still looks like the plain circle, and give it a visible keyboard focus ring.
  */
+/* Shipping Fleet: the small "Rename" link on each truck / barge pill. */
+.fleet-rename {
+  background: none;
+  border: 1px solid #555;
+  border-radius: 4px;
+  color: #ccc;
+  font: inherit;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  cursor: pointer;
+}
+.fleet-rename:hover {
+  border-color: #bb86fc;
+  color: #fff;
+}
+.fleet-rename:focus-visible {
+  outline: 2px solid #00ff88;
+  outline-offset: 2px;
+}
+
+/* The National Resource Balance numbers that open an explanation (HoverPopover). A real button so
+   the keyboard and a tap reach it, drawn as the plain number it replaced. */
+.hover-popover-trigger {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: help;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 5px;
+}
+.hover-popover-trigger:focus-visible {
+  outline: 2px solid #00ff88;
+  outline-offset: 2px;
+}
+
 .info-icon-button {
   border: none;
   padding: 0;

@@ -10,7 +10,7 @@
 // The fix portals the menu to document.body with fixed coordinates. These tests pin
 // that down: the menu must NOT be a descendant of the clipping section, and clicking
 // through to Demobilize must still work (the portal must not break click-outside).
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
@@ -69,7 +69,7 @@ beforeEach(() => {
     ],
     unitTypes,
     facilities,
-    refreshData: vi.fn(),
+    refresh: vi.fn(),
   });
 });
 
@@ -106,7 +106,7 @@ describe('ActiveUnitsTable action menu', () => {
     // handler before its own click lands.
     await user.click(screen.getByRole('menuitem', { name: /Demobilize/ }));
 
-    expect(screen.getByText('Demobilize Troops')).toBeInTheDocument();
+    expect(screen.getByText('Demobilize Troops #3')).toBeInTheDocument();
     expect(screen.getByLabelText('Target Military Base')).toBeInTheDocument();
   });
 
@@ -162,25 +162,35 @@ describe('ActiveUnitsTable action menu', () => {
   });
 });
 
-// Playtest: "Military page, show stats instead of hovering over those things to see
-// them." Stats used to exist only inside a CSS :hover tooltip.
+// Playtest: "Military page, show stats instead of hovering over those things to see them."
+// Then (founder, 2026-12-14): "the tooltip actually spells the words out, and has more info, so
+// put what's in the tooltip in the place of its current stats" (it used to say DMG / RNG / SPD /
+// ATK, with the written-out version behind an info button).
 describe('ActiveUnitsTable inline stats', () => {
   const rowFor = (unitType: string) =>
     screen.getAllByRole('row').find(r => r.textContent?.includes(unitType))!;
+  const stat = (row: HTMLElement, name: string) => within(row).getByText(name).nextElementSibling?.textContent;
 
-  it('prints damage, range, speed and attack count in the row, without hovering', () => {
+  it('prints every stat the old tooltip had, written out in full, in the row', () => {
     render(<ActiveUnitsTable />);
 
     const tank = rowFor('Tank');
-    expect(tank).toHaveTextContent('DMG 40');
-    expect(tank).toHaveTextContent('RNG 2');
-    expect(tank).toHaveTextContent('SPD 3');
-    expect(tank).toHaveTextContent('ATK 2');
+    expect(stat(tank, 'Damage')).toBe('40');
+    expect(stat(tank, 'Attacks / interval')).toBe('2');
+    expect(stat(tank, 'Attack range')).toBe('2');
+    expect(stat(tank, 'Speed')).toBe('3');
+    expect(stat(tank, 'Max health')).toBe('200');
+    expect(tank).not.toHaveTextContent('DMG');
   });
 
   it('shows each unit type its own stats', () => {
     render(<ActiveUnitsTable />);
-    expect(rowFor('Troops')).toHaveTextContent('DMG 10');
+    expect(stat(rowFor('Troops'), 'Damage')).toBe('10');
+  });
+
+  it('has nothing left to hover: the stats button is gone', () => {
+    render(<ActiveUnitsTable />);
+    expect(screen.queryByRole('button', { name: /Full stats/ })).not.toBeInTheDocument();
   });
 
   it('degrades to "No data" when the unit type is unknown', () => {
@@ -188,10 +198,62 @@ describe('ActiveUnitsTable inline stats', () => {
       units: [unit({ unit_type: 'Mystery' })],
       unitTypes,
       facilities,
-      refreshData: vi.fn(),
+      refresh: vi.fn(),
     });
     render(<ActiveUnitsTable />);
     expect(rowFor('Mystery')).toHaveTextContent('No data');
+  });
+});
+
+// Playtest note (2026-12-14): players can name their units, as they can their facilities.
+describe('ActiveUnitsTable unit names', () => {
+  const named = () =>
+    mockUseGameData.mockReturnValue({
+      units: [
+        unit({ global_id: 1, type_id: 1, unit_type: 'Troops' }),
+        unit({ global_id: 2, type_id: 2, unit_type: 'Tank', custom_name: 'Old Ironsides' }),
+      ],
+      unitTypes,
+      facilities,
+      refresh: vi.fn(),
+    });
+
+  it('shows a named unit by its name, and uses it for the row\'s controls', () => {
+    named();
+    render(<ActiveUnitsTable />);
+    expect(screen.getByText('Old Ironsides')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Select Old Ironsides' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for Old Ironsides' })).toBeInTheDocument();
+  });
+
+  it('renames a unit from its action menu, through the ownership-checked server function', async () => {
+    const user = userEvent.setup();
+    render(<ActiveUnitsTable />);
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Tank #2' }));
+    await user.click(screen.getByRole('menuitem', { name: /Rename/ }));
+    await user.type(screen.getByLabelText('Name'), 'Old Ironsides');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(supabase.rpc).toHaveBeenCalledWith('rename_piece', { p_kind: 'unit', p_id: 2, p_name: 'Old Ironsides' });
+  });
+
+  it('finds a unit by its name in the search box', async () => {
+    const user = userEvent.setup();
+    named();
+    render(<ActiveUnitsTable />);
+    await user.type(screen.getByPlaceholderText('Search name, type or ID...'), 'ironsides');
+    expect(screen.queryByText('Troops')).not.toBeInTheDocument();
+    expect(screen.getByText('Old Ironsides')).toBeInTheDocument();
+  });
+
+  it('names the attacker by its name in the attack window', async () => {
+    const user = userEvent.setup();
+    named();
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Old Ironsides' }));
+    await user.click(screen.getByRole('menuitem', { name: /Attack Target/ }));
+    expect(screen.getByText(/Aggressor: Old Ironsides \(Tank #2\)/)).toBeInTheDocument();
   });
 });
 
@@ -248,7 +310,7 @@ describe('ActiveUnitsTable demobilize base picker', () => {
       units: [unit()],
       unitTypes,
       facilities: [],
-      refreshData: vi.fn(),
+      refresh: vi.fn(),
     });
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
@@ -259,7 +321,7 @@ describe('ActiveUnitsTable demobilize base picker', () => {
   });
 
   it('survives a context with no facilities loaded yet', async () => {
-    mockUseGameData.mockReturnValue({ units: [unit()], unitTypes, refreshData: vi.fn() });
+    mockUseGameData.mockReturnValue({ units: [unit()], unitTypes, refresh: vi.fn() });
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
     await openDemobilize(user);
@@ -314,6 +376,7 @@ describe('planCorpsAttack (pure)', () => {
 
   it('labels units the way the player sees them', () => {
     expect(unitLabel({ unit_type: 'Tank', type_id: 7 })).toBe('Tank #7');
+    expect(unitLabel({ unit_type: 'Tank', type_id: 7, custom_name: 'Old Ironsides' })).toBe('Old Ironsides');
   });
 });
 
@@ -735,47 +798,6 @@ describe('shipping units are not combat units', () => {
  * BOTH axes, so an absolutely-positioned panel inside it is clipped — except the old stats icon
  * was a hover-only `<div>`, which also made it unreachable by keyboard and unusable on a phone.
  */
-describe('ActiveUnitsTable stats explanation', () => {
-  it('is a real button, one per unit', () => {
-    render(<ActiveUnitsTable />);
-    const buttons = screen.getAllByRole('button', { name: /^Full stats for/ });
-    expect(buttons).toHaveLength(3);
-    expect(buttons[0].tagName).toBe('BUTTON');
-  });
-
-  it('opens its panel OUTSIDE the clipping section, so it cannot be cut off', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<ActiveUnitsTable />);
-    const section = container.querySelector('section')!;
-
-    await user.click(screen.getByRole('button', { name: 'Full stats for Tank #2' }));
-
-    // The Tank's stats, spelled out in full — found on the page but NOT inside the scroller.
-    expect(container.textContent).not.toContain('Attacks / interval');
-    expect(document.body.textContent).toContain('Attacks / interval');
-    expect(section.textContent).not.toContain('Attacks / interval');
-  });
-
-  it('closes again when the button is pressed a second time', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-    const button = screen.getByRole('button', { name: 'Full stats for Tank #2' });
-
-    await user.click(button);
-    expect(button).toHaveAttribute('aria-expanded', 'true');
-    await user.click(button);
-    expect(button).toHaveAttribute('aria-expanded', 'false');
-  });
-
-  it('does not select the row it sits in', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-    // The whole row is a selection target; opening an explanation must not also tick the unit.
-    await user.click(screen.getByRole('button', { name: 'Full stats for Tank #2' }));
-    expect(screen.getByRole('checkbox', { name: 'Select Tank #2' })).not.toBeChecked();
-  });
-});
-
 describe('ActiveUnitsTable card width', () => {
   // Founder, 2026-12-03: "i want both containers to be the same size, regardless of if it is
   // filled or not." `fit-content` sized each card to its own rows, so the two stacked rosters

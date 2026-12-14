@@ -13,7 +13,6 @@
  */
 import { useState } from 'react';
 import { useGameData, useLiveFeed } from '../../GameContext';
-import { InfoTooltip } from '../InfoTooltip';
 import {
   shipmentHistory, tradePartners, receivedByNation, describeShipment,
 } from '../../lib/shipmentHistory';
@@ -40,11 +39,6 @@ export function ShipmentHistory() {
           >
             Show shipment history
           </button>
-          <InfoTooltip label="About delivery history" glyph="i">
-            Every delivery completed, in and out, with what each nation has sent you. It is kept out
-            of the way until you ask for it because loading it fetches your nation&rsquo;s whole
-            event feed.
-          </InfoTooltip>
         </header>
       </section>
     );
@@ -79,10 +73,6 @@ function ShipmentHistoryBody({ onHide }: { onHide: () => void }) {
         <button type="button" className="btn-secondary" aria-expanded onClick={onHide}>
           Hide shipment history
         </button>
-        <InfoTooltip label="About delivery history" glyph="i">
-          Every delivery completed, newest first. The shipment itself is cleared once the cargo is
-          unloaded, so this is drawn from your nation&rsquo;s game feed.
-        </InfoTooltip>
       </header>
 
       {/* The reason this panel exists: what arrived, from whom, in what — so you know what to pay. */}

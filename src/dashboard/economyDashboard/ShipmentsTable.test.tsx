@@ -106,7 +106,28 @@ describe('ShippingFleet rendering', () => {
       shipments: [],
     });
     render(<ShipmentsTable showCargoActions />);
-    expect(screen.getByText('Old Reliable')).toBeInTheDocument();
+    // Still says what it is, so a named truck is not mistaken for a barge.
+    expect(screen.getByText('Old Reliable (Barge #2)')).toBeInTheDocument();
+  });
+
+  // Playtest note (2026-12-14): "add this to the shipping fleet section too so trucks can have a name".
+  it('renames a truck from the fleet, through the ownership-checked server function', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue({ ...base, refresh: vi.fn() });
+    mockRpc.mockResolvedValue({ data: 'SUCCESS: renamed', error: null });
+    render(<ShipmentsTable showCargoActions />);
+
+    await user.click(screen.getByRole('button', { name: 'Rename Truck #1' }));
+    await user.type(screen.getByLabelText('Name'), 'Old Reliable');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(mockRpc).toHaveBeenCalledWith('rename_piece', { p_kind: 'unit', p_id: 1, p_name: 'Old Reliable' });
+  });
+
+  it('offers Rename on every truck and barge, busy or idle', () => {
+    mockUseGameData.mockReturnValue(base);
+    render(<ShipmentsTable showCargoActions />);
+    expect(screen.getAllByRole('button', { name: /^Rename / })).toHaveLength(2);
   });
 
   it('renders nothing when the nation has no shipping units', () => {

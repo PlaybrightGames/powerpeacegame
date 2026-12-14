@@ -783,16 +783,6 @@ function Gauge({ remaining, color }: { remaining: number; color: string }) {
   );
 }
 
-/** The game mark — a drawn hex echoing the board tiles (not an emoji, not a dot). */
-function HexMark() {
-  return (
-    <svg width="20" height="23" viewBox="0 0 20 23" fill="none" aria-hidden="true">
-      <path d="M10 1.4 L18.1 6 V15.2 L10 19.8 L1.9 15.2 V6 Z" stroke={TEXT_DIM} strokeWidth="1.4" strokeLinejoin="round" />
-      <path d="M10 6.2 L14.2 8.6 V13.4 L10 15.8 L5.8 13.4 V8.6 Z" fill={TEXT_DIM} fillOpacity="0.22" />
-    </svg>
-  );
-}
-
 /** 2D HUD over the canvas — keeps every number the tables show today visible. */
 function Hud({ showClock, showGauge }: { showClock: boolean; showGauge: boolean }) {
   const { gameState } = useGameData();
@@ -820,14 +810,6 @@ function Hud({ showClock, showGauge }: { showClock: boolean; showGauge: boolean 
 
   return (
     <>
-      {/* Identity, top-left — a drawn mark + the name. No dot, no pill. */}
-      <div style={IDENTITY_STYLE}>
-        <HexMark />
-        <span className="pnp-board-name" style={IDENTITY_NAME_STYLE}>
-          Power &amp; Peace
-        </span>
-      </div>
-
       {/* The interval instrument, tucked into the top-right corner so the board
           itself owns the centre. Viewers can hide it entirely (Display settings),
           and the redundant "Live" word is dropped — the ticking gauge says it.
@@ -2447,12 +2429,11 @@ function BoardScene() {
   return (
     <div style={rootStyle}>
       {/* Scoped responsive tweaks (inline styles can't hold media queries). On
-          phones the board owns the screen: the corner instrument scales down and
-          the wordmark drops to just its mark so the two never collide. */}
+          phones the board owns the screen, so the corner instrument scales down. (The
+          "Power & Peace" wordmark that sat top-left was removed, founder 2026-12-14.) */}
       <style>{
         '@media (max-width: 640px){' +
-        '.pnp-board-gauge{transform:scale(0.8)}' +
-        '.pnp-board-name{display:none}}'
+        '.pnp-board-gauge{transform:scale(0.8)}}'
       }</style>
       {/* The rig re-frames this on mount from the board size and the window — these are only
           the values the first frame is built with, before it runs. */}
@@ -2763,25 +2744,6 @@ const ROOT_STYLE: React.CSSProperties = {
   width: '100vw',
   height: '100vh',
   overflow: 'hidden',
-};
-
-const IDENTITY_STYLE: React.CSSProperties = {
-  position: 'absolute',
-  top: 'calc(22px + var(--pnp-board-inset-top, 0px))',
-  left: 26,
-  display: 'flex',
-  alignItems: 'center',
-  gap: 10,
-  color: TEXT,
-  fontFamily: FONT,
-  fontSize: 15,
-  fontWeight: 600,
-  letterSpacing: '0.005em',
-  pointerEvents: 'none',
-};
-
-const IDENTITY_NAME_STYLE: React.CSSProperties = {
-  lineHeight: 1,
 };
 
 const GAUGE_WRAP_STYLE: React.CSSProperties = {

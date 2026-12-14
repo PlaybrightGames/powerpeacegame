@@ -15,6 +15,8 @@ import { DISPLAY_RESOURCES } from './NationalResourceFlowTable';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { InfoTooltip } from '../InfoTooltip';
 import { shippingUnits } from './shippingUnits';
+import { RenamePieceDialog } from '../RenamePieceDialog';
+import { carrierName, facilityName, facilityTypeLabel } from '../../lib/pieceNames';
 
 // The one list, shared with the board's piece card and ship panel (src/lib/inventory.ts).
 const STORAGE_RESOURCES = STORED_RESOURCES;
@@ -187,6 +189,8 @@ export function FacilityTable() {
   
   const [activeShipmentFacility, setActiveShipmentFacility] = useState<Facility | null>(null);
   const [activeDeliveryFacility, setActiveDeliveryFacility] = useState<Facility | null>(null);
+  // The facility being renamed (a Military Base or HQ is a facility too).
+  const [renamingFacility, setRenamingFacility] = useState<Facility | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -390,9 +394,13 @@ export function FacilityTable() {
                   className={`facility-card ${!facility.is_active ? 'inactive-facility' : ''}`}
                 >
                   <div className="facility-card-header">
-                    <span style={{color: resourceColors[typeInfo?.output_type || '']}}>{facility.facility_type} {facility.is_active ? '' : <span style={{color: 'darkred'}}>(INACTIVE)</span>}</span>
+                    <span style={{color: resourceColors[typeInfo?.output_type || '']}}>{facility.custom_name?.trim() || facility.facility_type} {facility.is_active ? '' : <span style={{color: 'darkred'}}>(INACTIVE)</span>}</span>
                     <span className="settlement-id">#{facility.type_id}</span>
                   </div>
+                  {/* A named facility still says what it is. */}
+                  {facility.custom_name?.trim() && (
+                    <div className="sub-text" style={{ padding: '0 4px', marginTop: '-4px' }}>{facility.facility_type}</div>
+                  )}
 
                   <div className="card-body">
                     <div className="facility-health-container" style={{ margin: '2px 0 10px 0', padding: '0 4px' }}>
@@ -449,6 +457,15 @@ export function FacilityTable() {
                     </button>
                     <button onClick={() => setActiveDeliveryFacility(facility)} className="btn-secondary" style={{ width: '90%', fontSize: '0.75rem', background: '#3d5a99' }}>
                       Deliver Shipment
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRenamingFacility(facility)}
+                      className="btn-secondary"
+                      style={{ width: '90%', fontSize: '0.75rem' }}
+                      aria-label={`Rename ${facilityName(facility)}`}
+                    >
+                      Rename
                     </button>
                   </div>
                 </div>
@@ -514,11 +531,22 @@ export function FacilityTable() {
         {renderGroup("Support & Logistics", groups.other)}
       </div>
 
+      {renamingFacility && (
+        <RenamePieceDialog
+          kind="facility"
+          id={renamingFacility.global_id}
+          customName={renamingFacility.custom_name}
+          typeLabel={facilityTypeLabel(renamingFacility)}
+          onClose={() => setRenamingFacility(null)}
+          onSaved={refresh}
+        />
+      )}
+
       {/* CREATE SHIPMENT MODAL */}
       {activeShipmentFacility && (
         <div className="modal-overlay">
           <div className="modal-content modal-large">
-            <h4>Ship from {activeShipmentFacility.facility_type} #{activeShipmentFacility.type_id}</h4>
+            <h4>Ship from {facilityName(activeShipmentFacility)}</h4>
             <form onSubmit={handleCreateShipment}>
               <div className="form-grid">
                 <div className="input-group">
@@ -589,7 +617,7 @@ export function FacilityTable() {
       {activeDeliveryFacility && (
         <div className="modal-overlay">
           <div className="modal-content modal-large">
-            <h4>Deliver to {activeDeliveryFacility.facility_type} #{activeDeliveryFacility.type_id}</h4>
+            <h4>Deliver to {facilityName(activeDeliveryFacility)}</h4>
             <form onSubmit={handleCompleteShipment}>
               <div className="form-grid">
                 <div className="input-group" style={{ gridColumn: 'span 2' }}>
@@ -616,7 +644,7 @@ export function FacilityTable() {
                   <div className="info-box" style={{ gridColumn: 'span 2', background: '#222', padding: '10px', fontSize: '0.85rem', borderRadius: '4px', border: '1px solid #444' }}>
                     <span style={{ color: '#aaa' }}>Manifest: </span> 
                     <span style={{ color: '#fff', fontWeight: 'bold' }}>
-                        {manifestLabel(shipmentItems, selectedShipment.shipment_id)} on {selectedShipment.unit_type} #{units?.find(u => u.global_id === selectedShipment.unit_id)?.type_id || "Unknown"}
+                        {manifestLabel(shipmentItems, selectedShipment.shipment_id)} on {carrierName(selectedShipment.unit_type, units?.find(u => u.global_id === selectedShipment.unit_id), "Unknown")}
                     </span>
                     <div style={{ marginTop: '4px', opacity: 0.8, fontSize: '0.75rem' }}>
                         Heading to: {selectedShipment.destination}

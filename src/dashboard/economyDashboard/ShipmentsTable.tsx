@@ -8,6 +8,8 @@ import { RESOURCE_OPTIONS } from './ManagementActions';
 import { classifyRpcMessage } from '../../lib/rpcStatus';
 import { ShipmentHistory } from './ShipmentHistory';
 import { shippingUnits } from './shippingUnits';
+import { carrierName, facilityNameWithType, unitName, unitNameWithType, unitTypeLabel } from '../../lib/pieceNames';
+import { RenamePieceDialog } from '../RenamePieceDialog';
 
 /**
  * Cargo is moved from the 3D board now — that is where you can see what sits next to what, and a
@@ -129,7 +131,7 @@ const handleTransfer = async (e: React.FormEvent) => {
    */
   const loadOrigins = [
     ...(settlements ?? []).map((x: any) => ({ value: `${x.settlement_type}\u0000${x.type_id}`, label: `${x.name || x.settlement_type} #${x.type_id}` })),
-    ...(facilities ?? []).map((x: any) => ({ value: `${x.facility_type}\u0000${x.type_id}`, label: `${x.custom_name || x.facility_type} #${x.type_id}` })),
+    ...(facilities ?? []).map((x: any) => ({ value: `${x.facility_type}\u0000${x.type_id}`, label: facilityNameWithType(x) })),
   ];
 
   const handleLoadCargo = async (e: React.FormEvent) => {
@@ -314,7 +316,7 @@ const handleTransfer = async (e: React.FormEvent) => {
                   <div className="info-box" style={{ gridColumn: 'span 2', background: '#222', padding: '10px', borderRadius: '4px', border: '1px solid #444', marginBottom: '10px' }}>
                     <p style={{ margin: 0, fontSize: '0.85rem', color: '#aaa' }}>
                       <strong>Cargo:</strong> {manifestLabel(shipmentItems, transferSourceShipment.shipment_id)} <br />
-                      <strong>Currently on:</strong> {transferSourceShipment.unit_type} #{units?.find(u => u.global_id === transferSourceShipment.unit_id)?.type_id || 'Unknown ID'}
+                      <strong>Currently on:</strong> {carrierName(transferSourceShipment.unit_type, units?.find(u => u.global_id === transferSourceShipment.unit_id), 'Unknown ID')}
                     </p>
                   </div>
                 )}
@@ -424,7 +426,7 @@ const handleTransfer = async (e: React.FormEvent) => {
             <div className="info-box" style={{ gridColumn: 'span 2', background: '#222', padding: '10px', borderRadius: '4px', border: '1px solid #444', marginBottom: '10px' }}>
               <p style={{ margin: 0, fontSize: '0.85rem', color: '#aaa' }}>
                 <strong>Cargo:</strong> {manifestLabel(shipmentItems, selectedShipment.shipment_id)} <br />
-                <strong>Currently on:</strong> {selectedShipment.unit_type} #{units?.find(u => u.global_id === selectedShipment.unit_id)?.type_id || "Unknown ID"}<br />
+                <strong>Currently on:</strong> {carrierName(selectedShipment.unit_type, units?.find(u => u.global_id === selectedShipment.unit_id), "Unknown ID")}<br />
                 <strong>Destination:</strong> {selectedShipment.destination}
               </p>
             </div>
@@ -619,12 +621,26 @@ export function classifyShippingUnits(
  * cargo they carry.
  */
 function ShippingFleet() {
-  const { units = [], unitTypes = [], shipments = [] } = useGameData();
+  const { units = [], unitTypes = [], shipments = [], refresh } = useGameData();
   const { busy, idle } = classifyShippingUnits(units, unitTypes, shipments);
+  // Playtest note (2026-12-14): "add this [renaming] to the shipping fleet section too so trucks
+  // can have a name".
+  const [renaming, setRenaming] = useState<Unit | null>(null);
 
   if (busy.length === 0 && idle.length === 0) return null;
 
-  const label = (u: Unit) => u.custom_name?.trim() || `${u.unit_type} #${u.type_id}`;
+  // A named truck still says what it is: "Old Reliable (Barge #2)".
+  const label = (u: Unit) => unitNameWithType(u);
+  const renameButton = (u: Unit) => (
+    <button
+      type="button"
+      className="fleet-rename"
+      aria-label={`Rename ${unitName(u)}`}
+      onClick={() => setRenaming(u)}
+    >
+      Rename
+    </button>
+  );
 
   return (
     <section aria-labelledby="shipping-fleet-heading" style={{ marginTop: '1.5rem' }}>
@@ -648,6 +664,7 @@ function ShippingFleet() {
             <span className="sub-text" style={{ fontSize: '0.7rem' }}>
               carrying #{shipment.shipment_id} → {shipment.destination}
             </span>
+            {renameButton(unit)}
           </li>
         ))}
         {idle.map((unit) => (
@@ -659,9 +676,21 @@ function ShippingFleet() {
             <strong style={{ fontSize: '0.8rem' }}>{label(unit)}</strong>
             {/* Text, not colour alone — the idle/busy distinction must survive greyscale. */}
             <span className="sub-text" style={{ fontSize: '0.7rem' }}>idle</span>
+            {renameButton(unit)}
           </li>
         ))}
       </ul>
+
+      {renaming && (
+        <RenamePieceDialog
+          kind="unit"
+          id={renaming.global_id}
+          customName={renaming.custom_name}
+          typeLabel={unitTypeLabel(renaming)}
+          onClose={() => setRenaming(null)}
+          onSaved={refresh}
+        />
+      )}
     </section>
   );
 }
@@ -672,9 +701,7 @@ function ShipmentCard({ shipment: s }: { shipment: Shipment }) {
 
   // Cross-reference: Find the unit where global_id matches the shipment's unit_id
   const matchingUnit = units?.find(u => u.global_id === s.unit_id);
-  
-  // Use the type_id if found, otherwise fallback to the global_id (s.unit_id)
-  const displayId = matchingUnit ? matchingUnit.type_id : s.unit_id;
+
 
   return (
     <article 
@@ -699,9 +726,10 @@ function ShipmentCard({ shipment: s }: { shipment: Shipment }) {
           <span className="shipment-truncate" title={s.destination}>{s.destination}</span>
         </div>
 
-        {/* Now displaying the cross-referenced type_id */}
-        <div className="sub-text" style={{ marginTop: '2px', textTransform: 'uppercase' }}>
-          {s.unit_type} {displayId}
+        {/* The carrier, by the player's name for it when it has one. */}
+        <div className="sub-text" style={{ marginTop: '2px' }}>
+          {/* Not loaded: the shipment row only knows the carrier's global id, so show that. */}
+          {matchingUnit ? unitNameWithType(matchingUnit) : `${s.unit_type} ${s.unit_id}`}
         </div>
       </div>
 

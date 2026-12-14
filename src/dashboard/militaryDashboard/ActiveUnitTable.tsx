@@ -1,16 +1,12 @@
 import React, { useMemo, useState, useRef, useEffect, useCallback, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Facility, Unit, UnitType } from '../../types';
+import { Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
-import { InfoTooltip } from '../InfoTooltip';
+import { facilityNameWithType, unitName, unitNameWithType, unitTypeLabel } from '../../lib/pieceNames';
+import { RenamePieceDialog } from '../RenamePieceDialog';
+import { UnitStatList } from './UnitStatList';
 
-interface GameDataContext {
-  units: Unit[];
-  unitTypes: UnitType[];
-  facilities?: Facility[];
-  refreshData?: () => Promise<void>;
-}
 
 /** `toggle_unit` only accepts a facility of exactly this type as a demobilization target. */
 const MILITARY_BASE_TYPE = 'Military Base';
@@ -89,8 +85,9 @@ export interface CorpsAttackSummary {
   retryIds: number[];
 }
 
-export const unitLabel = (u: Pick<CorpsUnit, 'unit_type' | 'type_id'>): string =>
-  `${u.unit_type} #${u.type_id}`;
+/** What the attack summaries call a unit: its player-given name, else "Tank #2". */
+export const unitLabel = (u: Pick<CorpsUnit, 'unit_type' | 'type_id'> & { custom_name?: string | null }): string =>
+  unitName(u);
 
 const messageOf = (err: unknown): string => {
   if (err && typeof err === 'object' && 'message' in err) {
@@ -223,7 +220,9 @@ export function isShippingUnit(
 }
 
 export function ActiveUnitsTable() {
-  const { units, unitTypes, facilities, refreshData } = useGameData() as GameDataContext;
+  // `refresh` is what the game data provides. These tables used to ask for `refreshData`, which
+  // never existed, so nothing re-read the data after a mobilize, demobilize or attack.
+  const { units, unitTypes, facilities, refresh } = useGameData();
 
   const [modalUnit, setModalUnit] = useState<Unit | null>(null);
   const [baseTypeId, setBaseTypeId] = useState<string>('');
@@ -237,6 +236,7 @@ export function ActiveUnitsTable() {
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [isBulkMode, setIsBulkMode] = useState(false);
+  const [renamingUnit, setRenamingUnit] = useState<Unit | null>(null);
 
   // Corps attack: the same `selectedIds` selection that drives bulk demobilize,
   // pointed at one victim instead of a base.
@@ -256,6 +256,7 @@ export function ActiveUnitsTable() {
         const query = searchQuery.toLowerCase();
         return (
           u.unit_type.toLowerCase().includes(query) ||
+          (u.custom_name ?? '').toLowerCase().includes(query) ||
           u.type_id.toString().includes(query)
         );
       });
@@ -277,7 +278,7 @@ export function ActiveUnitsTable() {
       .map(f => ({
         type_id: Number(f.type_id),
         is_active: !!f.is_active,
-        display_name: `${MILITARY_BASE_TYPE} #${f.type_id}`,
+        display_name: facilityNameWithType(f),
       }))
       .sort((a, b) => a.type_id - b.type_id);
   }, [facilities]);
@@ -401,10 +402,7 @@ export function ActiveUnitsTable() {
       setSelectedIds(new Set());
       setIsBulkMode(false);
       
-      if (refreshData) {
-        console.log("Triggering UI data refresh...");
-        await refreshData(); 
-      }
+      await refresh();
     } catch (err: any) {
       console.error("Demobilization Exception Caught:", err);
       console.groupEnd();
@@ -437,7 +435,7 @@ export function ActiveUnitsTable() {
       if (rpcError) throw rpcError;
       setAttackModalUnit(null);
       setVictimData({ nation: '', typeId: '', unitType: '' });
-      if (refreshData) await refreshData(); 
+      await refresh(); 
     } catch (err: any) {
       setError(err.message || 'Attack failed.');
     } finally {
@@ -478,7 +476,7 @@ export function ActiveUnitsTable() {
       // Narrow the selection to whatever did not fire, so a retry is one click away.
       setSelectedIds(new Set(summary.retryIds));
 
-      if (summary.attacked > 0 && refreshData) await refreshData();
+      if (summary.attacked > 0) await refresh();
     } finally {
       setLoading(false);
     }
@@ -530,7 +528,7 @@ export function ActiveUnitsTable() {
           )}
           <input 
             type="text"
-            placeholder="Search type or ID..."
+            placeholder="Search name, type or ID..."
             aria-label="Search units by type or ID"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -578,13 +576,14 @@ export function ActiveUnitsTable() {
                     <td style={s.td} onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
-                        aria-label={`Select ${u.unit_type} #${u.type_id}`}
+                        aria-label={`Select ${unitName(u)}`}
                         checked={isSelected}
                         onChange={() => toggleSelection(u.global_id)}
                         style={s.checkbox}
                       />
                     </td>
                     <td style={s.td}>
+                      {u.custom_name?.trim() && <div style={s.unitName}>{u.custom_name.trim()}</div>}
                       <span style={{ ...s.badge, color: TYPE_COLORS[u.unit_type] || '#bb86fc' }}>
                         {u.unit_type}
                       </span>
@@ -617,16 +616,14 @@ export function ActiveUnitsTable() {
                       )}
                     </td>
                     <td style={s.td}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <StatCluster stats={stats} />
-                        <InfoIcon stats={stats} label={`Full stats for ${u.unit_type} #${u.type_id}`} />
-                      </div>
+                      <UnitStatList stats={stats} />
                     </td>
                     <td style={s.td} onClick={(e) => e.stopPropagation()}>
                         <ActionMenu 
                             unit={u} 
                             onDemobilize={() => { setModalUnit(u); setIsBulkMode(false); }} 
                             onAttack={() => setAttackModalUnit(u)}
+                            onRename={() => setRenamingUnit(u)}
                         />
                     </td>
                   </tr>
@@ -642,10 +639,10 @@ export function ActiveUnitsTable() {
         <div style={s.modalOverlay}>
           <div style={s.modalContent}>
             <h3 style={{ marginTop: 0, fontSize: '1.1rem' }}>
-                {isBulkMode ? `Demobilize ${selectedIds.size} Units` : `Demobilize ${modalUnit?.unit_type}`}
+                {isBulkMode ? `Demobilize ${selectedIds.size} Units` : `Demobilize ${modalUnit ? unitName(modalUnit) : ''}`}
             </h3>
             <p style={{ fontSize: '0.8rem', color: '#bbb', lineHeight: '1.4' }}>
-              Assigning {isBulkMode ? 'selected units' : `Unit #${modalUnit?.type_id}`} to reserve. 
+              Assigning {isBulkMode ? 'selected units' : (modalUnit ? unitNameWithType(modalUnit) : '')} to reserve. 
             </p>
             <label htmlFor="demobilize-base" style={s.fieldLabel}>Target Military Base</label>
             <select
@@ -702,7 +699,7 @@ export function ActiveUnitsTable() {
               </>
             ) : (
               <p style={{ fontSize: '0.8rem', color: '#bbb' }}>
-                Aggressor: {attackModalUnit!.unit_type} #{attackModalUnit!.type_id}
+                Aggressor: {unitNameWithType(attackModalUnit!)}
               </p>
             )}
 
@@ -774,6 +771,17 @@ export function ActiveUnitsTable() {
           </div>
         </div>
       )}
+
+      {renamingUnit && (
+        <RenamePieceDialog
+          kind="unit"
+          id={renamingUnit.global_id}
+          customName={renamingUnit.custom_name}
+          typeLabel={unitTypeLabel(renamingUnit)}
+          onClose={() => setRenamingUnit(null)}
+          onSaved={refresh}
+        />
+      )}
     </section>
   );
 }
@@ -793,9 +801,9 @@ export function ActiveUnitsTable() {
 // NationalResourceFlowTable.tsx.
 const MENU_WIDTH = 160;
 const MENU_GAP = 4;
-const MENU_FALLBACK_HEIGHT = 84; // used only before the menu has been measured
+const MENU_FALLBACK_HEIGHT = 120; // used only before the menu has been measured
 
-const ActionMenu = ({ unit, onDemobilize, onAttack }: { unit: Unit, onDemobilize: () => void, onAttack: () => void }) => {
+const ActionMenu = ({ unit, onDemobilize, onAttack, onRename }: { unit: Unit, onDemobilize: () => void, onAttack: () => void, onRename: () => void }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const anchorRef = useRef<HTMLButtonElement>(null);
@@ -866,7 +874,7 @@ const ActionMenu = ({ unit, onDemobilize, onAttack }: { unit: Unit, onDemobilize
     <div
       ref={menuRef}
       role="menu"
-      aria-label={`Actions for ${unit.unit_type} #${unit.type_id}`}
+      aria-label={`Actions for ${unitName(unit)}`}
       style={{ ...s.popover, top: coords?.top ?? 0, left: coords?.left ?? 0, visibility: coords ? 'visible' : 'hidden' }}
     >
       <button
@@ -891,6 +899,15 @@ const ActionMenu = ({ unit, onDemobilize, onAttack }: { unit: Unit, onDemobilize
       >
         <span aria-hidden="true" style={{ color: '#aaa', marginRight: '8px' }}>⚑</span> Demobilize
       </button>
+      <button
+        type="button"
+        role="menuitem"
+        className="menu-item"
+        style={s.menuItem}
+        onClick={() => { onRename(); setIsOpen(false); }}
+      >
+        <span aria-hidden="true" style={{ color: '#aaa', marginRight: '8px' }}>✎</span> Rename
+      </button>
     </div>
   );
 
@@ -900,7 +917,7 @@ const ActionMenu = ({ unit, onDemobilize, onAttack }: { unit: Unit, onDemobilize
         ref={anchorRef}
         type="button"
         className="menu-btn"
-        aria-label={`Actions for ${unit.unit_type} #${unit.type_id}`}
+        aria-label={`Actions for ${unitName(unit)}`}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         onClick={() => setIsOpen(o => !o)}
@@ -912,45 +929,6 @@ const ActionMenu = ({ unit, onDemobilize, onAttack }: { unit: Unit, onDemobilize
     </div>
   );
 };
-
-// Playtest feedback: "Military page, show stats instead of hovering over those things
-// to see them." Unit stats used to live only inside the hover tooltip, so a player had
-// to hover every row one at a time to compare units. They are now printed inline as a
-// compact 2x2 cluster of abbreviated chips — the cluster is deliberately narrow
-// (~120px) so the row still fits a laptop viewport without a new column per stat.
-// The tooltip stays, and now spells the abbreviations out in full.
-const StatCluster = ({ stats }: { stats?: UnitType }) => {
-  if (!stats) return <span style={s.statMissing}>No data</span>;
-  return (
-    <div style={s.statCluster}>
-      <span style={s.statChip}>DMG <b style={s.statValue}>{stats.damage}</b></span>
-      <span style={s.statChip}>RNG <b style={s.statValue}>{stats.attack_range}</b></span>
-      <span style={s.statChip}>SPD <b style={s.statValue}>{stats.speed}</b></span>
-      <span style={s.statChip}>ATK <b style={s.statValue}>{stats.num_attacks}</b></span>
-    </div>
-  );
-};
-
-/**
- * The stats explanation. It was a hover-only `<div>` whose panel was `position: absolute`, so it
- * was cut off along with its own icon: the stats column sits mid-row, and `tableWrap`'s
- * `overflow-x: auto` computes to `auto` on BOTH axes, which clips anything positioned out of it
- * (founder, 2026-12-03). `InfoTooltip` portals the panel to <body> and clamps it to the viewport,
- * and is a real button, so it also works by keyboard and on a phone, where hover does not exist.
- */
-const InfoIcon = ({ stats, label }: { stats?: UnitType; label: string }) => (
-  <InfoTooltip label={label} maxWidth={240}>
-    {stats ? (
-      <>
-        <div style={s.statRow}><span>Damage</span> <b>{stats.damage}</b></div>
-        <div style={s.statRow}><span>Attack range</span> <b>{stats.attack_range}</b></div>
-        <div style={s.statRow}><span>Speed</span> <b>{stats.speed}</b></div>
-        <div style={s.statRow}><span>Attacks / interval</span> <b>{stats.num_attacks}</b></div>
-        <div style={s.statRow}><span>Max health</span> <b>{stats.max_health}</b></div>
-      </>
-    ) : <div style={{ fontSize: '0.7rem' }}>No data</div>}
-  </InfoTooltip>
-);
 
 const s: Record<string, React.CSSProperties> = {
   /**
@@ -973,11 +951,7 @@ const s: Record<string, React.CSSProperties> = {
   hpLabel: { display: 'flex', justifyContent: 'space-between', marginBottom: '4px', fontSize: '0.7rem', color: '#999' },
   barBg: { height: '4px', background: '#222', borderRadius: '2px', overflow: 'hidden' },
   barFill: { height: '100%', transition: 'width .3s' },
-  statRow: { display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#bbb', margin: '2px 0' },
-  statCluster: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '2px 8px', width: '120px' },
-  statChip: { fontSize: '0.65rem', letterSpacing: '0.04em', color: '#777', whiteSpace: 'nowrap' },
-  statValue: { color: '#e0e0e0', fontSize: '0.75rem' },
-  statMissing: { fontSize: '0.7rem', color: '#666' },
+  unitName: { color: '#e0e0e0', fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' },
   checkbox: { accentColor: '#bb86fc', width: '15px', height: '15px', cursor: 'pointer', margin: 0 },
   corpsList: { fontSize: '0.75rem', color: '#bb86fc', margin: '4px 0 0', lineHeight: 1.4 },
   corpsWarn: { fontSize: '0.75rem', color: '#ffb300', margin: '8px 0 0', lineHeight: 1.4 },

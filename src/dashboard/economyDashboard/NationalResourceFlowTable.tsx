@@ -1,5 +1,4 @@
-import { createPortal } from 'react-dom';
-import React, { useMemo, useState, useRef, useEffect } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Facility, Settlement, ShipmentItem, Unit, UnitType } from '../../types';
 import { totalInTransit } from './shipmentManifest';
 import { useGameData } from '../../GameContext';
@@ -10,6 +9,7 @@ import { stableTextColor } from '../../styleConstants';
 import { additiveTextColor } from '../../styleConstants';
 import { negativeTextColor } from '../../styleConstants';
 import { InfoTooltip } from '../InfoTooltip';
+import { HoverPopover } from '../HoverPopover';
   
   // We keep UI keys as PascalCase to avoid breaking your styles and rendering
   /**
@@ -338,8 +338,8 @@ const s: Record<string, React.CSSProperties> = {
   title: { fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em' },
   // `flex: 1` + `minHeight: 0` lets this shrink below its content height inside the flex
   // column above — without minHeight:0 a flex item refuses to shrink past its content and
-  // the clipping returns. Tooltips in this table are portalled with `position: fixed`
-  // (see the createPortal calls below), so making this a scroll container does not clip them.
+  // the clipping returns. The marker pop-ups in this table are portalled with `position: fixed`
+  // (HoverPopover), so making this a scroll container does not clip them.
   tableWrap: {borderRadius: '5px 5px 0px 0px', width: '100%', flex: 1, minHeight: 0, overflowX: 'auto', overflowY: 'auto', },
   // `width: 100%` fills a wide card; `minWidth` stops four columns being squeezed into an
   // unreadable 60px each on a phone — below 520px the wrap scrolls sideways instead.
@@ -364,10 +364,7 @@ const s: Record<string, React.CSSProperties> = {
 };
 
 function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAmount: cA }: { resource: string, stockpileAmount: number, consumptionAmount: number }) {
-    const [isHovered, setIsHovered] = useState(false);
     const { facilities, settlements, shipmentItems } = useGameData();
-    const [tooltipStyle, setTooltipStyle] = useState<React.CSSProperties>({});
-    const iconRef = useRef<HTMLDivElement>(null);
   
     // Cross-reference: Find the unit where global_id matches the shipment's unit_id
     const hasCR = cA > 0
@@ -376,58 +373,18 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
     const rawResourceText = <span style={{color: resourceColors[convertToRaw[r] ?? 'white']}}>{convertToRaw[r]}</span>
     const resourceText = <span style={{color: resourceColors[r]}}>{r}</span>
 
-    const handleMouseEnter = () => {
-      setIsHovered(true);
-      if (iconRef.current) {
-        const rect = iconRef.current.getBoundingClientRect();
-        
-        const estimatedTooltipHeight = 450; 
-        const spaceBelow = window.innerHeight - rect.bottom;
-    
-        if (spaceBelow < estimatedTooltipHeight) {
-          // FLIP UP: Not enough space below, so render it ABOVE the icon
-          setTooltipStyle({
-            position: 'fixed',
-            // Pin the bottom of the tooltip to the top of the icon (plus a 4px gap)
-            bottom: window.innerHeight - rect.top + 4, 
-            left: rect.left,
-            zIndex: 9999,
-          });
-        } else {
-          // RENDER DOWN: Plenty of space, render it BELOW the icon normally
-          setTooltipStyle({
-            position: 'fixed',
-            top: rect.bottom + 4, 
-            left: rect.left,
-            zIndex: 9999,
-          });
-        }
-      }
-    };
   
+    const value = <span> {rA.toLocaleString()} </span>;
+    // No consumption rate, nothing to explain: just the number.
+    if (!hasCR) return <div>{value}</div>;
+    const marker = isMeetingCR ? (AllSettlementsMeeting ? '✅' : '⚠️') : '⛔️';
+
     return (
-      <div 
-        ref={iconRef}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={() => setIsHovered(false)}
-      >
-        <div style={{display: 'flex', alignItems: 'flex-end', gap: '5px'}}>
-          <span> {rA.toLocaleString()} </span>
-          { hasCR ?
-            isMeetingCR ? 
-              AllSettlementsMeeting ? '✅' : '⚠️'
-              : 
-              '⛔️'
-            :
-            ""
-          }
-        </div>
-  
-        {isHovered && hasCR && createPortal (
-          <div 
-            className="resource-feedback-overlay" 
-            style={tooltipStyle}
-          >
+        <HoverPopover
+          label={`${r} stockpile details`}
+          panelClassName="resource-feedback-overlay"
+          trigger={<>{value}<span>{marker}</span></>}
+        >
 
             <span style={{color: isMeetingCR ? '#44ff44' : '#ff4444'}}>
               {isMeetingCR ? 
@@ -441,7 +398,8 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
               '⛔️ You DO NOT have enough ' + r + ' to meet your upcoming consumption rates!'}
             </span>
         
-            <p style={{display: 'flex', flexDirection: 'column', gap: '10px'}}>
+            {/* A <div>, not a <p>: it holds blocks, which a paragraph may not (React warned on every open). */}
+            <div style={{display: 'flex', flexDirection: 'column', gap: '10px', margin: '1em 0'}}>
               {r !== 'Treasury' && 
                 settlements
                   .map(s => (
@@ -456,7 +414,7 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
                   </div>
                 ))
                 }
-           </p>
+           </div>
 
           {r !== 'Treasury' ?  
             <div>
@@ -471,74 +429,28 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
               <p>produce {r !== convertToRaw[r] ? 'and refine' : ''} <span style={{color: additiveTextColor}}> {cA-rA}</span> more {rawResourceText} by the end of this cycle.</p>
               </div>       
             }   
-          </div>,
-          document.body
-        )}
-      </div>
+        </HoverPopover>
     );
   }
 
   function ProductionFeedbackIcon({ resource: r, productionAmount: pA, consumptionAmount: cA }: { resource: string, productionAmount: number, consumptionAmount: number }) {
-    const [isHovered, setIsHovered] = useState(false);
-    const [tooltipStyle, setTooltipStyle] = useState<React.CSSProperties>({});
-    const iconRef = useRef<HTMLDivElement>(null);
   
     const isMeetingCR = pA >= cA;
     const hasCR = cA > 0;
     const rawResourceText = <span style={{color: resourceColors[convertToRaw[r] ?? 'white']}}>{convertToRaw[r]}</span>;
     const resourceText = <span style={{color: resourceColors[r]}}>{r}</span>;
   
-    const handleMouseEnter = () => {
-      setIsHovered(true);
-      if (iconRef.current) {
-        const rect = iconRef.current.getBoundingClientRect();
-        
-        const estimatedTooltipHeight = 450; 
-        const spaceBelow = window.innerHeight - rect.bottom;
-    
-        if (spaceBelow < estimatedTooltipHeight) {
-          // FLIP UP: Not enough space below, so render it ABOVE the icon
-          setTooltipStyle({
-            position: 'fixed',
-            // Pin the bottom of the tooltip to the top of the icon (plus a 4px gap)
-            bottom: window.innerHeight - rect.top + 4, 
-            left: rect.left,
-            zIndex: 9999,
-          });
-        } else {
-          // RENDER DOWN: Plenty of space, render it BELOW the icon normally
-          setTooltipStyle({
-            position: 'fixed',
-            top: rect.bottom + 4, 
-            left: rect.left,
-            zIndex: 9999,
-          });
-        }
-      }
-    };
   
+    const value = <span style={{ color: additiveTextColor }}> +{pA.toLocaleString()}/c</span>;
+    // No consumption rate, nothing to explain: just the number.
+    if (!hasCR) return <div>{value}</div>;
+
     return (
-      <div 
-        ref={iconRef}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={() => setIsHovered(false)}
-      >
-        <div style={{display: 'flex', alignItems: 'flex-end', gap: '5px'}}>
-          <span style={{ color: additiveTextColor }}> +{pA.toLocaleString()}/c</span>
-          {
-            hasCR ?
-            isMeetingCR ? '✅' : '⚠️'
-            :
-            ""
-          }
-        </div>
-  
-        {/* RENDER THE PORTAL */}
-        {isHovered && hasCR && createPortal(
-          <div 
-            className="resource-feedback-overlay" 
-            style={tooltipStyle} /* Apply the calculated fixed coordinates here */
-          >
+        <HoverPopover
+          label={`${r} production details`}
+          panelClassName="resource-feedback-overlay"
+          trigger={<>{value}<span>{isMeetingCR ? '✅' : '⚠️'}</span></>}
+        >
             {isMeetingCR ? (
               <div>
                 <div style={{color: additiveTextColor}}>✅ You are self-sufficient in <span style={{color: resourceColors[r]}}>{r}.</span></div>
@@ -562,14 +474,14 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
             ) : (
               <div>
                 <div style={{color: 'yellow'}}> ⚠️ You DO NOT produce enough <span style={{color: resourceColors[convertToRaw[r]] ?? 'white'}}>{convertToRaw[r]}</span> to meet your <span style={{color: resourceColors[r]}}>{r}</span> consumption rates each cycle.</div>
-                <p>
+                <div style={{margin: '1em 0'}}>
                   <div className='storage-pill' style={{marginBottom: '5px', fontSize: 'small', fontFamily: 'inherit', gap: '5px'}}>
                   <span style={{color: resourceColors[r]}}>{r}</span> needed per cycle: <span style={{color: negativeTextColor}}>{cA.toLocaleString()}</span>
                   </div>
                   <div className='storage-pill' style={{fontSize: 'small', fontFamily: 'inherit', gap: '5px'}}>
                    <span style={{color: resourceColors[convertToRaw[r]]}}>{convertToRaw[r]}</span> produced per cycle:  <span style={{color: additiveTextColor}}>{pA.toLocaleString()}</span>
                   </div>
-                </p>
+                </div>
                 <div>To meet your consumption rates, you need to acquire <span style={{color: additiveTextColor}}> {(cA-pA).toLocaleString()} </span> more {resourceText} per cycle from outside sources <div/>
                 <div style={{textAlign: 'center'}}>OR</div>
                 <p>Produce {r !== convertToRaw[r] ? 'and refine' : ''} <span style={{color: additiveTextColor}}> {(cA-pA).toLocaleString()}</span> more {rawResourceText} per cycle.</p>
@@ -577,9 +489,6 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
                 <div style={{color: additiveTextColor}}> Consider building new facilities or trading with other nations. </div>
               </div>
             )}
-          </div>,
-          document.body
-        )}
-      </div>
+        </HoverPopover>
     );
   }

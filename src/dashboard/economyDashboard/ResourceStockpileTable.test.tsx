@@ -47,7 +47,7 @@ describe('ResourceStockpileTable', () => {
     await user.click(screen.getByRole('button', { name: 'By Location' }));
 
     expect(screen.getByText('Aurora')).toBeInTheDocument();
-    expect(screen.getByText('Iron Mine # 3')).toBeInTheDocument();
+    expect(screen.getByText('Iron Mine #3')).toBeInTheDocument();
   });
 
   it('has no axe violations', async () => {

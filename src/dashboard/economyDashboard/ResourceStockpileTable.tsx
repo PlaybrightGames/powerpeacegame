@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useGameData } from '../../GameContext';
 import { Facility, Settlement } from '../../types';
+import { facilityNameWithType } from '../../lib/pieceNames';
 import '../../styles/economyStyles.css'; 
 
 const formatResourceValue = (value: number): string => {
@@ -122,7 +123,7 @@ export function ResourceStockpileTable() {
               return (
                 <div key={f.global_id} className="settlement-card">
                   <div className="settlement-title" style={{ color: '#03dac6', fontSize: '0.8rem', textTransform: 'uppercase' }}>
-                    {f.facility_type} # {f.type_id}
+                    {facilityNameWithType(f)}
                   </div>
                   <ResourceGrid items={inv} />
                 </div>

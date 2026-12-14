@@ -7,6 +7,7 @@ import '../../styles/economyStyles.css';
 import { additiveTextColor, negativeTextColor, resourceColors, stableTextColor } from '../../styleConstants';
 import { createPortal } from 'react-dom';
 import { shippingUnits } from './shippingUnits';
+import { carrierName } from '../../lib/pieceNames';
 
 const formatResourceValue = (value: number): string => {
   return new Intl.NumberFormat('en-US').format(value);
@@ -381,7 +382,7 @@ export function SettlementsTable() {
                   <div className="info-box" style={{ gridColumn: 'span 2', background: '#222', padding: '10px', fontSize: '0.85rem', border: '1px solid #444', borderRadius: '4px' }}>
                     <span style={{ color: '#aaa' }}>Manifest: </span>
                     <span style={{ color: '#fff', fontWeight: 'bold' }}>
-                        {manifestLabel(shipmentItems, selectedShipment.shipment_id)} on {selectedShipment.unit_type} #{units?.find(u => u.global_id === selectedShipment.unit_id)?.type_id || "Unknown"}
+                        {manifestLabel(shipmentItems, selectedShipment.shipment_id)} on {carrierName(selectedShipment.unit_type, units?.find(u => u.global_id === selectedShipment.unit_id), "Unknown")}
                     </span>
                     <div style={{ marginTop: '4px', opacity: 0.8, fontSize: '0.75rem' }}>
                         Destination: {selectedShipment.destination}

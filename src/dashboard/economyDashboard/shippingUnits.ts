@@ -7,6 +7,7 @@
  * from the game-context rows with this one function.
  */
 import type { Unit, UnitType } from '../../types';
+import { unitNameWithType } from '../../lib/pieceNames';
 
 export interface ShippingUnit {
   /** The unit's global_id — what the pickers use as the <option> value. */
@@ -39,6 +40,6 @@ export function shippingUnits(
       id: u.global_id,
       unit_type: u.unit_type,
       type_id: u.type_id,
-      display_name: `${u.unit_type} #${u.type_id}`,
+      display_name: unitNameWithType(u),
     }));
 }

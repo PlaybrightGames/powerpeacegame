@@ -208,3 +208,23 @@ describe('FacilityTable ordering', () => {
     expect(screen.getByLabelText('Search facilities')).toBeInTheDocument();
   });
 });
+
+// Playtest note: "Players can set custom names for facilities and military bases."
+describe('FacilityTable naming', () => {
+  it('shows a named facility by its name, and still says what it is', () => {
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      facilities: [{ ...facility('Military Base', 7), custom_name: 'Fort Ada' }],
+    });
+    const { container } = render(<FacilityTable />);
+    expect(renderedOrder(container)[0]).toContain('Fort Ada');
+    expect(screen.getByText('Military Base')).toBeInTheDocument();
+  });
+
+  it('opens a rename window from the card, for a Military Base too', async () => {
+    const { fireEvent } = await import('@testing-library/react');
+    render(<FacilityTable />);
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Military Base #7' }));
+    expect(screen.getByRole('dialog', { name: 'Rename Military Base #7' })).toBeInTheDocument();
+  });
+});

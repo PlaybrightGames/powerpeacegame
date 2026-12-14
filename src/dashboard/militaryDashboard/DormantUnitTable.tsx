@@ -1,27 +1,25 @@
 import React, { useMemo, useState, useRef, useEffect } from 'react';
-import { Unit, Settlement, Facility, UnitType } from '../../types';
+import { Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
-import { InfoTooltip } from '../InfoTooltip';
+import { facilityNameWithType, unitName, unitTypeLabel } from '../../lib/pieceNames';
+import { RenamePieceDialog } from '../RenamePieceDialog';
+import { UnitStatList } from './UnitStatList';
 
-interface GameDataContext {
-  units: Unit[];
-  settlements: Settlement[];
-  facilities: Facility[];
-  unitTypes: UnitType[];
-  refreshData?: () => Promise<void>;
-}
 
 const TYPE_COLORS: Record<string, string> = {
   Troops: '#4caf50', Tank: '#e53935'
 };
 
 export function DormantUnitsTable() {
-  const { units, settlements, facilities, unitTypes, refreshData } = useGameData() as GameDataContext;
+  // `refresh` is what the game data provides. These tables used to ask for `refreshData`, which
+  // never existed, so nothing re-read the data after a mobilize, demobilize or attack.
+  const { units, settlements, facilities, unitTypes, refresh } = useGameData();
   
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [renamingUnit, setRenamingUnit] = useState<Unit | null>(null);
 
   const typeStatsMap = useMemo(() => {
     const map: Record<string, UnitType> = {};
@@ -49,7 +47,7 @@ export function DormantUnitsTable() {
           location = s ? s.name : `Settlement #${unit.inactive_settlement}`;
         } else if (hasFacility) {
           const f = facilities?.find(f => f.global_id === unit.inactive_facility);
-          location = f ? `${f.facility_type} ${f.type_id}` : `Facility #${unit.inactive_facility}`;
+          location = f ? facilityNameWithType(f) : `Facility #${unit.inactive_facility}`;
         } else {
           location = "In Transit / Void";
         }
@@ -59,6 +57,7 @@ export function DormantUnitsTable() {
       .filter(u => {
         return (
           u.unit_type.toLowerCase().includes(query) ||
+          (u.custom_name ?? '').toLowerCase().includes(query) ||
           u.type_id.toString().includes(query) ||
           u.location.toLowerCase().includes(query)
         );
@@ -77,7 +76,7 @@ export function DormantUnitsTable() {
       });
 
       if (rpcError) throw rpcError;
-      if (refreshData) await refreshData();
+      await refresh();
     } catch (err: any) {
       setError(err.message || 'Mobilization failed');
       setTimeout(() => setError(null), 4000);
@@ -139,6 +138,7 @@ export function DormantUnitsTable() {
                 return (
                   <tr key={u.global_id}>
                     <td style={s.td}>
+                      {u.custom_name?.trim() && <div style={s.unitName}>{u.custom_name.trim()}</div>}
                       <span style={{ ...s.badge, color: TYPE_COLORS[u.unit_type] || '#bb86fc', opacity: 0.7 }}>
                         {u.unit_type}
                       </span>
@@ -150,10 +150,7 @@ export function DormantUnitsTable() {
                       </span>
                     </td>
                     <td style={s.td}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <StatCluster stats={stats} health={u.health} maxHealth={stats?.max_health ?? u.max_health} />
-                        <InfoIcon stats={stats} label={`Full stats for ${u.unit_type} #${u.type_id}`} />
-                      </div>
+                      <UnitStatList stats={stats} health={u.health} />
                     </td>
                     <td style={s.td}>
                       <div style={{ ...s.statusTag, borderColor: u.isError ? '#cf6679' : '#444' }}>
@@ -161,7 +158,7 @@ export function DormantUnitsTable() {
                       </div>
                     </td>
                     <td style={s.td}>
-                        <ActionMenu unit={u} onMobilize={() => handleMobilize(u)} loading={loading} />
+                        <ActionMenu unit={u} onMobilize={() => handleMobilize(u)} onRename={() => setRenamingUnit(u)} loading={loading} />
                     </td>
                   </tr>
                 );
@@ -172,11 +169,22 @@ export function DormantUnitsTable() {
           <div style={s.empty}>No matching units in reserve.</div>
         )}
       </div>
+
+      {renamingUnit && (
+        <RenamePieceDialog
+          kind="unit"
+          id={renamingUnit.global_id}
+          customName={renamingUnit.custom_name}
+          typeLabel={unitTypeLabel(renamingUnit)}
+          onClose={() => setRenamingUnit(null)}
+          onSaved={refresh}
+        />
+      )}
     </section>
   );
 }
 
-const ActionMenu = ({ unit, onMobilize, loading }: { unit: Unit, onMobilize: () => void, loading: boolean }) => {
+const ActionMenu = ({ unit, onMobilize, onRename, loading }: { unit: Unit, onMobilize: () => void, onRename: () => void, loading: boolean }) => {
   const [isOpen, setIsOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -191,64 +199,44 @@ const ActionMenu = ({ unit, onMobilize, loading }: { unit: Unit, onMobilize: () 
   return (
     <div style={{ position: 'relative' }} ref={menuRef}>
       <button 
+        type="button"
         className="menu-btn"
         disabled={loading}
+        aria-label={`Actions for ${unitName(unit)}`}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
         style={s.actionBtn}
       >
-        •••
+        <span aria-hidden="true">•••</span>
       </button>
 
+      {/* Real buttons (they were clickable <div>s, which the keyboard could not reach). */}
       {isOpen && (
-        <div style={s.popover}>
-          <div 
+        <div style={s.popover} role="menu" aria-label={`Actions for ${unitName(unit)}`}>
+          <button
+            type="button"
+            role="menuitem"
             className="menu-item" 
             style={{ ...s.menuItem, color: '#4caf50' }} 
             onClick={() => { onMobilize(); setIsOpen(false); }}
           >
-            <span style={{ marginRight: '8px' }}>▲</span> Mobilize Unit
-          </div>
+            <span aria-hidden="true" style={{ marginRight: '8px' }}>▲</span> Mobilize Unit
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item" 
+            style={s.menuItem} 
+            onClick={() => { onRename(); setIsOpen(false); }}
+          >
+            <span aria-hidden="true" style={{ marginRight: '8px' }}>✎</span> Rename
+          </button>
         </div>
       )}
     </div>
   );
 };
-
-// Playtest feedback: "Military page, show stats instead of hovering over those things
-// to see them." The reserve roster now prints each unit's stats inline (health plus the
-// four combat stats) in a compact cluster instead of hiding them behind the info icon.
-// The cluster is kept narrow so the row still fits a laptop viewport; the tooltip stays
-// and spells the abbreviations out in full.
-const StatCluster = ({ stats, health, maxHealth }: { stats?: UnitType, health?: number, maxHealth?: number }) => {
-  if (!stats) return <span style={s.statMissing}>No data</span>;
-  return (
-    <div style={s.statCluster}>
-      <span style={{ ...s.statChip, gridColumn: 'span 2' }}>
-        HP <b style={s.statValue}>{health ?? '?'} / {maxHealth ?? '?'}</b>
-      </span>
-      <span style={s.statChip}>DMG <b style={s.statValue}>{stats.damage}</b></span>
-      <span style={s.statChip}>RNG <b style={s.statValue}>{stats.attack_range}</b></span>
-      <span style={s.statChip}>SPD <b style={s.statValue}>{stats.speed}</b></span>
-      <span style={s.statChip}>ATK <b style={s.statValue}>{stats.num_attacks}</b></span>
-    </div>
-  );
-};
-
-/** The same portalled, viewport-clamped explanation the active roster uses. */
-const InfoIcon = ({ stats, label }: { stats?: UnitType; label: string }) => (
-  <InfoTooltip label={label} maxWidth={240}>
-    <div style={{ color: '#fff', borderBottom: '1px solid #333', marginBottom: '5px', paddingBottom: '2px', fontWeight: 'bold' }}>Base Stats</div>
-    {stats ? (
-      <>
-        <div style={s.statRow}><span>Damage</span> <b>{stats.damage}</b></div>
-        <div style={s.statRow}><span>Attacks / interval</span> <b>{stats.num_attacks}</b></div>
-        <div style={s.statRow}><span>Attack range</span> <b>{stats.attack_range}</b></div>
-        <div style={s.statRow}><span>Speed</span> <b>{stats.speed}</b></div>
-        <div style={s.statRow}><span>Max health</span> <b>{stats.max_health}</b></div>
-      </>
-    ) : <div style={{ fontSize: '0.7rem', color: '#666' }}>No data</div>}
-  </InfoTooltip>
-);
 
 const s: Record<string, React.CSSProperties> = {
   /**
@@ -272,13 +260,9 @@ const s: Record<string, React.CSSProperties> = {
   td: { padding: '0.8rem 1rem', borderBottom: '1px solid #222', fontSize: '0.95rem', verticalAlign: 'middle' },
   badge: { backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '3px 8px', fontWeight: 600, fontSize: '0.85rem' },
   statusTag: { fontSize: '0.65rem', padding: '2px 6px', borderRadius: '3px', border: '1px solid #444', color: '#777', textTransform: 'uppercase' },
-  statRow: { display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: '#bbb', margin: '2px 0' },
-  statCluster: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '2px 8px', width: '130px' },
-  statChip: { fontSize: '0.65rem', letterSpacing: '0.04em', color: '#777', whiteSpace: 'nowrap' },
-  statValue: { color: '#e0e0e0', fontSize: '0.75rem' },
-  statMissing: { fontSize: '0.7rem', color: '#666' },
+  unitName: { color: '#e0e0e0', fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' },
   empty: { padding: '2rem', color: '#555', textAlign: 'center' },
   actionBtn: { background: '#1a1a1a', border: '1px solid #444', color: '#666', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px' },
   popover: { position: 'absolute', right: 0, top: '100%', marginTop: '5px', backgroundColor: '#1e1e1e', border: '1px solid #444', borderRadius: '4px', zIndex: 110, width: '150px', boxShadow: '0 8px 16px rgba(0,0,0,0.5)' },
-  menuItem: { padding: '10px 12px', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', transition: 'background 0.2s', color: '#bbb' }
+  menuItem: { width: '100%', boxSizing: 'border-box', background: 'transparent', border: 'none', textAlign: 'left', font: 'inherit', padding: '10px 12px', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', transition: 'background 0.2s', color: '#bbb' }
 };

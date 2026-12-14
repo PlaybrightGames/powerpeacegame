@@ -3,6 +3,7 @@ import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import { Unit, Facility } from '../../types'; 
 import '../../styles/economyStyles.css';
+import { unitName } from '../../lib/pieceNames';
 
 export function WorkersTable() {
   const { units, facilities } = useGameData();
@@ -107,7 +108,7 @@ export function WorkersTable() {
       {isModalOpen && (
         <div className="modal-overlay" onClick={closeModal}>
           <div className="modal-content" onClick={(e) => e.stopPropagation()}>
-            <h4>Reassign {activeUnit?.unit_type} #{activeUnit?.type_id}</h4>
+            <h4>Reassign {activeUnit ? unitName(activeUnit) : ''}</h4>
             
             {/* Dialogue Error Display */}
             {modalError && (

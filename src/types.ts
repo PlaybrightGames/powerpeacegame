@@ -282,7 +282,7 @@ export interface Shipment {
     shipment_id: number,
     origin_nation: string,
     unit_id: number,
-    unit_type: number,
+    unit_type: string,
     destination: string,
     notes: string;
     /**
