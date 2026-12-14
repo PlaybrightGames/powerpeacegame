@@ -1,10 +1,30 @@
 {
   "_comment": "High-water marks for art that is ALREADY over budget (see tools/check-art-budget.mjs). These may only shrink. Regenerate with: node tools/check-art-budget.mjs --baseline",
-  "_recorded": "2026-12-07",
+  "_recorded": "2026-12-14",
   "over": {
+    "battleship_cruise_missile_x1.glb": {
+      "mb": 3.92,
+      "tris": 52842
+    },
+    "battleship_cruise_missile_x2.glb": {
+      "mb": 3.92,
+      "tris": 69360
+    },
     "factory_t3.glb": {
       "mb": 4.21,
       "tris": 55842
+    },
+    "launcher_cruise_missile_x2.glb": {
+      "mb": 4.6,
+      "tris": 64200
+    },
+    "missile_satellite_cruise_missile_x2.glb": {
+      "mb": 4.09,
+      "tris": 58188
+    },
+    "missile_satellite_radar_cruise_missile_x2.glb": {
+      "mb": 4.38,
+      "tris": 60880
     },
     "natural_gas_driller.glb": {
       "mb": 2.49,

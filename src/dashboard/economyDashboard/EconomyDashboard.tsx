@@ -4,7 +4,7 @@ import { ShipmentsTable } from './ShipmentsTable';
 import { FacilityTable } from './FacilityTable';
 import '../../styles/economyStyles.css'; 
 import { NationalResourceFlowTable } from './NationalResourceFlowTable';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ECONOMY_SECTIONS, type PanelProps } from '../shell/shellModel';
 import StoreDashboard from '../storeDashboard/StoreDashboard';
 import { WorkersTable } from './WorkerTable';
@@ -87,7 +87,7 @@ function useRoomForBothColumns(): [boolean, (el: HTMLElement | null) => void] {
 }
 
 export default function EconomyDashboard({ sectionRequest }: PanelProps = {}) {
-  const [activePanel, setActivePanel] = useState<string>(ECONOMY_SECTIONS[0]);
+  const [activePanel, setActivePanel] = useState<string>(sectionRequest?.section ?? ECONOMY_SECTIONS[0]);
   const [roomy, rootRef] = useRoomForBothColumns();
   // Balance first, so Facilities still comes directly after it.
   const tabs: readonly string[] = roomy ? ECONOMY_SECTIONS : [BALANCE_TAB, ...ECONOMY_SECTIONS];
@@ -95,16 +95,19 @@ export default function EconomyDashboard({ sectionRequest }: PanelProps = {}) {
   // Widening the panel takes the Balance tab away with it. Standing on a tab that no longer
   // exists would leave the column blank, so hand the player back to the default table — the card
   // they were reading is on screen again anyway, beside it.
-  useEffect(() => {
-    if (roomy && activePanel === BALANCE_TAB) setActivePanel(ECONOMY_SECTIONS[0]);
-  }, [roomy, activePanel]);
+  //
+  // Both adjustments happen during render rather than in effects, so the stale tab is never
+  // drawn for a frame first.
+  if (roomy && activePanel === BALANCE_TAB) setActivePanel(ECONOMY_SECTIONS[0]);
 
   // The Operations rail links straight to a tab ("View all shipments"). Keyed on the request
   // OBJECT, not its text, so asking for the same tab twice still works after the player has
   // clicked away from it.
-  useEffect(() => {
+  const [handledRequest, setHandledRequest] = useState(sectionRequest);
+  if (sectionRequest !== handledRequest) {
+    setHandledRequest(sectionRequest);
     if (sectionRequest) setActivePanel(sectionRequest.section);
-  }, [sectionRequest]);
+  }
 
   return (
     <div className="dashboard-root" ref={rootRef} style={{ padding: 'clamp(8px, 2vw, 20px)' }}>

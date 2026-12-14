@@ -105,6 +105,22 @@ describe('Create Shipment origin picker', () => {
     expect(screen.queryByRole('option', { name: /Tank/ })).not.toBeInTheDocument();
   });
 
+  // Regression: the carrier list was copied into state by an effect that bailed out
+  // early when the nation had no units, so a carrier that had just been lost (or
+  // demobilised) stayed on offer while the modal was open.
+  it('drops a carrier from the list when the nation no longer has it', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ManagementActions />);
+    await openAction(user, 'Create Shipment');
+    const carrier = () => screen.getByLabelText('Select Shipping Unit');
+    expect(within(carrier()).getByRole('option', { name: 'Truck #2' })).toBeInTheDocument();
+
+    mockUseGameData.mockReturnValue({ ...gameData(), units: [] });
+    rerender(<ManagementActions />);
+
+    expect(within(carrier()).queryByRole('option', { name: 'Truck #2' })).not.toBeInTheDocument();
+  });
+
   it('sends the picked origin to create_shipment as (type, type_id)', async () => {
     const user = userEvent.setup();
     render(<ManagementActions />);

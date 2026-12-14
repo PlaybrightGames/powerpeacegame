@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import '../../styles/economyStyles.css';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { InfoTooltip } from '../InfoTooltip';
+import { shippingUnits } from './shippingUnits';
 
 // Resource options helper
 export const RESOURCE_OPTIONS = [
@@ -15,13 +16,6 @@ export const RESOURCE_OPTIONS = [
   value: res,
   label: res.replace(/([A-Z])/g, ' $1').trim() 
 }));
-
-interface ShippingUnit {
-  id: number;
-  unit_type: string;
-  type_id: number;
-  display_name: string;
-}
 
 // ---------------------------------------------------------------------------
 // Piece pickers (playtest feedback: "Dropdowns … for piece/facility ID numbers")
@@ -57,7 +51,6 @@ export function ManagementActions() {
   
   const [activeModal, setActiveModal] = useState<'payment' | 'shipment' | 'complete' | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
-  const [availableUnits, setAvailableUnits] = useState<ShippingUnit[]>([]);
 
   const [payNationInput, setPayNationInput] = useState('');
   const [payAmountInput, setPayAmountInput] = useState('');
@@ -150,57 +143,8 @@ export function ManagementActions() {
     setActiveModal(kind);
   };
 
-  // Fetch valid shipping units when the shipment modal is opened
-  useEffect(() => {
-    if (activeModal === 'shipment') {
-      fetchShippingUnits();
-    }
-  }, [activeModal, units, unitTypes]);
-
-  const fetchShippingUnits = () => {
-    console.log("--- Debug: Fetching Shipping Units ---");
-    console.log("Raw Units from Context:", units);
-    console.log("UnitTypes Map from Context:", unitTypes);
-  
-    if (!units || units.length === 0) {
-      console.warn("Debug: No units found in context.");
-      return;
-    }
-  
-    if (!unitTypes || Object.keys(unitTypes).length === 0) {
-      console.warn("Debug: No unitTypes found in context.");
-      return;
-    }
-  
-    try {
-      const validUnits = units.filter((u: any) => {
-        // Search the array for the object where unit_type matches
-        const typeData = unitTypes.find(t => t.unit_type === u.unit_type);
-        
-        const isActive = !!u.is_active;
-        const hasTypeData = !!typeData;
-        const isEnabled = !!typeData?.is_shipment_enabled;
-      
-        return isActive && hasTypeData && isEnabled;
-      });
-  
-      console.log("Final Filtered Units:", validUnits);
-  
-      const formattedUnits = validUnits.map((u: any) => ({
-        id: u.global_id, // Your new global_id
-        unit_type: u.unit_type,
-        type_id: u.type_id,
-        display_name: `${u.unit_type} #${u.type_id}`
-      }));
-      
-      console.log("Setting availableUnits to:", formattedUnits);
-      setAvailableUnits(formattedUnits);
-  
-    } catch (err) {
-      console.error("Debug: Error in fetchShippingUnits logic:", err);
-      setErrorMessage("Error processing unit data.");
-    }
-  };
+  // Units that can carry a shipment — derived from the context rows, so it cannot go stale.
+  const availableUnits = useMemo(() => shippingUnits(units, unitTypes), [units, unitTypes]);
 
   const closeModal = () => {
     setActiveModal(null);

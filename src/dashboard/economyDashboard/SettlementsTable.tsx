@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useMemo, useRef } from 'react';
 import { Facility, Settlement, Shipment, ShipmentItem } from '../../types';
 import { manifestFor, manifestLabel, carriedAmount, totalInTransit } from './shipmentManifest';
 import { useGameData } from '../../GameContext';
@@ -6,6 +6,7 @@ import { supabase } from '../../supabaseClient';
 import '../../styles/economyStyles.css'; 
 import { additiveTextColor, negativeTextColor, resourceColors, stableTextColor } from '../../styleConstants';
 import { createPortal } from 'react-dom';
+import { shippingUnits } from './shippingUnits';
 
 const formatResourceValue = (value: number): string => {
   return new Intl.NumberFormat('en-US').format(value);
@@ -88,13 +89,6 @@ const getBackendKey = (resourceName: string): string => {
   return resourceName.toLowerCase();
 };
 
-interface ShippingUnit {
-  id: number;
-  unit_type: string;
-  type_id: number;
-  display_name: string;
-}
-
 const getMaxHealth = (settlementType: string): number => {
   switch (settlementType) {
     case 'Capital': return 350;
@@ -118,7 +112,6 @@ export function SettlementsTable() {
   // Modal State
   const [activeShipmentSettlement, setActiveShipmentSettlement] = useState<Settlement | null>(null);
   const [activeDeliverySettlement, setActiveDeliverySettlement] = useState<Settlement | null>(null);
-  const [availableUnits, setAvailableUnits] = useState<ShippingUnit[]>([]);
 
   // Create Shipment Form
   const [shipmentForm, setShipmentForm] = useState({
@@ -139,22 +132,8 @@ export function SettlementsTable() {
 
   const selectedShipment = shipments?.find(s => s.shipment_id === parseInt(deliveryForm.shipmentId));
 
-  // Fetch valid shipping units
-  useEffect(() => {
-    if (activeShipmentSettlement && units && unitTypes) {
-      const validUnits = units.filter((u: any) => {
-        const typeData = unitTypes.find(t => t.unit_type === u.unit_type);
-        return !!u.is_active && !!typeData?.is_shipment_enabled;
-      });
-
-      setAvailableUnits(validUnits.map((u: any) => ({
-        id: u.global_id,
-        unit_type: u.unit_type,
-        type_id: u.type_id,
-        display_name: `${u.unit_type} #${u.type_id}`
-      })));
-    }
-  }, [activeShipmentSettlement, units, unitTypes]);
+  // Units that can carry a shipment — derived, not copied into state by an effect.
+  const availableUnits = useMemo(() => shippingUnits(units, unitTypes), [units, unitTypes]);
 
   const handleCreateShipment = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -292,7 +271,7 @@ export function SettlementsTable() {
 
                     // 1. Keep them as pure numbers for the calculations down the chain
                     let reserveVal: number = 0;
-                    let crVal: number = Number(s[`${backendKey}_cr` as keyof Settlement]) || 0;
+                    const crVal: number = Number(s[`${backendKey}_cr` as keyof Settlement]) || 0;
 
                     if (res === 'Treasury') {
                       // Treat Treasury as 0 or map specific logic if it doesn't experience consumption

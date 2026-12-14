@@ -95,15 +95,16 @@ export function FactoryStore() {
     );
   }, [facilities]);
 
-  useEffect(() => {
-    if (availableFactories.length === 0) return; // data not loaded yet — keep the restored id
-    const stillExists = availableFactories.some(f => Number(f.global_id) === Number(selectedFactoryId));
-    // Falls back to the first factory both on a fresh view and when the remembered
-    // factory has since been destroyed or disabled.
-    if (!stillExists) {
-      setSelectedFactoryId(Number(availableFactories[0].global_id));
-    }
-  }, [availableFactories, selectedFactoryId]);
+  // Falls back to the first factory both on a fresh view and when the remembered factory has
+  // since been destroyed or disabled. While the data has not loaded yet (no factories) the
+  // restored id is kept. Adjusted during render, not in an effect, so a factory that no longer
+  // exists is never drawn as selected.
+  if (
+    availableFactories.length > 0 &&
+    !availableFactories.some(f => Number(f.global_id) === Number(selectedFactoryId))
+  ) {
+    setSelectedFactoryId(Number(availableFactories[0].global_id));
+  }
 
   const activeFactory = useMemo(() => {
     return availableFactories.find(f => Number(f.global_id) === Number(selectedFactoryId));

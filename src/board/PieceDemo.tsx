@@ -495,7 +495,7 @@ export default function PieceDemo() {
   const [yawStep, setYawStep] = useState(0);
   const [focusIndex, setFocusIndex] = useState<number | null>(null);
   const narrow = useNarrow();
-  const [showAbout, setShowAbout] = useState(true);
+  const [showAbout, setShowAbout] = useState(!narrow);
   const [mesh, setMesh] = useState<Record<string, { x: number; z: number }>>({});
   const controls = useRef<OrbitControlsImpl | null>(null);
 
@@ -505,7 +505,12 @@ export default function PieceDemo() {
   );
   // Folded away on a phone and open on a desktop, and it follows the window across that line —
   // a sidebar that opens itself when there is room is less surprising than one that does not.
-  useEffect(() => setShowAbout(!narrow), [narrow]);
+  // Adjusted during render when the window crosses the line (not in an effect).
+  const [narrowWas, setNarrowWas] = useState(narrow);
+  if (narrow !== narrowWas) {
+    setNarrowWas(narrow);
+    setShowAbout(!narrow);
+  }
 
   const { slots, headings, width, depth } = useMemo(() => layOut(manifest), [manifest]);
   const report = useMemo(() => missingArt(manifest, keys), [manifest, keys]);

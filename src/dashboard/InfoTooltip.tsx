@@ -60,6 +60,13 @@ export function InfoTooltip({ label, maxWidth = 420, glyph = '?', children }: In
   const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
+  // Closing forgets where the panel was, so reopening measures afresh behind `visibility:
+  // hidden` instead of flashing at the old spot. Done where it closes, not in an effect.
+  const close = useCallback(() => {
+    setOpen(false);
+    setPos(null);
+  }, []);
+
   /**
    * Put the panel under the icon, then pull it back inside the window.
    *
@@ -89,10 +96,7 @@ export function InfoTooltip({ label, maxWidth = 420, glyph = '?', children }: In
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) {
-      setPos(null);
-      return;
-    }
+    if (!open) return;
     place();
     // Capture phase: the dashboard's own scrollers move the icon, and their scroll does not bubble.
     window.addEventListener('scroll', place, true);
@@ -107,14 +111,14 @@ export function InfoTooltip({ label, maxWidth = 420, glyph = '?', children }: In
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpen(false);
+        close();
         buttonRef.current?.focus(); // Esc should not strand the keyboard somewhere else.
       }
     };
     const onPointer = (e: MouseEvent) => {
       const target = e.target as Node;
       if (panelRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
-      setOpen(false);
+      close();
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onPointer);
@@ -122,7 +126,7 @@ export function InfoTooltip({ label, maxWidth = 420, glyph = '?', children }: In
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onPointer);
     };
-  }, [open]);
+  }, [open, close]);
 
   return (
     <>
@@ -137,7 +141,8 @@ export function InfoTooltip({ label, maxWidth = 420, glyph = '?', children }: In
           // Some of these sit inside a clickable row (the economy action list). Opening the
           // explanation must not also fire whatever is underneath it.
           e.stopPropagation();
-          setOpen(v => !v);
+          if (open) close();
+          else setOpen(true);
         }}
       >
         <span aria-hidden="true">{glyph}</span>

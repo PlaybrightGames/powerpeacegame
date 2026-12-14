@@ -179,6 +179,45 @@ describe('EconomyDashboard when the panel is too narrow for two columns', () => 
   });
 });
 
+// The Operations rail asks for a tab by handing over a request OBJECT. Applied during render
+// (it used to be an effect), so these pin what the effect did: open the asked-for tab on
+// mount and on every new request — the same tab twice included.
+describe('EconomyDashboard section requests', () => {
+  it('opens on the requested tab', () => {
+    render(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+    expect(screen.getByRole('button', { name: 'Shipments' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByText('Shipments panel')).toBeInTheDocument();
+  });
+
+  it('honours a second request for the same tab after the player clicked away', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+    await user.click(screen.getByRole('button', { name: 'Workers' }));
+    expect(screen.getByText('Workers panel')).toBeInTheDocument();
+
+    rerender(<EconomyDashboard sectionRequest={{ section: 'Shipments' }} />);
+
+    expect(screen.getByText('Shipments panel')).toBeInTheDocument();
+  });
+
+  it('does not re-apply the same request object on an unrelated re-render', async () => {
+    const user = userEvent.setup();
+    const request = { section: 'Shipments' };
+    const { rerender } = render(<EconomyDashboard sectionRequest={request} />);
+    await user.click(screen.getByRole('button', { name: 'Workers' }));
+
+    rerender(<EconomyDashboard sectionRequest={request} />);
+
+    expect(screen.getByText('Workers panel')).toBeInTheDocument();
+  });
+
+  it('falls back to Facilities when asked for Balance while the card is already a column', () => {
+    // jsdom's unmeasured panel counts as roomy, so there is no Balance tab to stand on.
+    render(<EconomyDashboard sectionRequest={{ section: 'Balance' }} />);
+    expect(screen.getByRole('button', { name: 'Facilities' })).toHaveAttribute('aria-current', 'page');
+  });
+});
+
 describe('EconomyDashboard tab styling', () => {
   // The root cause of the sticky highlight. React patches individual style properties
   // on re-render; if the inactive style declares the `background` shorthand and the

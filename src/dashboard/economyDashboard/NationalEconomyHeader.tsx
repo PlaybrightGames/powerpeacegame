@@ -40,6 +40,47 @@ const getBackendKey = (resourceName: string): string => {
   return resourceName.toLowerCase();
 };
 
+interface ResourceColumnProps {
+  title: string;
+  data: Record<string, number>;
+  valueColor: string;
+  viewMode: 'interval' | 'cycle';
+  suffix?: string;
+  prefix?: string;
+  controls?: React.ReactNode;
+}
+
+// Declared at module level, not inside NationalEconomyHeader: a component defined
+// during render is a NEW component type every render, so React unmounted and
+// remounted each column on every update — losing the column's scroll position and
+// the keyboard focus on the Interval/Cycle toggle.
+const ResourceColumn = ({ title, data, valueColor, viewMode, suffix = "", controls, prefix = "" }: ResourceColumnProps) => (
+  <div className="dashboard-column" style={{ flex: 1, minWidth: '300px' }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <h2 className="economy-column-header" style={{ margin: 0 }}>{title}</h2>
+      {controls}
+    </div>
+    <div className="summary-container" style={{ maxHeight: '400px', overflowY: 'auto' }}>
+      <div className="resource-grid" style={{ padding: '10px' }}>
+        {DISPLAY_RESOURCES.map(res => {
+          const finalValue = viewMode === 'cycle' && title.includes("Production") 
+            ? data[res] * 10 
+            : data[res];
+            
+          return (
+            <div key={res} className="resource-item" style={{ borderBottom: '1px solid #333' }}>
+              <span style={{ color: resourceColors[res], fontWeight: 'bold' }}>{res}</span>
+              <span style={{ color: valueColor, fontFamily: 'monospace' }}>
+                {prefix}{finalValue.toLocaleString()}{suffix}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  </div>
+);
+
 export function NationalEconomyHeader() {
   const { facilities, facilityTypes, settlements, nation } = useGameData();
   const [viewMode, setViewMode] = useState<'interval' | 'cycle'>('interval');
@@ -124,33 +165,6 @@ export function NationalEconomyHeader() {
     return totals;
   }, [facilities, facilityTypes, settlements, nation]);
 
-  const ResourceColumn = ({ title, data, valueColor, suffix = "", controls, prefix ="" }: any) => (
-    <div className="dashboard-column" style={{ flex: 1, minWidth: '300px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 className="economy-column-header" style={{ margin: 0 }}>{title}</h2>
-        {controls}
-      </div>
-      <div className="summary-container" style={{ maxHeight: '400px', overflowY: 'auto' }}>
-        <div className="resource-grid" style={{ padding: '10px' }}>
-          {DISPLAY_RESOURCES.map(res => {
-            const finalValue = viewMode === 'cycle' && title.includes("Production") 
-              ? data[res] * 10 
-              : data[res];
-              
-            return (
-              <div key={res} className="resource-item" style={{ borderBottom: '1px solid #333' }}>
-                <span style={{ color: resourceColors[res], fontWeight: 'bold' }}>{res}</span>
-                <span style={{ color: valueColor, fontFamily: 'monospace' }}>
-                  {prefix}{finalValue.toLocaleString()}{suffix}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-
   const ProductionToggle = (
     <div className="toggle-container" style={{ display: 'flex', gap: '5px', paddingRight: '10px' }}>
       <button 
@@ -173,6 +187,7 @@ export function NationalEconomyHeader() {
   return (
     <div style={{ display: 'flex', gap: '20px', width: '100%', marginBottom: '20px' }}>
       <ResourceColumn 
+        viewMode={viewMode}
         title="National Consumption" 
         data={stats.consumption} 
         valueColor="#ff4444" 
@@ -180,12 +195,14 @@ export function NationalEconomyHeader() {
         prefix="-" 
       />
       <ResourceColumn 
+        viewMode={viewMode}
         title="National Reserves" 
         data={stats.reserves} 
         valueColor="#4488ff" 
         prefix="" 
       />
       <ResourceColumn 
+        viewMode={viewMode}
         title="National Production" 
         data={stats.production} 
         valueColor="#44ff44" 

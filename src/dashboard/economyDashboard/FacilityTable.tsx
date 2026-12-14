@@ -1,7 +1,7 @@
 import { STORED_RESOURCES } from '../../lib/inventory';
 import { toggleFacility } from './facilityToggle';
 import { facilityMaxHealth, refinesLabel } from '../../lib/pieceStats';
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useGameData } from '../../GameContext';
 import { Facility } from '../../types'; 
 import '../../styles/economyStyles.css';
@@ -14,6 +14,7 @@ import { useMemo } from 'react';
 import { DISPLAY_RESOURCES } from './NationalResourceFlowTable';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { InfoTooltip } from '../InfoTooltip';
+import { shippingUnits } from './shippingUnits';
 
 // The one list, shared with the board's piece card and ship panel (src/lib/inventory.ts).
 const STORAGE_RESOURCES = STORED_RESOURCES;
@@ -38,13 +39,6 @@ const getBackendKey = (resourceName: string): string => {
   // Single word columns are now lowercase
   return resourceName.toLowerCase();
 };
-
-interface ShippingUnit {
-  id: number;
-  unit_type: string;
-  type_id: number;
-  display_name: string;
-}
 
 // ---------------------------------------------------------------------------
 // Facility display ordering (playtest feedback)
@@ -193,7 +187,6 @@ export function FacilityTable() {
   
   const [activeShipmentFacility, setActiveShipmentFacility] = useState<Facility | null>(null);
   const [activeDeliveryFacility, setActiveDeliveryFacility] = useState<Facility | null>(null);
-  const [availableUnits, setAvailableUnits] = useState<ShippingUnit[]>([]);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
 
@@ -214,21 +207,8 @@ export function FacilityTable() {
 
   const selectedShipment = shipments?.find(s => s.shipment_id === parseInt(deliveryForm.shipmentId));
 
-  useEffect(() => {
-    if (activeShipmentFacility && units && unitTypes) {
-      const validUnits = units.filter((u: any) => {
-        const typeData = unitTypes.find(t => t.unit_type === u.unit_type);
-        return !!u.is_active && !!typeData?.is_shipment_enabled;
-      });
-
-      setAvailableUnits(validUnits.map((u: any) => ({
-        id: u.global_id,
-        unit_type: u.unit_type,
-        type_id: u.type_id,
-        display_name: `${u.unit_type} #${u.type_id}`
-      })));
-    }
-  }, [activeShipmentFacility, units, unitTypes]);
+  // Units that can carry a shipment — derived, not copied into state by an effect.
+  const availableUnits = useMemo(() => shippingUnits(units, unitTypes), [units, unitTypes]);
 
   /**
    * Enable / disable a facility, auto-staffing it if it needs a worker and has none.

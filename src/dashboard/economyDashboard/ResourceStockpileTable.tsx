@@ -22,6 +22,21 @@ const ALL_RESOURCE_KEYS = [
   'Coal', 'Gas', 'Energy',
 ];
 
+// Module level, not inside ResourceStockpileTable: defined during render it was a new
+// component type each render, so every grid was torn down and rebuilt on each update.
+const ResourceGrid = ({ items, isGlobal = false }: { items: { key: string, value: number }[], isGlobal?: boolean }) => (
+  <div className="resource-grid" style={{ marginTop: '8px' }}>
+    {items.map(res => (
+      <div key={res.key} className="resource-item">
+        <span style={{ color: resourceColors[res.key] || '#bb86fc', fontWeight: 'bold' }}>{res.key}</span>
+        <span className={isGlobal ? "pos-value" : "resource-value-neutral"}>
+          {formatResourceValue(res.value)}
+        </span>
+      </div>
+    ))}
+  </div>
+);
+
 export function ResourceStockpileTable() {
   // Destructure 'nation' from context
   const { facilities, settlements, nation } = useGameData();
@@ -63,19 +78,6 @@ export function ResourceStockpileTable() {
       .map(key => ({ key, value: item[key] || 0 }))
       .filter(res => res.value > 0); // Optional: only show resources present at location
   };
-
-  const ResourceGrid = ({ items, isGlobal = false }: { items: { key: string, value: number }[], isGlobal?: boolean }) => (
-    <div className="resource-grid" style={{ marginTop: '8px' }}>
-      {items.map(res => (
-        <div key={res.key} className="resource-item">
-          <span style={{ color: resourceColors[res.key] || '#bb86fc', fontWeight: 'bold' }}>{res.key}</span>
-          <span className={isGlobal ? "pos-value" : "resource-value-neutral"}>
-            {formatResourceValue(res.value)}
-          </span>
-        </div>
-      ))}
-    </div>
-  );
 
   return (
     <section className="summary-container">

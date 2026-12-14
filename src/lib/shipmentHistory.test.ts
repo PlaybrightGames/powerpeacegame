@@ -88,7 +88,7 @@ describe('describeShipment', () => {
   it('leaves out the clauses an older row cannot fill, rather than printing null', () => {
     const s = describeShipment(parseShipmentEvent(ev({ body: OLD }))!);
     expect(s).toBe('shipment of 1 Copper to Tier III Factory #1 (B) was completed interval 22');
-    expect(s).not.toMatch(/null|undefined|from  | via/);
+    expect(s).not.toMatch(/null|undefined|from {2}| via/);
   });
 
   it('falls back to the raw body when nothing parsed', () => {

@@ -1,6 +1,5 @@
 import React from 'react';
 import '../../App.css';
-import { useGameData } from '../../GameContext';
 import { FactoryStore } from './Store';
 import { ActiveOrders } from './ActiveOrders';
 import '../../styles/economyStyles.css'; 
@@ -46,8 +45,6 @@ const SIDEBAR_SECTION: React.CSSProperties = {
 };
 
 export default function StoreDashboard() {
-  const { } = useGameData();
-
   // `.summary-container` is `max-height: 90vh; overflow: hidden` — written for the economy panels,
   // which scroll inside themselves. Here it would clip the orders sidebar the moment it wrapped
   // underneath the store, so this panel opts out of the clipping locally rather than changing a

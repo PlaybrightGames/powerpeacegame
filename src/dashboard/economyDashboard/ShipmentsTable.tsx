@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Shipment, Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import '../../styles/economyStyles.css'; 
@@ -7,13 +7,7 @@ import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { RESOURCE_OPTIONS } from './ManagementActions';
 import { classifyRpcMessage } from '../../lib/rpcStatus';
 import { ShipmentHistory } from './ShipmentHistory';
-
-interface ShippingUnit {
-  id: number;          // global_id
-  unit_type: string;
-  type_id: number;
-  display_name: string;
-}
+import { shippingUnits } from './shippingUnits';
 
 /**
  * Cargo is moved from the 3D board now — that is where you can see what sits next to what, and a
@@ -39,7 +33,6 @@ export function ShipmentsTable({ showCargoActions = SHOW_CARGO_ACTIONS }: { show
   
   const [activeModal, setActiveModal] = useState<null | 'delivery' | 'payment' | 'transfer' | 'load'>(null);
   const [transferForm, setTransferForm] = useState({ shipmentId: '', resource: '', amount: '', unitGlobalId: '' });
-  const [availableUnits, setAvailableUnits] = useState<ShippingUnit[]>([]);
   const transferSourceShipment = shipments?.find(s => s.shipment_id === parseInt(transferForm.shipmentId));
   const [payNationInput, setPayNationInput] = useState('');
   const [payAmountInput, setPayAmountInput] = useState('');
@@ -58,23 +51,12 @@ export function ShipmentsTable({ showCargoActions = SHOW_CARGO_ACTIONS }: { show
   supabase.from('settlement_types').select('*').then(({ data }) => setSettlementTypes(data ?? []));
   }, [activeModal]);
 
-  useEffect(() => {
-    if (activeModal !== 'transfer' || !units || !unitTypes) return;
-    const validUnits = units.filter((u: any) => {
-      const typeData = unitTypes.find(t => t.unit_type === u.unit_type);
-      return !!u.is_active && !!typeData?.is_shipment_enabled;
-    });
-    setAvailableUnits(
-      validUnits
-        .filter((u: any) => u.global_id !== transferSourceShipment?.unit_id)
-        .map((u: any) => ({
-          id: u.global_id,
-          unit_type: u.unit_type,
-          type_id: u.type_id,
-          display_name: `${u.unit_type} #${u.type_id}`,
-        }))
-    );
-  }, [activeModal, units, unitTypes, transferForm.shipmentId]);
+  // Carriers a transfer can hand cargo to: every shipping unit except the one the cargo is
+  // already on. Derived, not copied into state by an effect.
+  const availableUnits = useMemo(
+    () => shippingUnits(units, unitTypes, transferSourceShipment?.unit_id),
+    [units, unitTypes, transferSourceShipment?.unit_id],
+  );
 
   const availableForNation = (t: any) => !t.proprietary_nation || t.proprietary_nation === completeForm.destinationNation;
 

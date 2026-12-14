@@ -103,4 +103,32 @@ describe('useIntervalCountdown', () => {
     });
     expect(result.current).toBe('01:29');
   });
+
+  // The paused label is now worked out during render while only the running clock is state.
+  // Resuming must show the new countdown straight away, not the label from before the pause.
+  it('picks the countdown back up from the new next_interval_time on resume', () => {
+    mockUseGameData.mockReturnValue(
+      gameData({ is_active: true, next_interval_time: new Date(FIXED_NOW + 90_000).toISOString() }),
+    );
+    const { result, rerender } = renderHook(() => useIntervalCountdown());
+    expect(result.current).toBe('01:30');
+
+    mockUseGameData.mockReturnValue(gameData({ is_active: false, paused_remaining_ms: 45_000 }));
+    rerender();
+    expect(result.current).toBe('00:45');
+
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    mockUseGameData.mockReturnValue(
+      gameData({ is_active: true, next_interval_time: new Date(FIXED_NOW + 10_000 + 45_000).toISOString() }),
+    );
+    rerender();
+    expect(result.current).toBe('00:45');
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(result.current).toBe('00:44');
+  });
 });
