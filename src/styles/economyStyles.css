@@ -40,7 +40,9 @@
 
 .settlement-id {
   font-size: 0.7rem;
-  color: #666;
+  /* Was #666: same WCAG AA failure as .sub-text below. Colour only — size left alone so no
+     economy-dashboard layout shifts. */
+  color: #949494;
   align-self: center;
 }
 
@@ -158,8 +160,14 @@
 }
 
 .sub-text {
-  color: #666;
-  font-size: 0.65rem;
+  /* #666 was 2.84:1 on #202020 and 3.03:1 on #1a1a1a — both well under the 4.5:1 WCAG 2.1 AA
+     needs for normal text, on all 58 uses of this class. #8a8a8a clears it on every panel
+     background in the app, #252525 included, at 5.05:1 worst case. #8a8a8a looked fine until the
+     guard measured it against #252525 and got 4.44:1. Guarded by subTextContrast.test.ts, because
+     jest-axe does NOT check contrast. 0.65rem was 10.4px, small enough that the founder could not
+     read it on a real screen. */
+  color: #949494;
+  font-size: 0.75rem;
 }
 
 .costs-summary-card {
@@ -629,7 +637,8 @@ input::-webkit-inner-spin-button {
 
 .section-title {
   font-size: 0.65rem;
-  color: #666;
+  /* Was #666: same WCAG AA failure. Colour only. */
+  color: #949494;
   text-transform: uppercase;
   margin: 0 0 4px 0;
   letter-spacing: 0.5px;

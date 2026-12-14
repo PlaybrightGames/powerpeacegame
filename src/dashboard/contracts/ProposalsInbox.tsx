@@ -18,6 +18,15 @@ interface ContractRow {
   title: string | null;
 }
 
+const BTN_ACCEPT: React.CSSProperties = {
+  background: '#3b7dd8', border: '1px solid #3b7dd8', color: '#fff',
+  borderRadius: 4, padding: '0.4rem 0.9rem', fontSize: '0.85rem', cursor: 'pointer',
+};
+const BTN_DECLINE: React.CSSProperties = {
+  background: 'none', border: '1px solid #3a3a3a', color: '#c5c5c5',
+  borderRadius: 4, padding: '0.4rem 0.9rem', fontSize: '0.85rem', cursor: 'pointer',
+};
+
 export default function ProposalsInbox() {
   const { nationId, contracts, contractClauses } = useGameData() as unknown as {
     nationId: string | null;
@@ -46,25 +55,41 @@ export default function ProposalsInbox() {
   return (
     <section aria-labelledby="proposals-heading" style={{ padding: '1rem', maxWidth: 760 }}>
       <h2 id="proposals-heading" style={{ marginTop: 0 }}>Proposals awaiting you</h2>
-      {error && <p role="alert" style={{ color: '#c0392b' }}>{error}</p>}
+      {error && <p role="alert" style={{ color: '#e07a6c', fontSize: '0.82rem' }}>{error}</p>}
       <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
         {pending.map((c) => {
           const clauses = (contractClauses ?? []).filter((cl) => cl.contract_id === c.id);
           return (
-            <li key={c.id} style={{ padding: '0.75rem 0', borderBottom: '1px solid #333' }}>
-              <div style={{ marginBottom: '0.4rem' }}>
-                <strong>{c.proposer_nation}</strong> proposes{c.title ? ` “${c.title}”` : ''} <span className="sub-text">(contract #{c.id})</span>
+            <li key={c.id} style={{ padding: '0.85rem 0', borderBottom: '1px solid #2d2d2d' }}>
+              <div style={{ marginBottom: '0.45rem', fontSize: '0.92rem' }}>
+                <strong>{c.proposer_nation}</strong> proposes{c.title ? ` “${c.title}”` : ''}{' '}
+                <span className="sub-text">(contract #{c.id})</span>
               </div>
+              {/* These lines ARE the offer — what you are agreeing to. They were rendered in
+                  .sub-text, i.e. 10px of #666, which is the smallest and faintest text available.
+                  They get normal body treatment. */}
               {clauses.length > 0 && (
-                <ul style={{ margin: '0 0 0.5rem 1rem' }}>
-                  {clauses.map((cl, i) => <li key={i} className="sub-text">{describeClause(cl)}</li>)}
+                <ul style={{ margin: '0 0 0.7rem', paddingLeft: '1.1rem', fontSize: '0.85rem', lineHeight: 1.7, color: '#c5c5c5' }}>
+                  {clauses.map((cl, i) => <li key={i}>{describeClause(cl)}</li>)}
                 </ul>
               )}
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button type="button" onClick={() => respond(c.id, 'contract_accept')} disabled={busyId === c.id}>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  style={BTN_ACCEPT}
+                  onClick={() => respond(c.id, 'contract_accept')}
+                  disabled={busyId === c.id}
+                  aria-label={`Accept the proposal from ${c.proposer_nation}`}
+                >
                   {busyId === c.id ? 'Working…' : 'Accept'}
                 </button>
-                <button type="button" onClick={() => respond(c.id, 'contract_decline')} disabled={busyId === c.id}>
+                <button
+                  type="button"
+                  style={BTN_DECLINE}
+                  onClick={() => respond(c.id, 'contract_decline')}
+                  disabled={busyId === c.id}
+                  aria-label={`Decline the proposal from ${c.proposer_nation}`}
+                >
                   Decline
                 </button>
               </div>

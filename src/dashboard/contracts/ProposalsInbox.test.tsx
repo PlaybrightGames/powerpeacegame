@@ -41,14 +41,14 @@ describe('ProposalsInbox', () => {
 
   it('accepts a proposal via contract_accept and then hides it', async () => {
     render(<ProposalsInbox />);
-    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Accept/ }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_accept', { p_contract_id: 1 }));
     await waitFor(() => expect(screen.queryByText(/proposes/)).not.toBeInTheDocument());
   });
 
   it('declines via contract_decline', async () => {
     render(<ProposalsInbox />);
-    fireEvent.click(screen.getByRole('button', { name: 'Decline' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Decline/ }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_decline', { p_contract_id: 1 }));
   });
 
@@ -61,5 +61,13 @@ describe('ProposalsInbox', () => {
   it('has no axe violations', async () => {
     const { container } = render(<ProposalsInbox />);
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // With several proposals listed, a screen reader reading "Accept, button" four times cannot tell
+  // which offer is which. The accessible name has to carry the nation.
+  it('names the proposing nation in each button, not just "Accept"', () => {
+    render(<ProposalsInbox />);
+    expect(screen.getByRole('button', { name: /Accept the proposal from B/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Decline the proposal from B/ })).toBeInTheDocument();
   });
 });
