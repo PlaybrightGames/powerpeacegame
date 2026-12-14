@@ -69,3 +69,23 @@ describe('describeClause', () => {
     expect(describeClause({ family: 'condition', kind: 'workers', params: { mode: 'borrower_staffs' } })).toBe('Workers: borrower staffs it');
   });
 });
+
+// A loan clause used to read "Loan facility #12", which tells a player nothing about what they are
+// being lent. contract_propose now stamps subject_type from the piece itself (20261213100000).
+describe('describeClause names the actual piece', () => {
+  it('uses the recorded type when there is one', () => {
+    expect(describeClause({ family: 'grant', kind: 'facility_use', to_nation: 'B', subject_kind: 'facility', subject_id: 12, subject_type: 'Oil Refinery' }))
+      .toBe('Loan Oil Refinery #12 to B');
+  });
+
+  it('falls back to the bare kind for a clause written before the type was recorded', () => {
+    expect(describeClause({ family: 'grant', kind: 'facility_use', to_nation: 'B', subject_kind: 'facility', subject_id: 12 }))
+      .toBe('Loan facility #12 to B');
+  });
+
+  it('still reads sensibly when neither is known', () => {
+    expect(describeClause({ family: 'grant', kind: 'ownership_transfer', to_nation: 'B', subject_id: 4 }))
+      .toBe('Give piece #4 to B');
+  });
+});
+

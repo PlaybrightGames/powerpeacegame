@@ -77,8 +77,84 @@ describe('ContractCard', () => {
     expect(screen.queryByRole('button', { name: /Repossess/ })).not.toBeInTheDocument();
   });
 
-  it('has no axe violations', async () => {
+  // ── Ending a contract by agreement (20261213120000) ──────────────────────
+  //
+  // The card used to carry a "Cancel contract" button wired to contract_cancel, which refuses
+  // anything that is not still `proposed`. On an active contract it could never succeed — it returned
+  // a sentence the card rendered in the SUCCESS style. This asserts the dead button is gone.
+  it('no longer shows the Cancel contract button that could never work', () => {
+    renderCard(contract(), [due()]);
+    expect(screen.queryByRole('button', { name: /Cancel contract/i })).not.toBeInTheDocument();
+  });
+
+  it('asks what happens to unpaid dues before sending an end request, defaulting to "still owed"', async () => {
+    rpc.mockResolvedValue({ data: 'Request sent.', error: null });
+    renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'End by agreement' }));
+    expect(screen.getByRole('radio', { name: /still owed/i })).toBeChecked();
+
+    fireEvent.click(screen.getByRole('button', { name: /Ask B to end it/ }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_request_end', { p_contract_id: 41, p_forgive_dues: false }));
+  });
+
+  // Without this the debtor could propose an ending purely to shed what it already owes.
+  it('sends the forgiving terms only when the asker actually chose to forgive', async () => {
+    rpc.mockResolvedValue({ data: 'Request sent.', error: null });
+    renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'End by agreement' }));
+    fireEvent.click(screen.getByRole('radio', { name: /Forgive/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Ask B to end it/ }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_request_end', { p_contract_id: 41, p_forgive_dues: true }));
+  });
+
+  it('spells out the other nation\'s terms before you can accept them', () => {
+    renderCard(contract({ end_requested_by: 'B', end_request_forgives: true }), [due()]);
+    expect(screen.getByText(/asks to end this contract early/)).toBeInTheDocument();
+    expect(screen.getByText(/would be forgiven/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Accept and end it/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeInTheDocument();
+  });
+
+  it('warns when accepting would leave the debt standing', () => {
+    renderCard(contract({ end_requested_by: 'B', end_request_forgives: false }), [due()]);
+    expect(screen.getByText(/would still be owed/)).toBeInTheDocument();
+  });
+
+  it('accepts on the other nation\'s request', async () => {
+    rpc.mockResolvedValue({ data: 'Contract ended by agreement.', error: null });
+    renderCard(contract({ end_requested_by: 'B', end_request_forgives: false }), [due()]);
+    fireEvent.click(screen.getByRole('button', { name: /Accept and end it/ }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_respond_end', { p_contract_id: 41, p_accept: true }));
+  });
+
+  it('lets you take back your own request, and does not let you answer it', () => {
+    renderCard(contract({ end_requested_by: 'A', end_request_forgives: false }), [due()]);
+    expect(screen.getByText(/keeps running until B agrees/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Withdraw request/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Accept and end it/ })).not.toBeInTheDocument();
+  });
+
+  it('offers no second end request while one is already pending', () => {
+    renderCard(contract({ end_requested_by: 'B' }), [due()]);
+    expect(screen.queryByRole('button', { name: 'End by agreement' })).not.toBeInTheDocument();
+  });
+
+  it('names the exact piece a clause is about, not just "facility"', () => {
+    render(<ContractCard
+      contract={contract()}
+      clauses={[{ family: 'grant', kind: 'facility_use', from_nation: 'A', to_nation: 'B', subject_kind: 'facility', subject_id: 318, subject_type: 'Oil Refinery' }]}
+      dues={[due()]} nationId="A" nowInterval={18} onChanged={() => {}}
+    />);
+    expect(screen.getByText('Loan Oil Refinery #318 to B')).toBeInTheDocument();
+  });
+
+  it('has no axe violations, including the end-request form', async () => {
     const { container } = renderCard(contract(), [due({ id: 9, due_interval: 16, status: 'overdue' })]);
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.click(screen.getByRole('button', { name: 'End by agreement' }));
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+

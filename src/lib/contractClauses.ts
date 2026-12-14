@@ -115,12 +115,27 @@ export interface ClauseRow {
   to_nation?: string | null;
   subject_kind?: string | null;
   subject_id?: number | null;
+  /** The subject's type at propose time, e.g. 'Oil Refinery'. Stamped server-side by
+   *  contract_propose (20261213100000) so the clause still reads correctly after the piece is
+   *  destroyed — pieces are hard-deleted, so there is nothing to look up later. */
+  subject_type?: string | null;
   resource?: string | null;
   amount?: number | null;
   percent?: number | null;
   schedule?: string | null;
   due_interval?: number | null;
   params?: Record<string, unknown> | null;
+}
+
+/**
+ * Names the piece a clause is about: its type and id when the type was recorded, else the clause's
+ * own subject_kind, else the caller's fallback (a facility_use clause is always about a facility,
+ * whether or not the row bothered to say so). Older clauses (before 20261213100000) have no subject_type, and neither does one
+ * whose id matched no piece, so both still have to read sensibly.
+ */
+function subject(c: ClauseRow, fallback = 'piece'): string {
+  const what = c.subject_type ?? c.subject_kind ?? fallback;
+  return `${what} #${c.subject_id}`;
 }
 
 /** Human-readable one-line summary of a clause, for the proposals strip / contract views. Pure. */
@@ -130,8 +145,8 @@ export function describeClause(c: ClauseRow): string {
     : c.schedule === 'open' ? 'anytime'
     : c.schedule ?? '';
   switch (`${c.family}:${c.kind}`) {
-    case 'grant:ownership_transfer': return `Give ${c.subject_kind ?? 'piece'} #${c.subject_id} to ${c.to_nation}`;
-    case 'grant:facility_use': return `Loan facility #${c.subject_id} to ${c.to_nation}`;
+    case 'grant:ownership_transfer': return `Give ${subject(c)} to ${c.to_nation}`;
+    case 'grant:facility_use': return `Loan ${subject(c, 'facility')} to ${c.to_nation}`;
     case 'grant:trade_link': return `Open a trade link with ${c.to_nation}`;
     case 'obligation:pay_treasury': return `${c.from_nation} pays ${c.to_nation} ${c.amount} treasury${when ? ` (${when})` : ''}`;
     case 'obligation:pay_resource': return `${c.from_nation} pays ${c.to_nation} ${c.amount} ${c.resource}${when ? ` (${when})` : ''}`;

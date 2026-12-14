@@ -356,7 +356,7 @@ export interface Planet {
 // flagged, but players choose whether to honour them.
 // ---------------------------------------------------------------------------
 
-/** status: proposed | active | declined | cancelled | completed | breached */
+/** status: proposed | active | declined | withdrawn | ended | fulfilled | expired | breached */
 export interface Contract {
     id: number;
     proposer_nation: string;
@@ -371,6 +371,12 @@ export interface Contract {
     breach_reason: string | null;
     /** Nation the creditor named as defaulter when declaring breach. NULL = never breached. */
     breached_by: string | null;
+    /** Nation asking to end this contract early, if any. The contract keeps running until the other
+     *  nation answers — see contract_request_end / contract_respond_end (20261213120000). */
+    end_requested_by?: string | null;
+    /** The terms of that request: true = outstanding dues forgiven on ending, false = still owed. */
+    end_request_forgives?: boolean | null;
+    end_requested_at?: string | null;
 }
 
 /**

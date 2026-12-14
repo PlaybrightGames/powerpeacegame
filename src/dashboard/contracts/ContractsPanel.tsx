@@ -4,7 +4,7 @@ import { supabase } from '../../supabaseClient';
 import ProposalsInbox from './ProposalsInbox';
 import ContractPropose from './ContractPropose';
 import ContractsAccountant from './ContractsAccountant';
-import ContractCard from './ContractCard';
+import ContractRow from './ContractRow';
 import { describeClause, type ClauseRow } from '../../lib/contractClauses';
 import { bucketContracts, counterparty, breachRecord } from '../../lib/contractView';
 
@@ -12,8 +12,9 @@ import { bucketContracts, counterparty, breachRecord } from '../../lib/contractV
  * ContractsPanel — the Contracts tab. Four views over one set of deals:
  *
  *   Proposals  deals awaiting your answer, deals awaiting theirs, and the form to start a new one
- *   Active     a card per running contract: terms in plain English + how each interval was paid
- *   Ledger     the accountant — what you owe and what you are owed right now
+ *   Active     one row per running contract, opening into its card: terms in plain English and
+ *              how every interval was paid
+ *   Payments   what you owe and what you are owed right now, across every contract
  *   History    everything closed, and the standing record of who has broken deals
  *
  * The panel reads contracts straight from the provider: the contract tables ARE RLS-scoped (see
@@ -21,24 +22,38 @@ import { bucketContracts, counterparty, breachRecord } from '../../lib/contractV
  * rows for deals it is a party to.
  */
 
-type View = 'proposals' | 'active' | 'ledger' | 'history';
+type View = 'proposals' | 'active' | 'payments' | 'history';
+
+const BTN_QUIET: React.CSSProperties = {
+  background: 'none', border: '1px solid #3a3a3a', color: '#a9a9a9',
+  borderRadius: 4, padding: '0.3rem 0.6rem', fontSize: '0.78rem', cursor: 'pointer',
+};
+const BTN_PRIMARY: React.CSSProperties = {
+  background: '#3b7dd8', border: '1px solid #3b7dd8', color: '#fff',
+  borderRadius: 4, padding: '0.4rem 0.8rem', fontSize: '0.84rem', cursor: 'pointer',
+};
 
 const VIEWS: { key: View; label: string }[] = [
   { key: 'proposals', label: 'Proposals' },
   { key: 'active', label: 'Active' },
-  { key: 'ledger', label: 'Ledger' },
+  { key: 'payments', label: 'Payments' },
   { key: 'history', label: 'History' },
 ];
 
 const STATUS_WORD: Record<string, string> = {
   fulfilled: 'completed', expired: 'ran its term', breached: 'ended in breach',
-  cancelled: 'cancelled', declined: 'declined',
+  withdrawn: 'withdrawn before it was answered', ended: 'ended by agreement', declined: 'declined',
 };
 
 export default function ContractsPanel() {
   const { nationId, contracts, contractClauses, contractDues, gameState, refresh } = useGameData();
   const [view, setView] = useState<View>('proposals');
   const [busyId, setBusyId] = useState<number | null>(null);
+  // One contract open at a time: Active is a list you scan, not a wall of expanded cards.
+  const [openId, setOpenId] = useState<number | null>(null);
+  // The propose form used to sit open at the bottom of Proposals, below the offers, which both
+  // buried the offers and made the form feel like an afterthought. It is now behind its own button.
+  const [composing, setComposing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const nowInterval = gameState?.interval ?? 0;
@@ -51,7 +66,7 @@ export default function ContractsPanel() {
 
   const withdraw = async (id: number) => {
     setBusyId(id); setError(null);
-    const { error: err } = await supabase.rpc('contract_cancel', { p_contract_id: id });
+    const { error: err } = await supabase.rpc('contract_withdraw_proposal', { p_contract_id: id });
     setBusyId(null);
     if (err) { setError(err.message); return; }
     await refresh();
@@ -88,28 +103,61 @@ export default function ContractsPanel() {
       {view === 'proposals' && (
         <>
           <ProposalsInbox />
+
+          {composing ? (
+            <div style={{ borderTop: '1px solid #2d2d2d', marginTop: '0.5rem' }}>
+              <ContractPropose />
+              <div style={{ padding: '0 1rem 1rem' }}>
+                <button type="button" onClick={() => setComposing(false)} style={BTN_QUIET}>
+                  Close without proposing
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ borderTop: '1px solid #2d2d2d', marginTop: '0.5rem', padding: '0.9rem 0.15rem' }}>
+              <button type="button" onClick={() => setComposing(true)} style={BTN_PRIMARY}>
+                New proposal
+              </button>
+              <span className="sub-text" style={{ marginLeft: '0.6rem', fontSize: '0.78rem' }}>
+                Offer another nation a loan, a trade link, or an outright gift.
+              </span>
+            </div>
+          )}
+
+          {/* An offer that is still pending is NOT a running contract, so it deliberately gets none of
+              the card's machinery: no payment strip, no term bar, no breach language. There is nothing
+              to track yet — only the terms you sent and the choice to take them back. */}
           {buckets.proposalsOut.length > 0 && (
-            <section aria-labelledby="sent-heading" style={{ marginBottom: '1rem' }}>
-              <h3 id="sent-heading">Awaiting their answer</h3>
+            <section aria-labelledby="sent-heading" style={{ marginTop: '1.1rem' }}>
+              <h3 id="sent-heading" className="sub-text" style={{ fontSize: '0.78rem', fontWeight: 'normal', margin: '0 0 0.3rem' }}>
+                Sent — waiting on an answer
+              </h3>
               <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
                 {buckets.proposalsOut.map((c) => (
-                  <li key={c.id} style={{ padding: '0.6rem 0', borderBottom: '1px solid #333' }}>
-                    <div>
-                      You proposed{c.title ? ` “${c.title}”` : ''} to <strong>{counterparty(c, nationId)}</strong>{' '}
-                      <span className="sub-text">(contract #{c.id})</span>
-                    </div>
-                    <ul style={{ margin: '0.3rem 0 0.5rem 1rem' }}>
-                      {clausesFor(c.id).map((cl, i) => <li key={i} className="sub-text">{describeClause(cl)}</li>)}
-                    </ul>
-                    <button type="button" onClick={() => withdraw(c.id)} disabled={busyId === c.id}>
-                      {busyId === c.id ? 'Withdrawing…' : 'Withdraw'}
+                  <li key={c.id} style={{ display: 'flex', alignItems: 'center', gap: '0.7rem', padding: '0.5rem 0.15rem', borderBottom: '1px solid #242424' }}>
+                    <span style={{ flex: '1 1 160px', minWidth: 0 }}>
+                      <span style={{ display: 'block', fontSize: '0.85rem' }}>
+                        {c.title || `Contract #${c.id}`}{' '}
+                        <span className="sub-text">to {counterparty(c, nationId)} · #{c.id}</span>
+                      </span>
+                      <span className="sub-text" style={{ display: 'block', fontSize: '0.75rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {clausesFor(c.id).map(describeClause).join(' · ')}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => withdraw(c.id)}
+                      disabled={busyId === c.id}
+                      aria-label={`Withdraw proposal to ${counterparty(c, nationId)}`}
+                      style={BTN_QUIET}
+                    >
+                      {busyId === c.id ? 'Withdrawing…' : 'Withdraw proposal'}
                     </button>
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          <ContractPropose />
         </>
       )}
 
@@ -117,21 +165,25 @@ export default function ContractsPanel() {
         buckets.active.length === 0 ? (
           <p className="sub-text">No contracts running. Propose one to get started.</p>
         ) : (
-          buckets.active.map((c) => (
-            <ContractCard
-              key={c.id}
-              contract={c}
-              clauses={clausesFor(c.id)}
-              dues={duesFor(c.id)}
-              nationId={nationId}
-              nowInterval={nowInterval}
-              onChanged={refresh}
-            />
-          ))
+          <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            {buckets.active.map((c) => (
+              <ContractRow
+                key={c.id}
+                contract={c}
+                clauses={clausesFor(c.id)}
+                dues={duesFor(c.id)}
+                nationId={nationId}
+                nowInterval={nowInterval}
+                expanded={openId === c.id}
+                onToggle={() => setOpenId(openId === c.id ? null : c.id)}
+                onChanged={refresh}
+              />
+            ))}
+          </ul>
         )
       )}
 
-      {view === 'ledger' && <ContractsAccountant />}
+      {view === 'payments' && <ContractsAccountant />}
 
       {view === 'history' && (
         <>

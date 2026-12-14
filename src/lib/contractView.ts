@@ -11,6 +11,15 @@
  */
 import type { Contract, ContractDue } from '../types';
 
+/** The slice of a clause this module reads. Kept local so the read-side logic stays dependency-free. */
+export interface ClauseLike {
+  family: string;
+  kind: string;
+  amount?: number | null;
+  resource?: string | null;
+  schedule?: string | null;
+}
+
 export type DueState = 'paid' | 'waived' | 'overdue' | 'due' | 'future';
 
 export interface TimelineCell {
@@ -26,7 +35,10 @@ export interface ContractBuckets {
   history: Contract[];
 }
 
-const HISTORY_STATUSES = new Set(['fulfilled', 'expired', 'breached', 'cancelled', 'declined']);
+// 'withdrawn' is a proposal the proposer retracted; 'ended' is a running contract both nations
+// agreed to close. Distinct on purpose — History must not conflate a retracted offer with a deal
+// that ran and was closed by agreement. See 20261213120000.
+const HISTORY_STATUSES = new Set(['fulfilled', 'expired', 'breached', 'withdrawn', 'ended', 'declined']);
 
 /**
  * Split a nation's contracts into the panel's four buckets. `proposed` splits by direction so the
@@ -49,6 +61,20 @@ export function bucketContracts(contracts: Contract[], nationId: string | null):
 }
 
 /** The other party to a contract, from your side. */
+/**
+ * The recurring obligation in one phrase, for a collapsed contract row: "40 copper / interval".
+ * Only `per_interval` clauses are recurring; a one-off is reported as a single amount, and a contract
+ * with no obligation at all (a pure gift) gets null so the caller can omit the phrase entirely.
+ */
+export function rateSummary(clauses: ClauseLike[]): string | null {
+  const pays = clauses.filter((c) => c.family === 'obligation' && c.amount != null);
+  if (pays.length === 0) return null;
+  const recurring = pays.find((c) => c.schedule === 'per_interval') ?? pays[0];
+  const unit = recurring.kind === 'pay_resource' ? (recurring.resource ?? 'resource') : 'treasury';
+  const per = recurring.schedule === 'per_interval' ? ' / interval' : '';
+  return `${recurring.amount} ${unit}${per}`;
+}
+
 export function counterparty(c: Contract, nationId: string | null): string {
   return c.proposer_nation === nationId ? c.counter_nation : c.proposer_nation;
 }

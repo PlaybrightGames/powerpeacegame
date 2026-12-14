@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { axe } from '../../test/axe';
@@ -45,11 +45,23 @@ beforeEach(() => {
 describe('ContractsPanel', () => {
   it('offers the four views and opens on Proposals', () => {
     render(<ContractsPanel />);
-    for (const name of ['Proposals', 'Active', 'Ledger', 'History']) {
+    for (const name of ['Proposals', 'Active', 'Payments', 'History']) {
       expect(screen.getByRole('button', { name: new RegExp(name) })).toBeInTheDocument();
     }
     expect(screen.getByText('proposals inbox')).toBeInTheDocument();
+  });
+
+  // The form used to sit open beneath the offers, which buried them and made proposing feel like a
+  // footnote. It is now the one accented control on the tab, and the offers stay readable.
+  it('keeps the propose form behind a New proposal button, and opens it on demand', () => {
+    render(<ContractsPanel />);
+    expect(screen.queryByText('propose form')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New proposal' }));
     expect(screen.getByText('propose form')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Close without proposing/ }));
+    expect(screen.queryByText('propose form')).not.toBeInTheDocument();
   });
 
   it('marks the open view for assistive tech, not with colour alone', () => {
@@ -61,20 +73,48 @@ describe('ContractsPanel', () => {
 
   it('lists proposals you sent separately from ones awaiting your answer', () => {
     render(<ContractsPanel />);
-    expect(screen.getByRole('heading', { name: 'Awaiting their answer' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Sent/ })).toBeInTheDocument();
     expect(screen.getByText(/Outgoing offer/)).toBeInTheDocument();
   });
 
-  it('shows a card per running contract under Active', () => {
+  // "Withdraw" alone read as if it might also apply to a running contract. It cannot: the RPC
+  // refuses anything past `proposed` (20261213120000), so the label has to say which it is.
+  it('calls the withdrawal a proposal withdrawal, and names the nation for screen readers', async () => {
+    rpc.mockResolvedValue({ data: 'Proposal withdrawn.', error: null });
     render(<ContractsPanel />);
-    fireEvent.click(screen.getByRole('button', { name: /Active/ }));
-    expect(screen.getByRole('heading', { name: 'Mill lease' })).toBeInTheDocument();
-    expect(screen.getByText('Loan facility #318 to B')).toBeInTheDocument();
+    const button = screen.getByRole('button', { name: /Withdraw proposal to / });
+    expect(button).toHaveTextContent('Withdraw proposal');
+
+    fireEvent.click(button);
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_withdraw_proposal', expect.objectContaining({ p_contract_id: expect.any(Number) })));
   });
 
-  it('hands the Ledger view to the accountant', () => {
+  // Active is a LIST first: a nation with eight deals must see which one is in trouble before
+  // reading any of them, so the terms stay in the detail until a row is opened.
+  it('lists one collapsed row per running contract under Active', () => {
     render(<ContractsPanel />);
-    fireEvent.click(screen.getByRole('button', { name: /Ledger/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Active/ }));
+    expect(screen.getByRole('button', { name: /Mill lease/ })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Loan facility #318 to B')).not.toBeInTheDocument();
+  });
+
+  it('opens a row into the full contract card, and closes it again', () => {
+    render(<ContractsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /Active/ }));
+    const row = screen.getByRole('button', { name: /Mill lease/ });
+
+    fireEvent.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Loan facility #318 to B')).toBeInTheDocument();
+
+    fireEvent.click(row);
+    expect(row).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Loan facility #318 to B')).not.toBeInTheDocument();
+  });
+
+  it('hands the Payments view to the accountant', () => {
+    render(<ContractsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /Payments/ }));
     expect(screen.getByText('accountant ledger')).toBeInTheDocument();
   });
 

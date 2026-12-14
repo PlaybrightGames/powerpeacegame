@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  rateSummary,
   bucketContracts, counterparty, paymentTimeline, termProgress, intervalsLeft,
   breachRecord, overdueToMe,
 } from './contractView';
@@ -28,9 +29,9 @@ describe('bucketContracts', () => {
   });
 
   it('sends every terminal status to history', () => {
-    const rows = ['fulfilled', 'expired', 'breached', 'cancelled', 'declined']
+    const rows = ['fulfilled', 'expired', 'breached', 'withdrawn', 'ended', 'declined']
       .map((status, i) => contract({ id: i + 1, status }));
-    expect(bucketContracts(rows, 'A').history).toHaveLength(5);
+    expect(bucketContracts(rows, 'A').history).toHaveLength(6);
   });
 
   it('ignores contracts you are not a party to', () => {
@@ -130,3 +131,34 @@ describe('overdueToMe', () => {
     expect(overdueToMe(dues, 1, 'A').map((d) => d.id)).toEqual([1]);
   });
 });
+
+// The collapsed Active row needs the deal in one phrase, so a player can scan a list of contracts
+// without opening each one.
+describe('rateSummary', () => {
+  it('reads a per-interval resource obligation as a rate', () => {
+    expect(rateSummary([{ family: 'obligation', kind: 'pay_resource', amount: 40, resource: 'copper', schedule: 'per_interval' }]))
+      .toBe('40 copper / interval');
+  });
+
+  it('reads a per-interval treasury obligation as a rate', () => {
+    expect(rateSummary([{ family: 'obligation', kind: 'pay_treasury', amount: 25, schedule: 'per_interval' }]))
+      .toBe('25 treasury / interval');
+  });
+
+  it('reports a one-off payment without the "/ interval" that would misread it', () => {
+    expect(rateSummary([{ family: 'obligation', kind: 'pay_resource', amount: 200, resource: 'oil', schedule: 'upfront' }]))
+      .toBe('200 oil');
+  });
+
+  it('prefers the recurring clause when a contract has both', () => {
+    expect(rateSummary([
+      { family: 'obligation', kind: 'pay_treasury', amount: 500, schedule: 'upfront' },
+      { family: 'obligation', kind: 'pay_resource', amount: 40, resource: 'copper', schedule: 'per_interval' },
+    ])).toBe('40 copper / interval');
+  });
+
+  it('returns null for a pure gift, so the row omits the phrase rather than printing "null"', () => {
+    expect(rateSummary([{ family: 'grant', kind: 'ownership_transfer' }])).toBeNull();
+  });
+});
+
