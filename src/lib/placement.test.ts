@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isBuildable, canPlace, cellKey, buildTerritory } from './placement';
+import { isBuildable, canPlace, cellKey, buildOwnedLand } from './placement';
 import { loadPlanetMap, type PlanetMap } from './mapData';
 import { hexesInRange } from './hex';
 import type { TerrainType } from './terrain';
@@ -56,33 +56,61 @@ describe('canPlace', () => {
     });
   });
 
-  it('enforces a territory gate when supplied', () => {
+  it('enforces a land gate when supplied', () => {
     const mine = (q: number) => q <= 0; // my land is the q<=0 half
-    expect(canPlace(-1, 0, { map: m, inTerritory: mine })).toEqual({ ok: true });
-    expect(canPlace(2, 0, { map: m, inTerritory: mine })).toEqual({
+    expect(canPlace(-1, 0, { map: m, onOwnLand: mine })).toEqual({ ok: true });
+    expect(canPlace(2, 0, { map: m, onOwnLand: mine })).toEqual({
       ok: false,
-      reason: 'outside-territory',
+      reason: 'not-your-land',
     });
   });
 });
 
-describe('buildTerritory', () => {
-  it('spreads a disc of `radius` around each anchor (flag + settlements)', () => {
-    const inTerritory = buildTerritory({ anchors: [{ q: 0, r: 0 }], radius: 2 });
-    expect(inTerritory(0, 0)).toBe(true); // the anchor
-    expect(inTerritory(2, 0)).toBe(true); // distance 2 (edge)
-    expect(inTerritory(3, 0)).toBe(false); // distance 3 (outside)
+describe('buildOwnedLand', () => {
+  // The host paints owners cell by cell; `null` is land nobody has claimed.
+  const painted = (owners: Record<string, string | null>) => (q: number, r: number) =>
+    Object.prototype.hasOwnProperty.call(owners, `${q},${r}`) ? owners[`${q},${r}`] : null;
+
+  it('allows your own painted land and refuses another nation’s', () => {
+    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner: painted({ '0,0': 'A', '1,0': 'B' }) });
+    expect(onOwnLand(0, 0)).toBe(true);
+    expect(onOwnLand(1, 0)).toBe(false);
   });
 
-  it('unions multiple anchors', () => {
-    const inTerritory = buildTerritory({ anchors: [{ q: 0, r: 0 }, { q: 6, r: 0 }], radius: 1 });
-    expect(inTerritory(1, 0)).toBe(true); // near the first
-    expect(inTerritory(6, 0)).toBe(true); // near the second
-    expect(inTerritory(3, 0)).toBe(false); // between, out of range of both
+  it('treats unpainted land as open to all — the founder’s 2026-12-14 ruling', () => {
+    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner: painted({ '1,0': 'B' }) });
+    expect(onOwnLand(5, 5)).toBe(true); // never painted, so nobody's
   });
 
-  it('opens a frontier planet (the moon) to everyone', () => {
-    const inTerritory = buildTerritory({ anchors: [], radius: 2, frontier: true });
-    expect(inTerritory(99, 99)).toBe(true); // anywhere goes on an open planet
+  it('opens every cell when the planet has no painted set at all', () => {
+    // This is what keeps placement working before the host has painted anything.
+    expect(buildOwnedLand({ nationId: 'A' })(99, 99)).toBe(true);
+  });
+
+  it('opens a frontier body (the moon) to everyone', () => {
+    const onOwnLand = buildOwnedLand({
+      nationId: 'A',
+      frontier: true,
+      cellOwner: painted({ '0,0': 'B' }),
+    });
+    expect(onOwnLand(0, 0)).toBe(true);
+  });
+
+  it('lets a build-rights grant through on another nation’s land', () => {
+    const cellOwner = painted({ '1,0': 'B', '2,0': 'B' });
+    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: new Set(['1,0']) });
+    expect(onOwnLand(1, 0)).toBe(true);  // granted
+    expect(onOwnLand(2, 0)).toBe(false); // B's land, no grant for this cell
+  });
+
+  it('does not let a build right stand in for ownership elsewhere', () => {
+    // A grant is per-cell. Holding one must not open the rest of that nation's territory.
+    const onOwnLand = buildOwnedLand({
+      nationId: 'A',
+      cellOwner: () => 'B',
+      buildRights: new Set(['0,0']),
+    });
+    expect(onOwnLand(0, 0)).toBe(true);
+    expect(onOwnLand(0, 1)).toBe(false);
   });
 });

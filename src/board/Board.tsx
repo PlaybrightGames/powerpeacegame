@@ -72,7 +72,7 @@ import { PlacementBar, type BoardMode } from './PlacementBar';
 import { CellPaintPanel } from './CellPaintPanel';
 import { CellLabelOverlay } from './CellLabelOverlay';
 import { useCellPainting, type SlotInfo } from './useCellPainting';
-import { withLabels, type LabelSet } from '../lib/cellLabels';
+import { withLabels, labelKey, type LabelSet } from '../lib/cellLabels';
 import { chosenColorsFrom } from '../lib/nationPalette';
 import type { PaintLayer } from '../lib/cellPaint';
 import { ShipmentPanel, cargoLineReady, type CargoLine } from './ShipmentPanel';
@@ -208,16 +208,12 @@ function LivePieceMarker({
   /** Called with the click count, so a double-click can mean something else. */
   onPick?: (clicks: number) => void;
 }) {
-  // The model's drawn width once it has loaded, so the ownership ring sits just outside its base.
-  const [drawnWidth, setDrawnWidth] = useState<number | null>(null);
   const artRef = manifest
     ? assetRefForKey(manifest, PIECE_CATEGORY[piece.kind], piece.typeKey ?? '')
     : null;
   if (!artRef) return null;
 
   const color = piece.color ?? pieceColor(piece.nationId);
-  // Until the model reports its size, ring the cell it stands in.
-  const ringSize = drawnWidth ?? CELL;
 
   return (
     <group
@@ -232,28 +228,22 @@ function LivePieceMarker({
         })
       }
     >
-      {/* Ownership rides on a RING at the piece's foot, and — where the ART carries a team marker —
-          on the marked regions of the model itself (`teamColor`). Never a `tint`, which flattens
-          every material to one flat colour and would hide the art this exists to show. A ring
-          rather than a filled disc because a translucent disc on a planet with water reads as a
-          puddle — an ownership marker must not look like terrain. The ring stays even on art that
-          IS team-coloured: it is what says "this cell is claimed" at a distance, and most pieces
-          still ship no marked region at all (see ART_NOTES.md). */}
-      <mesh position={[0, 0.02, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-        <ringGeometry args={[ringSize * 0.52, ringSize * 0.66, 28]} />
-        <meshBasicMaterial color={color} transparent opacity={0.9} />
-      </mesh>
+      {/* Ownership rides on the ART ITSELF — the regions the artist paints `#CCCCCC`, swapped to the
+          nation's colour by `teamColor`. There used to be a coloured RING at the piece's foot as
+          well, added when most of the pack shipped no marked region and a piece would otherwise have
+          had no owner at all. Every one of the 45 pieces with art now carries the marker, so the
+          ring was saying a second time what the model already says, and the founder dropped it
+          (2026-12-14) to leave the board clear for link lines. Never a `tint`: that flattens every
+          material to one colour and hides the art this exists to show. */}
       {/* Facing is applied on a wrapper rather than passed into `FittedModel`, which drives its
           own groups' rotation imperatively from the fit loop (the upright correction). A parent
-          yaw composes with that instead of racing it. The ownership ring above is deliberately
-          OUTSIDE this group: it is a circle, and it marks the cell, not the building. */}
+          yaw composes with that instead of racing it. */}
       <group rotation={[0, facingRotationY(piece.facing), 0]}>
         <FittedModel
           assetRef={artRef}
           manifest={manifest}
           scale={PIECE_WORLD_SCALE}
           teamColor={color}
-          onMeasure={(m) => setDrawnWidth(Math.max(m.x, m.z) * PIECE_WORLD_SCALE)}
         />
       </group>
     </group>
@@ -337,7 +327,7 @@ function RoutePreview({
  * `pathCumulativeCosts` the router priced the trip with — so a truck crawls up a ridge, hurries
  * across a plain, and reaches the end exactly when the server commits it.
  *
- * It is the unit's OWN marker that moves, ownership ring and all. There used to be a separate
+ * It is the unit's OWN marker that moves. There used to be a separate
  * tinted truck drawn from the shipment while the real carrier stayed parked at the warehouse; the
  * server now routes the carrier with its cargo, so the one piece on the board is the one that travels.
  */
@@ -1128,6 +1118,20 @@ function BoardScene() {
   );
   const cellPainting = useCellPainting(paintSlots, isHost, !!profile);
   const { labelsFor } = cellPainting;
+  /**
+   * The painted owner of a cell on one planet, for the placement rules. `undefined` when the planet
+   * has no painted set at all, which `buildOwnedLand` reads as "open" — the board then behaves
+   * exactly as it did before owners were enforced. `place_piece` runs the same test server-side and
+   * is the authority; this only lets an illegal cell be refused on click instead of after a round trip.
+   */
+  const cellOwnerFor = useCallback(
+    (slot: number): ((q: number, r: number) => string | null) | undefined => {
+      const labels = labelsFor(slot);
+      if (!labels || labels.cells.size === 0) return undefined;
+      return (q, r) => labels.cells.get(labelKey(q, r))?.owner ?? null;
+    },
+    [labelsFor],
+  );
   const maps = useMemo(
     () => computedMaps.map((m, slot) => withLabels(m, labelsFor(slot))),
     [computedMaps, labelsFor],
@@ -1544,6 +1548,7 @@ function BoardScene() {
       map: maps[slot],
       pieces: liveBySlot[slot] ?? [],
       facing,
+      cellOwner: cellOwnerFor(slot),
     });
     if (!intent.ok) {
       setStatus(intent.status);
@@ -1577,6 +1582,7 @@ function BoardScene() {
       map: maps[slot],
       pieces: liveBySlot[slot] ?? [],
       facing,
+      cellOwner: cellOwnerFor(slot),
     });
     if (!intent.ok) {
       setStatus(intent.status);

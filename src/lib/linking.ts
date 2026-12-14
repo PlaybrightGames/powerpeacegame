@@ -15,7 +15,9 @@
  *   - Facility → links to same-nation settlements, factories, and facilities of the SAME type OR that
  *                share a resource (its {output, input} tokens intersect).
  *   - Settlement → never links to another settlement.
- *   - Same nation only (v1). Cross-nation factory links are a deferred follow-up.
+ *   - Same nation, OR two nations holding an active trade_link contract clause — the cross-nation
+ *     case the founder wanted, gated on the contract layer as designed. See the `tradeLink`
+ *     option on `canLink` and `has_active_trade_link` in SQL.
  */
 import { axialDistance, type Axial } from './hex';
 

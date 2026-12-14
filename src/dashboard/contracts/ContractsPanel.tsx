@@ -128,8 +128,10 @@ export default function ContractsPanel() {
               <span className="sub-text" style={{ marginLeft: '0.6rem', fontSize: '0.78rem' }}>
                 {/* NOT "a trade link": that template is deliberately not offered (founder,
                     2026-12-12) because cross-nation adjacency linking has no UI behind it. The
-                    form's own options are Sell-or-gift and Loan — this line must match them. */}
-                Sell or gift one of your pieces to another nation, or loan them a facility.
+                    form's own options are Sell-or-gift, Loan, Build rights and Trade link — this
+                    line must match them. */}
+                Sell or gift one of your pieces, loan them a facility, let them build on your land,
+                or open a trade link.
               </span>
             </div>
           )}

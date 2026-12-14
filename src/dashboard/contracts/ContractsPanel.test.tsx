@@ -151,8 +151,10 @@ describe('ContractsPanel', () => {
   // would then go looking for and not find.
   it('describes only the proposal types the form actually offers', () => {
     render(<ContractsPanel />);
-    expect(screen.queryByText(/trade link/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/Sell or gift one of your pieces/i)).toBeInTheDocument();
+    // Every option the form offers must appear here, and nothing it does not offer.
+    expect(screen.getByText(/let them build on your land/i)).toBeInTheDocument();
+    expect(screen.getByText(/open a trade link/i)).toBeInTheDocument();
+    expect(screen.queryByText(/outright gift/i)).not.toBeInTheDocument();
   });
 
   // Paying lives in Payments, where every due across every contract is in one place. The card hands

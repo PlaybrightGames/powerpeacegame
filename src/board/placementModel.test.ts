@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   REFUSAL_MESSAGE,
-  TERRITORY_RADIUS,
   checkPlacement,
   layerAt,
   occupiedStructureCells,
@@ -11,7 +10,6 @@ import {
   planetForSlot,
   refusalStatus,
   statusFromRpc,
-  territoryAnchors,
   unplacedPieces,
   type PlaceablePiece,
 } from './placementModel';
@@ -188,22 +186,6 @@ describe('occupiedStructureCells', () => {
   });
 });
 
-describe('territoryAnchors', () => {
-  it('anchors on the nation’s own settlements only', () => {
-    const anchors = territoryAnchors(
-      live({
-        settlements: [
-          settlement(1, 'A', { planet_id: 'p-test', q: 1, r: 0 }),
-          settlement(2, 'B', { planet_id: 'p-test', q: 4, r: 0 }),
-        ],
-        facilities: [facility(3, 'A', { planet_id: 'p-test', q: 0, r: 1 })],
-      }),
-      'A',
-    );
-    expect(anchors).toEqual([{ q: 1, r: 0 }]);
-  });
-});
-
 // ── The client-side gate ─────────────────────────────────────────────────────
 
 describe('checkPlacement', () => {
@@ -236,21 +218,29 @@ describe('checkPlacement', () => {
     });
   });
 
-  it('refuses a cell beyond the territory around the nation’s settlements', () => {
-    const pieces = live({ settlements: [settlement(1, 'A', { planet_id: 'p-test', q: 0, r: 0 })] });
-    const map = discMap(TERRITORY_RADIUS + 3, 'plain');
-    expect(checkPlacement(TERRITORY_RADIUS, 0, { ...base, map, pieces })).toEqual({ ok: true });
-    expect(checkPlacement(TERRITORY_RADIUS + 1, 0, { ...base, map, pieces })).toEqual({
+  it('refuses a cell the host has painted as another nation’s', () => {
+    const map = discMap(3, 'plain');
+    const cellOwner = (q: number, r: number) => (q === 1 && r === 0 ? 'B' : null);
+    expect(checkPlacement(1, 0, { ...base, map, cellOwner })).toEqual({
       ok: false,
-      reason: 'outside-territory',
+      reason: 'not-your-land',
     });
+    expect(checkPlacement(0, 0, { ...base, map, cellOwner })).toEqual({ ok: true });
   });
 
-  it('ignores another nation’s settlement when working out territory', () => {
-    const pieces = live({ settlements: [settlement(1, 'B', { planet_id: 'p-test', q: 0, r: 0 })] });
-    const map = discMap(TERRITORY_RADIUS + 3, 'plain');
-    // 'A' has no anchor here, so the gate does not apply (see placeContextFor).
-    expect(checkPlacement(TERRITORY_RADIUS + 2, 0, { ...base, map, pieces })).toEqual({ ok: true });
+  it('allows another nation’s cell once a build right covers it', () => {
+    const map = discMap(3, 'plain');
+    const cellOwner = () => 'B';
+    expect(
+      checkPlacement(1, 0, { ...base, map, cellOwner, buildRights: new Set(['1,0']) }),
+    ).toEqual({ ok: true });
+  });
+
+  it('no longer cares where the nation’s settlements are', () => {
+    // The radius rule is gone: a settlement confers no territory, so a far cell on unpainted land
+    // is buildable and a neighbouring cell owned by someone else is not.
+    const pieces = live({ settlements: [settlement(1, 'A', { planet_id: 'p-test', q: 0, r: 0 })] });
+    expect(checkPlacement(5, 0, { ...base, map: discMap(6, 'plain'), pieces })).toEqual({ ok: true });
   });
 
   it('leaves a frontier planet open to everyone', () => {
@@ -259,9 +249,13 @@ describe('checkPlacement', () => {
     expect(checkPlacement(5, 0, { ...base, map, pieces, frontier: true })).toEqual({ ok: true });
   });
 
-  it('does not gate the FIRST piece on a home planet, which would otherwise deadlock', () => {
+  it('still gates a home planet even with no pieces on it', () => {
+    // The old rule had to skip the gate entirely when a nation had no settlement here, or its first
+    // build was impossible. Ownership comes from the host's painting now, so the gate always applies
+    // and simply passes on unpainted ground.
     const ctx = placeContextFor({ map: discMap(4, 'plain'), pieces: [], nationId: 'A', frontier: false });
-    expect(ctx.inTerritory).toBeUndefined();
+    expect(ctx.onOwnLand).toBeTypeOf('function');
+    expect(ctx.onOwnLand!(0, 0)).toBe(true);
   });
 });
 
@@ -354,13 +348,14 @@ describe('placementIntent', () => {
     });
   });
 
-  it('refuses a cell outside the nation’s territory before calling the server', () => {
+  it('refuses another nation’s land before calling the server', () => {
     const pieces = live({ settlements: [settlement(9, 'A', { planet_id: 'p-test', q: 0, r: 0 })] });
-    const map = discMap(TERRITORY_RADIUS + 3, 'plain');
-    const intent = placementIntent({ ...base, map, pieces, q: TERRITORY_RADIUS + 2, r: 0 });
+    const map = discMap(6, 'plain');
+    const cellOwner = (q: number, r: number) => (q === 2 && r === 0 ? 'B' : null);
+    const intent = placementIntent({ ...base, map, pieces, cellOwner, q: 2, r: 0 });
     expect(intent).toEqual({
       ok: false,
-      status: { tone: 'notice', message: REFUSAL_MESSAGE['outside-territory'] },
+      status: { tone: 'notice', message: REFUSAL_MESSAGE['not-your-land'] },
     });
   });
 

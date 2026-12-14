@@ -17,18 +17,16 @@
  *     server ("that cell is already occupied") is a refusal, not an error banner.
  *
  * OPEN GAME-DESIGN QUESTIONS this module has to touch (flagged, not silently decided):
- *   - {@link TERRITORY_RADIUS} — how far territory spreads from an anchor. A placeholder.
- *   - {@link territoryAnchors} treats a nation's placed SETTLEMENTS as its anchors (the
+ *   - land ownership comes from the host's painted cell owners (`planet_cells`), which the
  *     "flag" entity does not exist in the schema yet).
  *   - a nation with no anchors on a non-frontier planet has no territory there at all, so
  *     the gate is not applied to its first piece — otherwise the very first placement on a
  *     home planet would be impossible. See {@link placeContextFor}.
  */
 import type { Facility, Planet, Settlement, Unit } from '../types';
-import type { Axial } from '../lib/hex';
 import type { PlanetMap } from '../lib/mapData';
 import {
-  buildTerritory,
+  buildOwnedLand,
   canPlace,
   cellKey,
   type PlaceContext,
@@ -169,61 +167,46 @@ export function occupiedStructureCells(pieces: readonly LivePiece[]): Set<string
  * PLACEHOLDER — pending game design. It is a named constant in one place precisely so the
  * founder can set the real number without hunting through the renderer.
  */
-export const TERRITORY_RADIUS = 3;
-
-/**
- * A nation's territory anchors on one planet: the settlements it already has there.
- *
- * The design note says territory spreads from "flag + settlements"; there is no flag entity
- * in the schema, so settlements are the anchors today. Facilities are NOT anchors — a mine
- * does not claim land.
- */
-export function territoryAnchors(
-  pieces: readonly LivePiece[],
-  nationId: string | null | undefined,
-): Axial[] {
-  const anchors: Axial[] = [];
-  for (const p of pieces ?? []) {
-    if (p.kind !== 'settlement') continue;
-    if (nationId && p.nationId !== nationId) continue;
-    anchors.push({ q: p.q, r: p.r });
-  }
-  return anchors;
-}
-
 /** Everything needed to judge one click on one planet. */
 export interface PlaceContextInput {
   /** The planet's baked/generated terrain — the only place terrain exists. */
   map: PlanetMap;
-  /** The live pieces already drawn on THIS planet (occupancy + territory anchors). */
+  /** The live pieces already drawn on THIS planet (occupancy). */
   pieces: readonly LivePiece[];
   /** The placing nation. */
   nationId: string | null | undefined;
   /** `planets.is_frontier` — an open body (the moon) that anyone may build on. */
   frontier: boolean;
+  /**
+   * Owner of a cell from the host's painted labels, or `null` for unpainted land. Omitted while a
+   * planet has no painted set, which leaves every cell open — see {@link buildOwnedLand}.
+   */
+  cellOwner?: (q: number, r: number) => string | null;
+  /** Cells an active contract grants this nation build rights on, as `"q,r"` keys. */
+  buildRights?: ReadonlySet<string>;
 }
 
 /**
  * Assemble the {@link PlaceContext} `canPlace()` consumes: terrain from the map, occupancy
- * from the live structures, territory from the nation's own settlements.
+ * from the live structures, and land ownership from the host's painted cell owners.
  *
- * The territory gate is omitted (i.e. unrestricted) in two cases:
- *   - the planet is a frontier body — `buildTerritory({frontier})` already returns "always
- *     true", and this is the DB's own `is_frontier` flag, not a guess;
- *   - the nation has no anchor on this planet yet. Its territory there is the empty set, so
- *     gating would make the FIRST placement on a home planet impossible and there would be
- *     no way to ever acquire an anchor. Flagged as an open design question at the top of
- *     this file rather than treated as settled.
+ * The land gate is skipped entirely on a frontier body (the DB's own `is_frontier`, not a guess).
+ * Everywhere else it applies, and an unpainted cell passes — so a planet nobody has painted yet
+ * behaves exactly as it did before the rule existed. The old "first placement would be impossible"
+ * problem is gone with the radius rule that caused it: ownership no longer grows from your own
+ * pieces, so there is no chicken-and-egg to work around.
  */
 export function placeContextFor(input: PlaceContextInput): PlaceContext {
   const occupied = occupiedStructureCells(input.pieces);
   if (input.frontier) return { map: input.map, occupied };
-  const anchors = territoryAnchors(input.pieces, input.nationId);
-  if (anchors.length === 0) return { map: input.map, occupied };
   return {
     map: input.map,
     occupied,
-    inTerritory: buildTerritory({ anchors, radius: TERRITORY_RADIUS }),
+    onOwnLand: buildOwnedLand({
+      nationId: input.nationId ?? '',
+      cellOwner: input.cellOwner,
+      buildRights: input.buildRights,
+    }),
   };
 }
 
@@ -281,10 +264,17 @@ export interface PlacementIntentInput {
   q: number;
   r: number;
   map: PlanetMap;
-  /** Live pieces already on THAT planet (occupancy + territory anchors). */
+  /** Live pieces already on THAT planet (occupancy). */
   pieces: readonly LivePiece[];
   /** The quarter-turn the player has dialled up on the placement bar. Defaults to 0. */
   facing?: number;
+  /**
+   * Owner of a cell from the host's painted labels (`null` = unpainted). Omit it when the planet has
+   * no painted set; every cell then reads as open, which is how the board behaves today.
+   */
+  cellOwner?: (q: number, r: number) => string | null;
+  /** Cells an active contract grants this nation build rights on, as `"q,r"` keys. */
+  buildRights?: ReadonlySet<string>;
 }
 
 /** Either "don't call the server, here's why" or "call it with exactly these arguments". */
@@ -336,6 +326,8 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     pieces,
     nationId,
     frontier: planet.is_frontier,
+    cellOwner: input.cellOwner,
+    buildRights: input.buildRights,
   });
   if (!verdict.ok) return { ok: false, status: refusalStatus(verdict.reason) };
 
@@ -362,8 +354,8 @@ export const REFUSAL_MESSAGE: Record<Refusal, string> = {
   'off-map': 'That cell is off the edge of the planet.',
   'unbuildable-terrain': 'That ground cannot be built on — pick land, not ocean or open space.',
   occupied: 'Another structure already stands on that cell.',
-  'outside-territory':
-    'That cell is outside your territory. Territory spreads from your settlements.',
+  'not-your-land':
+    'That cell belongs to another nation. You need a build-rights contract to build there.',
 };
 
 /**

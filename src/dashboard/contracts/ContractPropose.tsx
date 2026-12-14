@@ -25,6 +25,7 @@ const DEFAULT_TITLE: Record<Template, string> = {
   give: 'Sale or gift',
   loan: 'Facility loan',
   trade_link: 'Trade link',
+  build_rights: 'Build rights',
 };
 
 const LABEL: React.CSSProperties = {
@@ -41,12 +42,16 @@ const BTN_PRIMARY: React.CSSProperties = {
 };
 
 export default function ContractPropose() {
-  const { nationId, facilities, units } = useGameData();
+  const { nationId, facilities, units, planets } = useGameData();
   const [nations, setNations] = useState<string[]>([]);
   const [form, setForm] = useState<ProposeForm>(defaultForm());
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Whether a cross-nation trade link may be contracted with the chosen counterparty. The answer is
+  // stored WITH the counterparty it was asked about, so switching nations invalidates it by
+  // comparison rather than by a synchronous reset inside the effect (which cascades renders).
+  const [linkCheck, setLinkCheck] = useState<{ counter: string; ok: boolean } | null>(null);
 
   const set = (patch: Partial<ProposeForm>) => setForm((f) => ({ ...f, ...patch }));
 
@@ -67,6 +72,22 @@ export default function ContractPropose() {
   }, [nationId]);
 
   useEffect(() => { loadNations(); }, [loadNations]);
+
+  // A trade link is only contractable once one nation already stands on the other's land, so the
+  // answer depends on who the counterparty is. Asked per counterparty rather than once, and the
+  // server re-checks on submit -- this only decides whether the option is offered.
+  useEffect(() => {
+    let cancelled = false;
+    if (!form.counter || !nationId) return;
+    const asked = form.counter;
+    supabase
+      .rpc('trade_link_available', { p_nation_a: nationId, p_nation_b: asked })
+      .then(({ data }) => { if (!cancelled) setLinkCheck({ counter: asked, ok: data === true }); });
+    return () => { cancelled = true; };
+  }, [form.counter, nationId]);
+
+  // `null` = not asked yet, or asked about a different nation than the one now selected.
+  const linkOk = linkCheck && linkCheck.counter === form.counter ? linkCheck.ok : null;
 
   const myFacilities = facilities ?? [];
   const myUnits = units ?? [];
@@ -92,9 +113,10 @@ export default function ContractPropose() {
     setForm((f) => ({ ...defaultForm(), template: f.template }));
   };
 
-  const showFlatPayment = (form.template === 'give' || form.template === 'trade_link')
-    ? form.hasPayment
-    : form.loanPay === 'flat_rent';
+  const showFlatPayment =
+    (form.template === 'give' || form.template === 'trade_link' || form.template === 'build_rights')
+      ? form.hasPayment
+      : form.loanPay === 'flat_rent';
 
   return (
     <section aria-labelledby="propose-heading" style={{ padding: '1rem', maxWidth: 760 }}>
@@ -110,13 +132,20 @@ export default function ContractPropose() {
                   carry a payment, so calling it "Give" undersold half of what it does. */}
               <option value="give">Sell or gift a facility/unit</option>
               <option value="loan">Loan a facility</option>
-              {/* "Trade link" is NOT offered (founder, 2026-12-12). It grants cross-nation
-                  adjacency linking, and that feature has no UI at all: `src/lib/linking.ts` is
-                  imported by nothing but its own tests, and neither `auto_transfer_set` nor
-                  `link_transfer_apply` is ever called from the client — so the template could
-                  only promise something a player cannot then use. Everything behind it is
-                  intact: put this option back and it works again. See DEFERRED_TODO.md. */}
+              <option value="build_rights">Let them build on my land (one build)</option>
+              {/* Offered, but disabled until one nation actually stands on the other's land —
+                  `trade_link_available()`. Kept in the list rather than hidden so the requirement
+                  is visible: a player who wants a link can see what to do to earn one. */}
+              <option value="trade_link" disabled={linkOk !== true}>
+                Open a trade link{linkOk === true ? '' : ' — needs a piece on their land'}
+              </option>
             </select>
+            {form.template === 'trade_link' && linkOk !== true && (
+              <p className="sub-text" style={{ margin: '0.3rem 0 0', fontSize: '0.75rem' }}>
+                A trade link joins two neighbouring pieces, so one of you has to be standing on the
+                other's land first. Grant build rights, let them build, then come back.
+              </p>
+            )}
           </div>
 
           <div>
@@ -197,8 +226,42 @@ export default function ContractPropose() {
             </>
           )}
 
-          {/* GIVE / TRADE-LINK optional payment toggle */}
-          {(form.template === 'give' || form.template === 'trade_link') && (
+          {form.template === 'build_rights' && (
+            <>
+              <div>
+                <label style={LABEL} htmlFor="landplanet">Planet</label>
+                <select style={CONTROL} id="landplanet" value={form.landPlanetId}
+                        onChange={(e) => set({ landPlanetId: e.target.value })}>
+                  <option value="">Select a planet…</option>
+                  {(planets ?? []).map((pl) => (
+                    <option key={pl.planet_id} value={pl.planet_id}>{pl.name}</option>
+                  ))}
+                </select>
+              </div>
+              {/* Optional: blank covers your land anywhere on that planet, which is the looser and
+                  more common grant. Both or neither — validateForm refuses half a cell. */}
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <div>
+                  <label style={LABEL} htmlFor="landq">Cell q (optional)</label>
+                  <input style={CONTROL} id="landq" type="number" value={form.landQ ?? ''}
+                         onChange={(e) => set({ landQ: e.target.value === '' ? null : Number(e.target.value) })} />
+                </div>
+                <div>
+                  <label style={LABEL} htmlFor="landr">Cell r (optional)</label>
+                  <input style={CONTROL} id="landr" type="number" value={form.landR ?? ''}
+                         onChange={(e) => set({ landR: e.target.value === '' ? null : Number(e.target.value) })} />
+                </div>
+              </div>
+              <p className="sub-text" style={{ margin: 0, fontSize: '0.75rem' }}>
+                Leave the cell blank to allow one build anywhere on your land on that planet. This is
+                a one-time grant: the contract is fulfilled as soon as they build and any payment is
+                settled.
+              </p>
+            </>
+          )}
+
+          {/* GIVE / TRADE-LINK / BUILD-RIGHTS optional payment toggle */}
+          {(form.template === 'give' || form.template === 'trade_link' || form.template === 'build_rights') && (
             <div>
               <label style={CHECK_LABEL} htmlFor="haspay"><input id="haspay" type="checkbox" checked={form.hasPayment} onChange={(e) => set({ hasPayment: e.target.checked })} /> They pay me</label>
             </div>

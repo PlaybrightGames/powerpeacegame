@@ -4,8 +4,8 @@
  * match the RPC's jsonb_to_recordset columns (family, kind, from_nation, to_nation, subject_kind,
  * subject_id, resource, amount, percent, schedule, due_interval, params).
  *
- * The templates (give — shown as "Sell or gift" — / loan) are just clause bundles; every deal is one
- * contract. The stored keys are unchanged; only the labels read differently.
+ * The templates (give — shown as "Sell or gift" — / loan / trade_link / build_rights) are just clause
+ * bundles; every deal is one contract. The stored keys are unchanged; only the labels read differently.
  * Payment direction: for a GIVE or TRADE-LINK the recipient pays the proposer; for a LOAN the borrower
  * (counterparty) pays the lender (proposer). Nothing here is auto-executed — obligations become tracked
  * dues the accountant handles.
@@ -17,7 +17,7 @@
  * can auto-pay. The SQL is untouched, so restoring the option is a UI change only — the clause
  * builder and `describeClause` need their `output_split` branches back. See DEFERRED_TODO.md row 1.
  */
-export type Template = 'give' | 'loan' | 'trade_link';
+export type Template = 'give' | 'loan' | 'trade_link' | 'build_rights';
 export type PaySchedule = 'upfront' | 'per_interval' | 'by_interval' | 'open';
 export type LoanPay = 'none' | 'flat_rent';
 export type WorkerMode = 'owner_stays' | 'borrower_staffs';
@@ -55,12 +55,19 @@ export interface ProposeForm {
   payAmount: number | null;
   paySchedule: PaySchedule;
   payDueInterval: number | null;
+  // build_rights: whose land, and optionally which single cell of it
+  landPlanetId: string;
+  landQ: number | null;
+  landR: number | null;
 }
 
 export function defaultForm(): ProposeForm {
   return {
     template: 'give',
     counter: '',
+    landPlanetId: '',
+    landQ: null,
+    landR: null,
     title: '',
     subjectKind: 'facility',
     subjectId: null,
@@ -102,7 +109,13 @@ export function validateForm(f: ProposeForm): string | null {
     if (f.durationIntervals == null || f.durationIntervals <= 0) return 'Set a loan duration (intervals).';
     if (f.loanPay === 'flat_rent' && (f.payAmount == null || f.payAmount <= 0)) return 'Set the rent amount.';
   }
-  if ((f.template === 'give' || f.template === 'trade_link') && f.hasPayment && (f.payAmount == null || f.payAmount <= 0)) {
+  if (f.template === 'build_rights') {
+    if (!f.landPlanetId) return 'Choose which planet the build rights cover.';
+    // A cell is optional (the whole of your land on that planet), but half a cell is a mistake.
+    if ((f.landQ == null) !== (f.landR == null)) return 'Give both cell coordinates, or neither.';
+  }
+  if ((f.template === 'give' || f.template === 'trade_link' || f.template === 'build_rights')
+      && f.hasPayment && (f.payAmount == null || f.payAmount <= 0)) {
     return 'Set the payment amount (or turn payment off).';
   }
   return null;
@@ -159,6 +172,10 @@ export function describeClause(c: ClauseRow): string {
     case 'grant:ownership_transfer': return `Transfer ${subject(c)} to ${c.to_nation}`;
     case 'grant:facility_use': return `Loan ${subject(c, 'facility')} to ${c.to_nation}`;
     case 'grant:trade_link': return `Open a trade link with ${c.to_nation}`;
+    case 'grant:build_rights': {
+      const where = p.q != null && p.r != null ? `cell ${p.q},${p.r} of ${p.planet_id}` : `${c.from_nation}'s land on ${p.planet_id}`;
+      return `${c.to_nation} may build once on ${where}`;
+    }
     case 'obligation:pay_treasury': return `${c.from_nation} pays ${c.to_nation} ${c.amount} treasury${when ? ` (${when})` : ''}`;
     case 'obligation:pay_resource': return `${c.from_nation} pays ${c.to_nation} ${c.amount} ${c.resource}${when ? ` (${when})` : ''}`;
     case 'condition:duration': return `Duration: ${p.intervals} intervals`;
@@ -183,6 +200,19 @@ export function buildClauses(f: ProposeForm, myNation: string): Clause[] {
     }
   } else if (f.template === 'trade_link') {
     out.push({ family: 'grant', kind: 'trade_link', from_nation: myNation, to_nation: f.counter });
+    if (f.hasPayment) { const p = paymentClause(f.counter, myNation, f); if (p) out.push(p); }
+  } else if (f.template === 'build_rights') {
+    // Granted BY the landowner (whoever proposes) TO the builder. One build, then the contract is
+    // fulfilled -- `spend_build_right` stamps the clause and closes it, so there is no duration here.
+    // Omitting q/r covers the grantor's land anywhere on that planet; giving them narrows it to the
+    // one cell. The server reads these from `params`, so the names must stay as they are.
+    out.push({
+      family: 'grant', kind: 'build_rights', from_nation: myNation, to_nation: f.counter,
+      params: {
+        planet_id: f.landPlanetId,
+        ...(f.landQ != null && f.landR != null ? { q: f.landQ, r: f.landR } : {}),
+      },
+    });
     if (f.hasPayment) { const p = paymentClause(f.counter, myNation, f); if (p) out.push(p); }
   }
 
