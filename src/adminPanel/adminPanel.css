@@ -1,0 +1,416 @@
+/*
+ * adminPanel.css — the host page, in the SAME visual language as the rest of the app.
+ *
+ * Founder, 2026-12-13: the first rebuild "looks completely separate from anything else we have done
+ * in the game". Every value below is taken from an existing surface, named beside it, so the host
+ * page reads as part of the dashboard: the banner and tabs (Dashboard.tsx), cards, inputs, buttons
+ * and pop-ups (economyStyles.css), the alert/feed rows (adminStyles.css / Leaderboard), and the
+ * clock tiles, which ARE the Standings GameStatus component.
+ *
+ * Founder, 2026-12-14: no purple anywhere on this page ("looks very AI"), no pill-shaped tab or
+ * kind buttons. The one accent colour is the game state itself — green running, red paused — the
+ * same #4dff88 / #ff4d4d the clock tiles use for ACTIVE / PAUSED.
+ *
+ * `ap-` prefixed so nothing here can restyle a player screen.
+ */
+
+.ap-root {
+  background: #121212; /* .dashboard-root */
+  color: #e7e7e7;
+  min-height: 100vh;
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+}
+
+/* App.css styles every <section> as a dashboard column (flex: 1 1 450px, a card background, 12px
+   padding). Inside this page's flex columns that made each section at least 450px TALL. Undo the
+   sizing here; panels set their own look below. */
+.ap-root section {
+  flex: 0 0 auto;
+  width: auto;
+  overflow: visible;
+}
+
+/* ── Banner: Dashboard.tsx BANNER_STYLE; plain title and underlined tabs (no pills) ── */
+.ap-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: clamp(8px, 1.5vw, 20px);
+  row-gap: 8px;
+  background: #1a1a1a;
+  padding: 6px clamp(8px, 1.5vw, 14px);
+  color: #fff;
+  font-family: sans-serif;
+}
+.ap-title {
+  font-size: clamp(15px, 1.4vw, 18px);
+  font-weight: bold;
+  white-space: nowrap;
+  margin: 0 clamp(4px, 1vw, 12px) 0 0;
+}
+.ap-tabs { display: flex; flex-wrap: wrap; gap: clamp(4px, 1.5vw, 18px); align-self: stretch; }
+.ap-tab {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 14px;
+  color: #a0a0a0;
+  padding: 8px 2px 6px;
+  min-height: 32px;
+  white-space: nowrap;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background-color: transparent;
+  font-family: inherit;
+  border-radius: 0;
+  user-select: none;
+}
+.ap-tab:hover { color: #fff; }
+.ap-tab[aria-current='page'] { color: #fff; border-bottom-color: #fff; }
+.ap-spacer { margin-left: auto; }
+/* The dashboard's orange ADMIN VIEW button, mirrored. #b45309, not #d97706: white on #d97706 is
+   3.2:1, under the 4.5:1 AA needs for this size of text. */
+.ap-host-btn {
+  background: #b45309;
+  color: #fff;
+  border: none;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-weight: bold;
+  white-space: nowrap;
+}
+.ap-host-btn:hover { background: #c2620f; }
+
+/* ── Layout ── */
+.ap-body { display: flex; gap: 20px; align-items: flex-start; padding: clamp(8px, 2vw, 20px); }
+.ap-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.ap-side { flex: 0 0 380px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.ap-clock-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+
+/* Pause game / Resume game: an ordinary button (founder, 2026-12-14), filled green while the game
+   plays and red while it is paused, so it stands out from the grey Advance beside it. The words
+   say the action, so the colour is never the only cue. White text: 5.4:1 on the green, 6.5:1 on
+   the red; hover goes DARKER (a lighter green drops white text under 4.5:1). Doubled classes so
+   these beat .ap-btn's grey, which is declared further down. */
+.ap-btn.ap-run { color: #fff; font-weight: bold; }
+.ap-btn.ap-run-on { background: #1e7a3c; }
+.ap-btn.ap-run-on:hover:not(:disabled) { background: #186a33; }
+.ap-btn.ap-run-off { background: #b3261e; }
+.ap-btn.ap-run-off:hover:not(:disabled) { background: #9a2019; }
+
+/* ── Buttons: economyStyles .btn-primary / .btn-secondary ── */
+.ap-btn {
+  padding: 8px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  border: none;
+  background: #333;
+  color: #ddd;
+  font-family: inherit;
+}
+.ap-btn:hover:not(:disabled) { background: #444; }
+.ap-btn-primary { background: #e7e7e7; color: #000; font-weight: bold; }
+.ap-btn-primary:hover:not(:disabled) { background: #fff; }
+.ap-btn-danger { background: transparent; color: #ff8a80; border: 1px solid #6b2f2f; }
+.ap-btn-danger:hover:not(:disabled) { background: #2a1717; }
+.ap-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ap-link {
+  background: none;
+  border: none;
+  color: #8fd0ff; /* OperationsSidebar LINK_BTN_STYLE */
+  cursor: pointer;
+  padding: 0;
+  font-size: 12px;
+  font-family: inherit;
+}
+.ap-link:hover { text-decoration: underline; }
+.ap-root button:focus-visible,
+.ap-root input:focus-visible,
+.ap-root select:focus-visible {
+  outline: 2px solid #00ff88; /* index.css .tab-button:focus-visible */
+  outline-offset: 2px;
+}
+
+/* ── Fields: economyStyles .input-group / .modal-select ── */
+.ap-label {
+  font-size: 0.7rem;
+  color: #a0a0a0;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+.ap-input,
+.ap-select {
+  background: #121212;
+  border: 1px solid #333;
+  color: #fff;
+  padding: 7px 8px;
+  border-radius: 3px;
+  font-family: inherit;
+  font-size: 0.85rem;
+}
+.ap-input:focus,
+.ap-select:focus { border-color: #8a8a8a; }
+.ap-select { cursor: pointer; }
+.ap-input-num { width: 100px; }
+.ap-field { display: flex; flex-direction: column; gap: 4px; }
+.ap-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ap-row-center { align-items: center; }
+.ap-preview { font-family: monospace; font-size: 0.85rem; color: #e0e0e0; margin: 6px 0 0; min-height: 1.2em; }
+.ap-preview strong { color: #fff; }
+.ap-preview-bad { color: #ff8a80; font-family: inherit; }
+.ap-muted { color: #a0a0a0; }
+.ap-hint { color: #a0a0a0; font-size: 0.75rem; margin: 4px 0 8px; line-height: 1.4; }
+
+/* ── Cards / panels: economyStyles .summary-container / .facility-card ── */
+.ap-panel { border: 1px solid #333; border-radius: 8px; overflow: hidden; padding: 0; background: transparent; }
+.ap-panel-body { padding: 12px; }
+.ap-card { background: #1e1e1e; border: 1px solid #333; border-radius: 6px; padding: 0.9rem; }
+.ap-card h3 { margin: 0 0 8px; font-size: 0.9rem; text-align: left; color: #fff; }
+.ap-card-danger { border-color: #5a2a2a; }
+.ap-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
+.ap-section-title {
+  font-size: 0.65rem; /* economyStyles .section-title */
+  color: #a0a0a0;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin: 0 0 6px;
+  text-align: left;
+  font-weight: bold;
+}
+.ap-subtabs { display: flex; gap: 8px; border-bottom: 1px solid #333; }
+.ap-subtab {
+  padding: 0.5rem 1rem; /* economyStyles .tab-button */
+  cursor: pointer;
+  background: transparent;
+  color: #a0a0a0;
+  border: none;
+  border-radius: 4px 4px 0 0;
+  font-size: 0.75rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  border-bottom: 2px solid transparent;
+  font-family: inherit;
+}
+.ap-subtab[aria-selected='true'] { color: #fff; border-bottom-color: #fff; }
+
+/* ── Make a change: the one place every change starts ── */
+.ap-make {
+  border: 1px solid #555;
+  border-radius: 8px;
+  background: #1e1e1e;
+  padding: 14px 16px;
+}
+.ap-make h2 {
+  margin: 0 0 10px;
+  text-align: left;
+  font-size: 1.05rem;
+  color: #fff;
+}
+/* What to change: a plain list on the left, the form on the right. Every kind stays visible. */
+.ap-make-grid { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 16px; align-items: start; }
+.ap-kind-list { border: none; border-right: 1px solid #333; margin: 0; padding: 0 12px 0 0; min-width: 0; }
+.ap-kind-list legend { padding: 0; margin-bottom: 6px; }
+.ap-kind-opt {
+  display: block;
+  position: relative;
+  padding: 7px 10px;
+  border-left: 3px solid transparent;
+  color: #c4c4c4;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+.ap-kind-opt:hover { background: #262626; color: #fff; }
+.ap-kind-opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.ap-kind-opt:has(input:checked) { background: #2a2a2a; color: #fff; border-left-color: #fff; }
+.ap-kind-opt:has(input:focus-visible) { outline: 2px solid #00ff88; outline-offset: -2px; }
+.ap-kind-select { margin-bottom: 12px; }
+
+/* ── Run-sheet rows: adminStyles .admin-notification-item ── */
+.ap-item {
+  background: #1a1a1a;
+  border-radius: 4px;
+  border-left: 4px solid #454545;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.ap-item-alert { border-left-color: #ffb700; }
+.ap-item-done { border-left-color: #2ecc71; }
+.ap-item-head { display: flex; justify-content: space-between; gap: 8px; font-weight: bold; }
+.ap-item-meta { color: #b6bfc9; font-size: 12px; margin-top: 2px; }
+.ap-empty { color: #a8a8a8; font-size: 13px; padding: 6px 0 12px; }
+
+/* ── Nations table: App.css table ── */
+.ap-table { width: 100%; border-collapse: collapse; }
+.ap-table th {
+  padding: 6px 10px;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  color: #a0a0a0;
+  border-bottom: 2px solid #444;
+  background: #222;
+  text-align: left;
+}
+.ap-table td { padding: 6px 10px; border-bottom: 1px solid #333; text-align: left; }
+.ap-table .ap-num { text-align: right; font-family: monospace; }
+.ap-table tbody tr:hover { background: #2a2a2a; }
+.ap-row-click { cursor: pointer; }
+.ap-group-row td {
+  background: #1a1a1a;
+  color: #a0a0a0;
+  font-size: 0.7rem;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  padding: 8px 10px 4px;
+}
+.ap-nation-btn {
+  background: none;
+  border: none;
+  padding: 2px 0;
+  cursor: pointer;
+  font-weight: bold;
+  font-style: italic; /* Leaderboard nation names */
+  font-family: inherit;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ap-nation-btn:hover { text-decoration: underline; }
+.ap-dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+.ap-gold { color: #ffbe00; }
+.ap-pos { color: #44ff44; }
+.ap-neg { color: #ff6b6b; }
+.ap-off { color: #a0a0a0; }
+
+/* On/off switch over a real checkbox (keyboard + screen reader get the native control). */
+.ap-switch { position: relative; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-weight: bold; }
+.ap-switch input { position: absolute; opacity: 0; width: 34px; height: 18px; margin: 0; cursor: pointer; }
+.ap-switch-track { width: 34px; height: 18px; border-radius: 9px; background: #333; border: 1px solid #6a6a6a; position: relative; flex: 0 0 auto; }
+.ap-switch-track::after { content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #a0a0a0; }
+.ap-switch input:checked + .ap-switch-track { background: #1f4d33; border-color: #2ecc71; }
+.ap-switch input:checked + .ap-switch-track::after { left: 18px; background: #2ecc71; }
+.ap-switch input:focus-visible + .ap-switch-track { outline: 2px solid #00ff88; outline-offset: 2px; }
+
+/* ── Nation window: economyStyles .modal-overlay / .modal-content ── */
+.ap-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 6vh 12px 12px;
+  z-index: 1000;
+  overflow-y: auto;
+}
+.ap-modal {
+  background: #1e1e1e;
+  padding: 1.25rem 1.5rem;
+  border-radius: 6px;
+  border: 1px solid #333;
+  width: min(640px, 100%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+}
+.ap-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid #333;
+  padding-bottom: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+.ap-modal-head h2 { margin: 0; font-size: 1.1rem; font-style: italic; text-align: left; }
+.ap-stats { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.ap-stat {
+  display: flex;
+  gap: 8px;
+  background: #252525; /* economyStyles .resource-item */
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  border: 1px solid #2a2a2a;
+  border-radius: 20px;
+}
+.ap-stat > span:first-child { color: #a0a0a0; }
+.ap-modal-foot { display: flex; justify-content: flex-end; margin-top: 14px; }
+.ap-tabpanel { padding-top: 12px; }
+.ap-change { margin-bottom: 14px; }
+
+/* Pieces list inside the window: one line each, one open at a time. */
+.ap-pieces { border: 1px solid #333; border-radius: 6px; overflow: hidden; }
+.ap-piece-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-bottom: 1px solid #333;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+}
+.ap-piece-row:hover { background: #2a2a2a; }
+.ap-piece-row[aria-expanded='true'] { background: #252525; box-shadow: inset 3px 0 0 #e7e7e7; }
+.ap-piece-meta { color: #a0a0a0; font-size: 0.75rem; text-align: right; }
+.ap-piece-edit { padding: 10px 12px 12px; background: #252525; border-bottom: 1px solid #333; }
+.ap-num-id { color: #a0a0a0; font-size: 0.75rem; }
+
+/* ── Colour swatches ── */
+.ap-swatches { border: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ap-swatches label { position: relative; display: inline-flex; }
+.ap-swatch-input { position: absolute; opacity: 0; width: 26px; height: 26px; margin: 0; cursor: pointer; }
+.ap-swatch { position: relative; width: 26px; height: 26px; border-radius: 50%; border: 2px solid #1e1e1e; outline: 1px solid #444; display: inline-block; }
+.ap-swatch-input:checked + .ap-swatch { outline: 2px solid #fff; }
+.ap-swatch-input:focus-visible + .ap-swatch { outline: 2px solid #00ff88; outline-offset: 2px; }
+/* Taken by another nation: dimmed (a dark wash over the color) and crossed out with an X, so it
+   reads as unavailable without telling colors apart. */
+.ap-swatch-input:disabled + .ap-swatch { box-shadow: inset 0 0 0 13px rgba(30, 30, 30, 0.7); cursor: not-allowed; }
+.ap-swatch-input:disabled + .ap-swatch::before,
+.ap-swatch-input:disabled + .ap-swatch::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 22px;
+  margin: -11px 0 0 -1px;
+  background: #e7e7e7;
+  border-radius: 1px;
+}
+.ap-swatch-input:disabled + .ap-swatch::before { transform: rotate(45deg); }
+.ap-swatch-input:disabled + .ap-swatch::after { transform: rotate(-45deg); }
+
+/* ── Status line + clock-stalled warning ── */
+.ap-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 4px;
+  border-left: 4px solid #454545;
+  background: #1a1a1a;
+}
+.ap-status-success { border-left-color: #2ecc71; }
+.ap-status-notice { border-left-color: #ffb700; }
+.ap-status-error { border-left-color: #ff4d4d; color: #ffb4ab; }
+.ap-stalled {
+  margin: 0;
+  padding: 10px 14px;
+  background: #3a1414;
+  color: #ffd2cd;
+  border-left: 4px solid #ff4d4d;
+}
+
+/* Narrow: the nations panel becomes its own tab rather than a squeezed column. */
+.ap-narrow .ap-body { display: block; }
+.ap-narrow .ap-side { flex: none; }

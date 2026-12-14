@@ -476,7 +476,10 @@ export interface EventType {
 export interface ScoreObject {
     total_points: number;
     id: string;
+    /** Whether this nation is playing. Nations that are not are left out of every list. */
     isactive: boolean;
+    /** The host's colour for this nation (#rrggbb), or null for the app's default. */
+    piece_color?: string | null;
 }
 
 export interface GameFeed {

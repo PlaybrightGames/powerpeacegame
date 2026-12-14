@@ -14,7 +14,7 @@
  * `pieceScale.ts` for the founder's one-shared-scale ruling it was quietly breaking. The box is
  * sized to hold the biggest piece in the pack, so everything smaller simply fits.
  */
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { FittedModel } from './FittedModel';
 import { PIECE_CATEGORY, pieceColor, type PieceKind } from './livePieces';
@@ -39,6 +39,8 @@ export interface PiecePreviewProps {
   facing: number;
   /** Owning nation, so the preview takes the same colour the placed piece will. */
   nationId: string | null;
+  /** The host's nation colours (`nation_scores`), so that colour is the one the board draws. */
+  chosenColors?: Readonly<Record<string, string>>;
   /** Passed down from the board, which already loaded it — not fetched again here. */
   manifest: PackManifest | null;
 }
@@ -49,9 +51,9 @@ const FRAME_SIDE = previewFrameSide(cellSpan(DEFAULT_HEX_CELL_SIZE).x, TALLEST_P
 /** Where the camera sits for that box to fit with room to spare — straight on, slightly above. */
 const CAMERA_POSITION = previewCameraPosition(previewCameraDistance(FRAME_SIDE));
 
-export function PiecePreview({ kind, typeKey, facing, nationId, manifest }: PiecePreviewProps) {
+export function PiecePreview({ kind, typeKey, facing, nationId, chosenColors, manifest }: PiecePreviewProps) {
   const artRef = manifest ? assetRefForKey(manifest, PIECE_CATEGORY[kind], typeKey ?? '') : null;
-  const color = pieceColor(nationId);
+  const color = pieceColor(nationId, chosenColors);
 
   // The drawn height of THIS piece, so the camera can look at its middle instead of the middle of
   // the frame. Null until the model has arrived — `previewContentOffsetY` frames the whole box
@@ -59,7 +61,12 @@ export function PiecePreview({ kind, typeKey, facing, nationId, manifest }: Piec
   const [drawnHeight, setDrawnHeight] = useState<number | null>(null);
   // A new piece is a new height. Without this the box keeps the previous piece's framing until the
   // new model finishes loading, which looks like the preview ignoring the piece you just chose.
-  useEffect(() => setDrawnHeight(null), [artRef]);
+  // Reset during render when the piece changes (not in an effect), so the old framing is never drawn.
+  const [heightFor, setHeightFor] = useState(artRef);
+  if (heightFor !== artRef) {
+    setHeightFor(artRef);
+    setDrawnHeight(null);
+  }
 
   if (!artRef) {
     // The pack has no art for this type yet. Say so plainly rather than showing an empty box the

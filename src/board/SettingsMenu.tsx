@@ -23,6 +23,11 @@ interface SettingsMenuProps {
    * planets at once" (founder, 2026-12-02).
    */
   onResetView?: () => void;
+  /**
+   * Opens the host's cell-painting tool. Pass it ONLY for the host: absent, the row is not drawn,
+   * so a player never sees a control the server would refuse anyway.
+   */
+  onPaintCells?: () => void;
 }
 
 // Discrete spin rates. `Slow` matches the persisted default (0.2) so a preset is
@@ -36,7 +41,7 @@ const SPIN_PRESETS: { label: string; value: number }[] = [
 
 const PANEL_ID = 'board-settings-panel';
 
-export function SettingsMenu({ settings, onChange, onResetView }: SettingsMenuProps) {
+export function SettingsMenu({ settings, onChange, onResetView, onPaintCells }: SettingsMenuProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -55,6 +60,20 @@ export function SettingsMenu({ settings, onChange, onResetView }: SettingsMenuPr
             <Row label="View">
               <button type="button" onClick={onResetView} style={ACTION_BTN_STYLE}>
                 Reset view
+              </button>
+            </Row>
+          )}
+          {onPaintCells && (
+            <Row label="Host">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onPaintCells();
+                }}
+                style={ACTION_BTN_STYLE}
+              >
+                Paint cells
               </button>
             </Row>
           )}

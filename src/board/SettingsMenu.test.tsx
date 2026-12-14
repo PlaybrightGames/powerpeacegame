@@ -5,7 +5,7 @@ import { axe } from '../test/axe';
 import { SettingsMenu } from './SettingsMenu';
 import { DEFAULT_BOARD_SETTINGS } from './boardSettings';
 
-function renderMenu(overrides = {}, props: { onResetView?: () => void } = {}) {
+function renderMenu(overrides = {}, props: { onResetView?: () => void; onPaintCells?: () => void } = {}) {
   const onChange = vi.fn();
   const settings = { ...DEFAULT_BOARD_SETTINGS, ...overrides };
   const utils = render(<SettingsMenu settings={settings} onChange={onChange} {...props} />);
@@ -80,6 +80,34 @@ describe('SettingsMenu', () => {
       renderMenu();
       await user.click(screen.getByRole('button', { name: 'Display settings' }));
       expect(screen.queryByRole('button', { name: 'Reset view' })).toBeNull();
+    });
+  });
+
+  // The host's cell-painting tool. The board passes the callback only to the host.
+  describe('Paint cells', () => {
+    it('opens the tool and closes the menu so it is out of the way', async () => {
+      const user = userEvent.setup();
+      const onPaintCells = vi.fn();
+      renderMenu({}, { onPaintCells });
+      const toggle = screen.getByRole('button', { name: 'Display settings' });
+      await user.click(toggle);
+      await user.click(screen.getByRole('button', { name: 'Paint cells' }));
+      expect(onPaintCells).toHaveBeenCalledTimes(1);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    });
+
+    it('is not drawn for a player', async () => {
+      const user = userEvent.setup();
+      renderMenu();
+      await user.click(screen.getByRole('button', { name: 'Display settings' }));
+      expect(screen.queryByRole('button', { name: 'Paint cells' })).toBeNull();
+    });
+
+    it('has no accessibility violations with the host row showing', async () => {
+      const user = userEvent.setup();
+      const { container } = renderMenu({}, { onResetView: vi.fn(), onPaintCells: vi.fn() });
+      await user.click(screen.getByRole('button', { name: 'Display settings' }));
+      expect(await axe(container)).toHaveNoViolations();
     });
   });
 

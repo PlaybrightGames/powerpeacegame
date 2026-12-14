@@ -63,6 +63,11 @@ export interface LivePiece {
   layer: number | null;
   /** Owning nation id, or null when the row carries none. */
   nationId: string | null;
+  /**
+   * The owner's colour, resolved by the board from the host's choices (`nation_scores`). Absent,
+   * {@link pieceColor} falls back to the app's default for the nation.
+   */
+  color?: string;
   /** DB type key (`unit_type` / `facility_type` / `settlement_type`) — the art-manifest key. */
   typeKey: string | null;
   /** Planet id the row points at — null for a unit parked in open space, between the planets. */

@@ -1,5 +1,6 @@
 import { useGameData } from '../../GameContext';
-import { additiveTextColor, nationColors, negativeTextColor } from '../../styleConstants';
+import { additiveTextColor, negativeTextColor } from '../../styleConstants';
+import { chosenColorsFrom, nationColor } from '../../lib/nationPalette';
 import type { EventType } from '../../types';
 import { InfoTooltip } from '../InfoTooltip';
 import '../../styles/economyStyles.css';
@@ -26,7 +27,7 @@ const eventNatName: Record<string, string> = {
 
 /** Your nation's score, and every event type that moved it. */
 export function PointsBreakdown() {
-  const { eventTypes, scoreBreakdown, nation } = useGameData();
+  const { eventTypes, scoreBreakdown, nation, nationScores } = useGameData();
   const grandTotal = scoreBreakdown['grand_total'] || 0;
 
   return (
@@ -124,7 +125,7 @@ export function PointsBreakdown() {
                 </table>
         </InfoTooltip>
         </div>
-        <div className='score-pill' style={{borderColor: nationColors[nation?.id || 'A'], margin: '10px'}}> Total Points: {grandTotal} </div>
+        <div className='score-pill' style={{borderColor: nationColor(nation?.id ?? null, chosenColorsFrom(nationScores)), margin: '10px'}}> Total Points: {grandTotal} </div>
 
         <div style={{paddingTop: '10px', paddingLeft: '20px'}}>
           {eventTypes.map((event: EventType) => {

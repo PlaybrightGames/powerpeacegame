@@ -1,5 +1,5 @@
 import { useGameData } from '../../GameContext';
-import { nationColors } from '../../styleConstants';
+import { OWN_ROW_BACKGROUND, chosenColorsFrom, nationColor } from '../../lib/nationPalette';
 import { InfoTooltip } from '../InfoTooltip';
 import '../../styles/adminStyles.css';
 
@@ -25,6 +25,8 @@ import '../../styles/adminStyles.css';
  */
 export function Leaderboard() {
   const { nationScores, nation } = useGameData();
+  // Each nation in the colour the host gave it (else its default) — the same colour its pieces are.
+  const chosen = chosenColorsFrom(nationScores);
   const filtered = nationScores
     .filter(n => n.isactive)
     .sort((a, b) => b.total_points - a.total_points || a.id.localeCompare(b.id));
@@ -44,12 +46,12 @@ export function Leaderboard() {
           filtered.map((n, index) => (
             <div
               key={n.id}
-              style={{ display: 'flex', justifyContent: 'space-between', flexDirection: 'row', alignItems: 'center', borderColor: (n.id == nation?.id && 'green') || '', backgroundColor: (n.id == nation?.id && 'darkgreen') || '' }}
+              style={{ display: 'flex', justifyContent: 'space-between', flexDirection: 'row', alignItems: 'center', borderColor: (n.id == nation?.id && 'green') || '', backgroundColor: (n.id == nation?.id && OWN_ROW_BACKGROUND) || '' }}
               className="admin-notification-item"
             >
               <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
                 <span style={{ width: '15px', textAlign: 'center', fontWeight: 'bold', backgroundColor: (index + 1) == 1 ? 'darkgoldenrod' : (index + 1) == 2 ? 'silver' : (index + 1) == 3 ? 'brown' : 'darkslategray', borderRadius: '20px', padding: '5px' }}>{index + 1}</span>
-                <span style={{ color: nationColors[n.id], fontWeight: 'bold', fontStyle: 'italic' }}>Nation {n.id} {(n.id == nation?.id) && '(You)'}</span>
+                <span style={{ color: nationColor(n.id, chosen), fontWeight: 'bold', fontStyle: 'italic' }}>Nation {n.id} {(n.id == nation?.id) && '(You)'}</span>
               </div>
               <span style={{ fontWeight: 'bold' }}> {n.total_points} Points</span>
             </div>

@@ -1,0 +1,426 @@
+import { useId, useState } from 'react';
+import {
+  HEALTH_RULE,
+  POINTS_RULE,
+  RESOURCE_RULE,
+  TREASURY_RULE,
+  formatChange,
+  heldResources,
+  hostNationOrder,
+  pieceLabel,
+  previewChange,
+  type ChangeRule,
+} from '../../lib/adminAdjust';
+import type { FacilityType, UnitType } from '../../types';
+import {
+  addPieces,
+  changeHealth,
+  changePoints,
+  changeResource,
+  changeTreasury,
+  removePiece,
+  type AdminPiece,
+  type NationOverview,
+} from '../adminApi';
+import type { AdminStatus } from '../adminUi';
+import { useMeasuredWidth } from '../useMeasuredWidth';
+import { pieceKey, usePieces } from '../usePieces';
+
+/**
+ * "Make a change" — the one place every change starts (founder, 2026-12-13: the old page had
+ * everything "right there"; keep that, but make it one consistent way of working).
+ *
+ * Every kind of change is listed on the left, not hidden in a menu (a plain list — the founder
+ * did not want pill buttons). Pick the kind, then the nation (and piece), type an amount, see the
+ * result, Apply. When the box is too narrow for two columns the list becomes a dropdown. The server
+ * records each change in the host's change log.
+ */
+
+/** Below this box width the kind list becomes a dropdown, rather than squeezing the form. */
+const KIND_LIST_MIN_PX = 560;
+
+export type ChangeKind = 'treasury' | 'points' | 'storage' | 'health' | 'add' | 'remove';
+
+const KINDS: { id: ChangeKind; label: string }[] = [
+  { id: 'treasury', label: 'Treasury' },
+  { id: 'points', label: 'Points' },
+  { id: 'storage', label: 'Piece storage' },
+  { id: 'health', label: 'Piece health' },
+  { id: 'add', label: 'Add pieces' },
+  { id: 'remove', label: 'Remove a piece' },
+];
+
+const KIND_LABEL: Record<AdminPiece['kind'], string> = {
+  facility: 'Facilities',
+  unit: 'Units',
+  settlement: 'Settlements',
+};
+
+const fmt = (n: number) => n.toLocaleString('en-US');
+
+export interface MakeChangeProps {
+  nations: NationOverview[] | null;
+  unitTypes: readonly UnitType[];
+  facilityTypes: readonly FacilityType[];
+  report: (status: AdminStatus) => void;
+  /** After a change: re-read the nations and the change log. */
+  onChanged: () => Promise<void> | void;
+}
+
+export function MakeChange({ nations, unitTypes, facilityTypes, report, onChanged }: MakeChangeProps) {
+  const id = useId();
+  const [boxWidth, boxRef] = useMeasuredWidth();
+  const [kind, setKind] = useState<ChangeKind>('treasury');
+  const [pickedNation, setPickedNation] = useState<string | null>(null);
+  const [pickedPiece, setPickedPiece] = useState<string | null>(null);
+  const [pickedResource, setPickedResource] = useState<string | null>(null);
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
+  const [pieceType, setPieceType] = useState('');
+  const [count, setCount] = useState('1');
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const list = hostNationOrder(nations ?? []);
+  const playing = list.filter((n) => n.is_active);
+  const notPlaying = list.filter((n) => !n.is_active);
+  const nationId = pickedNation ?? playing[0]?.id ?? list[0]?.id ?? null;
+  const nation = list.find((n) => n.id === nationId) ?? null;
+
+  const needsPiece = kind === 'storage' || kind === 'health' || kind === 'remove';
+  const { pieces, reload: reloadPieces } = usePieces(nationId, needsPiece, report);
+  // Storage only lists pieces that hold resources (settlements and facilities).
+  const eligible = (pieces ?? []).filter((p) => (kind === 'storage' ? p.resources !== null : true));
+  const piece = eligible.find((p) => pieceKey(p) === pickedPiece) ?? eligible[0] ?? null;
+  const held = heldResources(piece?.resources);
+  const resource = held.find((r) => r.column === pickedResource) ?? held.find((r) => r.amount > 0) ?? held[0] ?? null;
+
+  const typeOptions = [...unitTypes.map((u) => u.unit_type), ...facilityTypes.map((f) => f.facility_type)];
+  const chosenType = pieceType || typeOptions[0] || '';
+
+  const pickKind = (next: ChangeKind) => {
+    setKind(next);
+    setAmount('');
+    setReason('');
+    setConfirmRemove(false);
+  };
+
+  // What the amount changes, its current value, and the rule it must keep.
+  let current: number | null = null;
+  let rule: ChangeRule = TREASURY_RULE;
+  let what = '';
+  if (kind === 'treasury' && nation) {
+    current = nation.treasury;
+    what = 'Treasury';
+  } else if (kind === 'points' && nation) {
+    current = nation.points;
+    rule = POINTS_RULE;
+    what = 'Points';
+  } else if (kind === 'storage' && resource) {
+    current = resource.amount;
+    rule = RESOURCE_RULE;
+    what = resource.name;
+  } else if (kind === 'health' && piece) {
+    current = piece.health ?? 0;
+    rule = HEALTH_RULE;
+    what = 'Health';
+  }
+  const preview = current === null ? null : previewChange(current, amount, rule);
+  const reasonMissing = kind === 'points' && reason.trim() === '';
+
+  const finish = async (ok: boolean, error: string | undefined, success: string) => {
+    if (!ok) {
+      report({ tone: 'error', message: error ?? 'The change was refused.' });
+      return;
+    }
+    report({ tone: 'success', message: success });
+    setAmount('');
+    setReason('');
+    setConfirmRemove(false);
+    await Promise.all([onChanged(), needsPiece ? reloadPieces() : undefined]);
+  };
+
+  const apply = async () => {
+    if (!nationId || busy) return;
+    setBusy(true);
+    try {
+      if (kind === 'add') {
+        const n = Number(count);
+        if (!Number.isInteger(n) || n < 1 || !chosenType) {
+          report({
+            tone: 'error',
+            message: 'Enter how many pieces to add (1 or more).',
+          });
+          return;
+        }
+        const r = await addPieces(chosenType, nationId, n);
+        await finish(
+          r.ok,
+          r.ok ? undefined : r.error,
+          `Gave Nation ${nationId} ${n} × ${chosenType}. They are not on the board until placed.`,
+        );
+        return;
+      }
+      if (kind === 'remove') {
+        if (!piece) return;
+        const r = await removePiece(piece);
+        await finish(r.ok, r.ok ? undefined : r.error, `Removed ${pieceLabel(piece)} from Nation ${nationId}.`);
+        return;
+      }
+      if (!preview || preview.kind !== 'ok' || reasonMissing) return;
+      const delta = preview.delta;
+      const after = `${what} ${formatChange(delta)} → ${fmt(preview.result)}`;
+      if (kind === 'treasury') {
+        const r = await changeTreasury(nationId, delta, reason);
+        await finish(r.ok, r.ok ? undefined : r.error, `Nation ${nationId}: ${after}.`);
+      } else if (kind === 'points') {
+        const r = await changePoints(nationId, delta, reason);
+        await finish(r.ok, r.ok ? undefined : r.error, `Nation ${nationId}: ${after}. The reason is in their feed.`);
+      } else if (kind === 'storage' && piece && resource) {
+        const r = await changeResource(piece, resource.column, delta);
+        await finish(r.ok, r.ok ? undefined : r.error, `${pieceLabel(piece)}: ${after}.`);
+      } else if (kind === 'health' && piece) {
+        const r = await changeHealth(piece, delta);
+        await finish(r.ok, r.ok ? undefined : r.error, `${pieceLabel(piece)}: ${after}.`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const canApply =
+    !busy &&
+    !!nationId &&
+    (kind === 'add' ? !!chosenType : kind === 'remove' ? !!piece : preview?.kind === 'ok' && !reasonMissing);
+
+  const piecesLoading = needsPiece && pieces === null;
+  const wide = boxWidth === 0 || boxWidth >= KIND_LIST_MIN_PX;
+
+  return (
+    <section className="ap-make" aria-labelledby={`${id}-title`} ref={boxRef}>
+      <h2 id={`${id}-title`}>Make a change</h2>
+      <div className={wide ? 'ap-make-grid' : undefined}>
+        {wide ? (
+          <fieldset className="ap-kind-list">
+            <legend className="ap-label">What to change</legend>
+            {KINDS.map((k) => (
+              <label key={k.id} className="ap-kind-opt">
+                <input type="radio" name={`${id}-kind`} value={k.id} checked={kind === k.id} onChange={() => pickKind(k.id)} />
+                {k.label}
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <label className="ap-field ap-kind-select">
+            <span className="ap-label">What to change</span>
+            <select className="ap-select" value={kind} onChange={(e) => pickKind(e.target.value as ChangeKind)}>
+              {KINDS.map((k) => (
+                <option key={k.id} value={k.id}>
+                  {k.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (kind === 'remove' && !confirmRemove) setConfirmRemove(true);
+            else void apply();
+          }}
+        >
+          <div className="ap-row">
+            <label className="ap-field">
+              <span className="ap-label">Nation</span>
+              <select
+                className="ap-select"
+                value={nationId ?? ''}
+                onChange={(e) => {
+                  setPickedNation(e.target.value);
+                  setPickedPiece(null);
+                  setPickedResource(null);
+                  setConfirmRemove(false);
+                }}
+              >
+                {playing.length > 0 && (
+                  <optgroup label="Playing">
+                    {playing.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        Nation {n.id}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {notPlaying.length > 0 && (
+                  <optgroup label="Not playing">
+                    {notPlaying.map((n) => (
+                      <option key={n.id} value={n.id}>
+                        Nation {n.id}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </label>
+
+            {needsPiece && (
+              <label className="ap-field">
+                <span className="ap-label">Piece</span>
+                <select
+                  className="ap-select"
+                  value={piece ? pieceKey(piece) : ''}
+                  disabled={eligible.length === 0}
+                  onChange={(e) => {
+                    setPickedPiece(e.target.value);
+                    setPickedResource(null);
+                    setConfirmRemove(false);
+                  }}
+                >
+                  {piecesLoading && <option value="">Loading…</option>}
+                  {!piecesLoading && eligible.length === 0 && <option value="">No pieces</option>}
+                  {(['facility', 'unit', 'settlement'] as const).map((k) => {
+                    const group = eligible.filter((p) => p.kind === k);
+                    if (group.length === 0) return null;
+                    return (
+                      <optgroup key={k} label={KIND_LABEL[k]}>
+                        {group.map((p) => (
+                          <option key={pieceKey(p)} value={pieceKey(p)}>
+                            {pieceLabel(p)}
+                            {p.custom_name ? ` “${p.custom_name}”` : ''}
+                          </option>
+                        ))}
+                      </optgroup>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
+
+            {kind === 'storage' && (
+              <label className="ap-field">
+                <span className="ap-label">Resource</span>
+                <select
+                  className="ap-select"
+                  value={resource?.column ?? ''}
+                  disabled={held.length === 0}
+                  onChange={(e) => setPickedResource(e.target.value)}
+                >
+                  {held.length === 0 && <option value="">Nothing stored</option>}
+                  {held.map((r) => (
+                    <option key={r.column} value={r.column}>
+                      {r.name} ({fmt(r.amount)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            {kind === 'add' && (
+              <>
+                <label className="ap-field">
+                  <span className="ap-label">Piece type</span>
+                  <select className="ap-select" value={chosenType} onChange={(e) => setPieceType(e.target.value)}>
+                    <optgroup label="Units">
+                      {unitTypes.map((u) => (
+                        <option key={u.unit_type} value={u.unit_type}>
+                          {u.unit_type}
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Facilities">
+                      {facilityTypes.map((f) => (
+                        <option key={f.facility_type} value={f.facility_type}>
+                          {f.facility_type}
+                        </option>
+                      ))}
+                    </optgroup>
+                  </select>
+                </label>
+                <label className="ap-field">
+                  <span className="ap-label">How many</span>
+                  <input
+                    className="ap-input"
+                    style={{ width: 80 }}
+                    type="number"
+                    min={1}
+                    value={count}
+                    onChange={(e) => setCount(e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+
+            {current !== null && (
+              <label className="ap-field">
+                <span className="ap-label">Change by</span>
+                <input
+                  className="ap-input ap-input-num"
+                  inputMode="numeric"
+                  placeholder="+ or -"
+                  value={amount}
+                  aria-describedby={`${id}-preview`}
+                  aria-invalid={preview?.kind === 'invalid'}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </label>
+            )}
+
+            {(kind === 'treasury' || kind === 'points') && (
+              <label className="ap-field" style={{ flex: '1 1 14em' }}>
+                <span className="ap-label">{kind === 'points' ? 'Reason (shown in their feed)' : 'Reason (optional)'}</span>
+                <input className="ap-input" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </label>
+            )}
+
+            {kind === 'remove' ? (
+              confirmRemove ? (
+                <div className="ap-row ap-row-center" role="group" aria-label="Confirm removal">
+                  <button type="submit" className="ap-btn ap-btn-danger" disabled={!canApply}>
+                    Yes, remove {piece ? pieceLabel(piece) : ''}
+                  </button>
+                  <button type="button" className="ap-btn" onClick={() => setConfirmRemove(false)}>
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button type="submit" className="ap-btn ap-btn-danger" disabled={!canApply}>
+                  Remove…
+                </button>
+              )
+            ) : (
+              <button type="submit" className="ap-btn ap-btn-primary" style={{ padding: '9px 20px' }} disabled={!canApply}>
+                {busy ? 'Applying…' : kind === 'add' ? 'Add' : 'Apply'}
+              </button>
+            )}
+          </div>
+
+          <p
+            id={`${id}-preview`}
+            className={`ap-preview ${preview?.kind === 'invalid' ? 'ap-preview-bad' : ''}`}
+            aria-live="polite"
+          >
+            {preview?.kind === 'ok' && current !== null && (
+              <>
+                {what} {fmt(current)} {formatChange(preview.delta)} → <strong>{fmt(preview.result)}</strong>
+                {kind === 'health' && piece?.max_health ? ` of ${piece.max_health}` : ''}
+                {reasonMissing ? ' · add a reason' : ''}
+              </>
+            )}
+            {preview?.kind === 'invalid' && preview.message}
+            {kind === 'add' &&
+              nationId &&
+              `Adds ${count || 0} × ${chosenType} to Nation ${nationId}. They are not on the board until placed.`}
+            {kind === 'remove' &&
+              piece &&
+              `Removes ${pieceLabel(piece)} from Nation ${nationId}, with its workers and shipments. This cannot be undone.`}
+            {kind === 'storage' &&
+              !piecesLoading &&
+              eligible.length === 0 &&
+              `Nation ${nationId} has no facilities or settlements.`}
+          </p>
+        </form>
+      </div>
+    </section>
+  );
+}

@@ -69,6 +69,12 @@ import {
   facingOf,
 } from './livePieces';
 import { PlacementBar, type BoardMode } from './PlacementBar';
+import { CellPaintPanel } from './CellPaintPanel';
+import { CellLabelOverlay } from './CellLabelOverlay';
+import { useCellPainting, type SlotInfo } from './useCellPainting';
+import { withLabels, type LabelSet } from '../lib/cellLabels';
+import { chosenColorsFrom } from '../lib/nationPalette';
+import type { PaintLayer } from '../lib/cellPaint';
 import { ShipmentPanel, cargoLineReady, type CargoLine } from './ShipmentPanel';
 import { deliveryChoiceForLines } from '../lib/contractDelivery';
 import { STORED_RESOURCES, storedResources } from '../lib/inventory';
@@ -209,7 +215,7 @@ function LivePieceMarker({
     : null;
   if (!artRef) return null;
 
-  const color = pieceColor(piece.nationId);
+  const color = piece.color ?? pieceColor(piece.nationId);
   // Until the model reports its size, ring the cell it stands in.
   const ringSize = drawnWidth ?? CELL;
 
@@ -584,6 +590,8 @@ interface TileInteract {
   routePreviewCruise: number;
   /** The time the GAME is at — frozen while paused, so nothing on this tile moves. */
   gameNow: () => number;
+  /** The host's painted labels, drawn over the planet while painting. Null otherwise. */
+  paintOverlay?: { labels: LabelSet; layer: PaintLayer; colors: Readonly<Record<string, string>> } | null;
 }
 
 /** A single spinning tile: the planet + its live pieces (moving ones driving their routes), all clickable. */
@@ -610,6 +618,7 @@ function Tile({
   routePreviewSelected,
   routePreviewCruise,
   gameNow,
+  paintOverlay,
 }: ClockProps & { tile: PlanetTile; position: [number, number, number] } & TileInteract) {
   const groupRef = useRef<Group>(null);
   const profile = tile.slot === MOON_SLOT ? 'lunar' : 'terran';
@@ -699,6 +708,15 @@ function Tile({
             selected={routePreviewSelected}
             cruise={routePreviewCruise}
             ends={routePreviewEnds}
+          />
+        )}
+        {paintOverlay && (
+          <CellLabelOverlay
+            labels={paintOverlay.labels}
+            layer={paintOverlay.layer}
+            chosenColors={paintOverlay.colors}
+            planet={planet}
+            cellSize={CELL}
           />
         )}
       </group>
@@ -993,6 +1011,8 @@ function BoardScene() {
     // planet-local position. Reads come from here; the only write is place_piece(),
     // whose result arrives back through this same context via the realtime refetch.
     planets: dbPlanets,
+    // Every nation's colour (the host's choice) rides on the shared scores rows.
+    nationScores,
     // What the board DRAWS: the shared, all-nations projection.
     boardPieces: boardRows,
     worldShipments,
@@ -1035,7 +1055,14 @@ function BoardScene() {
     ];
   }, [boardRows, dbPlanets, nationId]);
 
-  const live = useMemo(() => boardPieces(stressed, dbPlanets), [stressed, dbPlanets]);
+  // Each piece carries its owner's colour, so every marker — on a planet, in flight, parked in
+  // space — draws the colour the host chose without the colours being threaded through each one.
+  const chosenColors = useMemo(() => chosenColorsFrom(nationScores), [nationScores]);
+  const live = useMemo(
+    () =>
+      boardPieces(stressed, dbPlanets).map((p) => ({ ...p, color: pieceColor(p.nationId, chosenColors) })),
+    [stressed, dbPlanets, chosenColors],
+  );
   const liveBySlot = useMemo(() => piecesBySlot(live), [live]);
 
   // Active art pack + the pieces we render, resolved from the DB type keys via
@@ -1097,7 +1124,36 @@ function BoardScene() {
     () => generated.map((_, slot) => baked[slot]?.artSinkY ?? 0),
     [generated, baked],
   );
-  const maps = useMemo(() => planets.map((p, slot) => p.toMapData(`p${slot}`)), [planets]);
+  // The map as the art/generator computes it, BEFORE the host's hand-painted labels.
+  const computedMaps = useMemo(() => planets.map((p, slot) => p.toMapData(`p${slot}`)), [planets]);
+
+  // Hand-painted cell labels (terrain + owner) override the computed terrain cell by cell. Every
+  // rule below reads `maps`, so this one line is where painted water starts blocking trucks.
+  const isHost = profile?.role === 'Admin';
+  const paintSlots = useMemo<SlotInfo[]>(
+    () =>
+      computedMaps.map((computed, slot) => {
+        const row = planetForSlot(dbPlanets, slot);
+        return {
+          slot,
+          planetId: row?.planet_id ?? null,
+          name: row?.name ?? 'this planet',
+          computed,
+          bakedLoaded: !!baked[slot],
+        };
+      }),
+    [computedMaps, dbPlanets, baked],
+  );
+  const cellPainting = useCellPainting(paintSlots, isHost, !!profile);
+  const { labelsFor } = cellPainting;
+  const maps = useMemo(
+    () => computedMaps.map((m, slot) => withLabels(m, labelsFor(slot))),
+    [computedMaps, labelsFor],
+  );
+  const paintOverlayFor = (slot: number) => {
+    const overlay = cellPainting.overlayFor(slot);
+    return overlay ? { ...overlay, colors: chosenColors } : null;
+  };
 
   // ── Placement (a real DB write) ─────────────────────────────────────────────
   // The player picks one of their own unplaced rows, then clicks a cell. Nothing about the
@@ -1468,9 +1524,10 @@ function BoardScene() {
     const copy = liveBySlot.map((pieces) => pieces);
     const slot = pending.slot;
     if (slot < 0 || slot >= copy.length) return liveBySlot;
-    copy[slot] = [...copy[slot], pendingLivePiece(pending, nationId ?? null, facing)];
+    const ghost = pendingLivePiece(pending, nationId ?? null, facing);
+    copy[slot] = [...copy[slot], { ...ghost, color: pieceColor(ghost.nationId, chosenColors) }];
     return copy;
-  }, [liveBySlot, pending, nationId, facing]);
+  }, [liveBySlot, pending, nationId, facing, chosenColors]);
 
   /**
    * Place the selected piece on the clicked cell.
@@ -2307,6 +2364,13 @@ function BoardScene() {
       return;
     }
 
+    // HOST PAINTING owns every click while it is on: no piece cards, no placing. Like the admin
+    // move, it is not stopped by the pause — painting the map is setup, not play.
+    if (cellPainting.painting) {
+      cellPainting.paintAt(slot, q, r);
+      return;
+    }
+
     // In EVERY mode a click on a piece names it, on top of whatever the mode does with the click;
     // a click on empty ground closes the card.
     const hit = pieceAt(slot, q, r);
@@ -2468,6 +2532,7 @@ function BoardScene() {
               routePreviewSelected={tile.slot === shipPreviewSlot && !flightSteps ? shipChoice : 0}
               routePreviewCruise={routePreviewCruise}
               gameNow={gameNow}
+              paintOverlay={paintOverlayFor(tile.slot)}
               {...clock}
             />
           );
@@ -2551,7 +2616,12 @@ function BoardScene() {
         actionStatus={actionStatus}
         busy={acting}
       />
-      <SettingsMenu settings={settings} onChange={updateSettings} onResetView={resetView} />
+      <SettingsMenu
+        settings={settings}
+        onChange={updateSettings}
+        onResetView={resetView}
+        onPaintCells={isHost && !cellPainting.painting ? cellPainting.start : undefined}
+      />
       <ShipmentPanel
         variant={deliverUnit ? 'deliver' : mode === 'move' ? 'move' : 'ship'}
         origin={deliverUnit ?? (mode === 'move' ? moveUnit : shipOrigin)}
@@ -2591,6 +2661,9 @@ function BoardScene() {
         busy={shipping}
         nowInterval={nowTick}
       />
+      {cellPainting.painting ? (
+        <CellPaintPanel {...cellPainting.panel} chosenColors={chosenColors} />
+      ) : (
       <PlacementBar
         mode={mode}
         facing={facing}
@@ -2611,6 +2684,7 @@ function BoardScene() {
               // BUILDING would be showing them something the board is not about to do.
               facing={selected.kind === 'unit' ? 0 : facing}
               nationId={nationId ?? null}
+              chosenColors={chosenColors}
               manifest={manifest}
             />
           ) : null
@@ -2644,6 +2718,7 @@ function BoardScene() {
           updateSettings({ placementCollapsed: v });
         }}
       />
+      )}
     </div>
   );
 }
