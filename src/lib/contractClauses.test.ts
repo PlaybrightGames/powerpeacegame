@@ -8,7 +8,7 @@ describe('validateForm', () => {
     expect(validateForm(base({ counter: '' }))).toMatch(/counterparty/i);
   });
   it('give requires a subject piece', () => {
-    expect(validateForm(base({ template: 'give', subjectId: null }))).toMatch(/piece to give/i);
+    expect(validateForm(base({ template: 'give', subjectId: null }))).toMatch(/piece to sell or gift/i);
     expect(validateForm(base({ template: 'give', subjectId: 9001 }))).toBeNull();
   });
   it('loan requires facility, duration, and rent when flat', () => {
@@ -62,7 +62,7 @@ describe('buildClauses', () => {
 describe('describeClause', () => {
   it('summarizes grants, obligations, and conditions in plain language', () => {
     expect(describeClause({ family: 'grant', kind: 'facility_use', to_nation: 'B', subject_id: 9001 })).toBe('Loan facility #9001 to B');
-    expect(describeClause({ family: 'grant', kind: 'ownership_transfer', to_nation: 'B', subject_kind: 'unit', subject_id: 8001 })).toBe('Give unit #8001 to B');
+    expect(describeClause({ family: 'grant', kind: 'ownership_transfer', to_nation: 'B', subject_kind: 'unit', subject_id: 8001 })).toBe('Transfer unit #8001 to B');
     expect(describeClause({ family: 'obligation', kind: 'pay_treasury', from_nation: 'B', to_nation: 'A', amount: 100, schedule: 'upfront' })).toBe('B pays A 100 treasury (upfront)');
     expect(describeClause({ family: 'obligation', kind: 'pay_resource', from_nation: 'B', to_nation: 'A', amount: 5, resource: 'Coal', schedule: 'open' })).toBe('B pays A 5 Coal (anytime)');
     expect(describeClause({ family: 'condition', kind: 'duration', params: { intervals: 3 } })).toBe('Duration: 3 intervals');
@@ -85,7 +85,33 @@ describe('describeClause names the actual piece', () => {
 
   it('still reads sensibly when neither is known', () => {
     expect(describeClause({ family: 'grant', kind: 'ownership_transfer', to_nation: 'B', subject_id: 4 }))
-      .toBe('Give piece #4 to B');
+      .toBe('Transfer piece #4 to B');
+  });
+});
+
+// The founder picked "Truck #3" in the form and the contract came back saying "Truck #14" — the
+// form shows type_id, the clause stored global_id. An audit found this was the only place in the
+// whole UI showing a global_id to a player.
+describe('describeClause uses the number players actually see', () => {
+  it('prefers the recorded type_id over the database global_id', () => {
+    expect(describeClause({
+      family: 'grant', kind: 'ownership_transfer', to_nation: 'B',
+      subject_kind: 'unit', subject_id: 14, subject_type: 'Truck', subject_type_id: 3,
+    })).toBe('Transfer Truck #3 to B');
+  });
+
+  it('falls back to the global id only for a clause written before the number was recorded', () => {
+    expect(describeClause({
+      family: 'grant', kind: 'ownership_transfer', to_nation: 'B',
+      subject_kind: 'unit', subject_id: 14, subject_type: 'Truck',
+    })).toBe('Transfer Truck #14 to B');
+  });
+
+  it('handles type_id 0 rather than treating it as missing', () => {
+    expect(describeClause({
+      family: 'grant', kind: 'facility_use', to_nation: 'B',
+      subject_id: 99, subject_type: 'Depot', subject_type_id: 0,
+    })).toBe('Loan Depot #0 to B');
   });
 });
 

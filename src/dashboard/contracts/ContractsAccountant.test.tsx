@@ -113,4 +113,18 @@ describe('ContractsAccountant', () => {
     await screen.findByRole('heading', { name: 'You owe' });
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  // Arriving here from one contract's Pay button should not mean hunting through everyone else's.
+  it('marks the dues of the contract you arrived from', async () => {
+    const { container } = render(<ContractsAccountant focusContractId={10} />);
+    await screen.findByRole('heading', { name: 'Payments' });
+    await waitFor(() => expect(container.querySelectorAll('li[style*="outline"]')).toHaveLength(1));
+  });
+
+  it('marks nothing when you opened Payments directly', async () => {
+    const { container } = render(<ContractsAccountant />);
+    await screen.findByRole('heading', { name: 'Payments' });
+    expect(container.querySelectorAll('li[style*="outline"]')).toHaveLength(0);
+  });
 });
+

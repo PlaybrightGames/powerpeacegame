@@ -36,7 +36,11 @@ beforeEach(() => {
     nationId: 'A',
     contracts: CONTRACTS,
     contractClauses: [{ contract_id: 1, family: 'grant', kind: 'facility_use', from_nation: 'A', to_nation: 'B', subject_kind: 'facility', subject_id: 318 }],
-    contractDues: [],
+    contractDues: [{
+      id: 7, contract_id: 1, clause_id: null, debtor_nation: 'A', creditor_nation: 'B',
+      kind: 'pay_treasury', resource: null, amount: 40, percent: null, due_interval: 4,
+      status: 'overdue', paid_at: null, created_at: '', paid_amount: 0,
+    }],
     gameState: { interval: 5 },
     refresh: vi.fn(),
   });
@@ -141,4 +145,24 @@ describe('ContractsPanel', () => {
     const { container } = render(<ContractsPanel />);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  // The sub-line used to offer "a loan, a trade link, or an outright gift". The trade-link template
+  // is deliberately not in the form (founder, 2026-12-12), so the line promised something the player
+  // would then go looking for and not find.
+  it('describes only the proposal types the form actually offers', () => {
+    render(<ContractsPanel />);
+    expect(screen.queryByText(/trade link/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Sell or gift one of your pieces/i)).toBeInTheDocument();
+  });
+
+  // Paying lives in Payments, where every due across every contract is in one place. The card hands
+  // off rather than duplicating the pay flow.
+  it('sends you from a contract card to the Payments view', () => {
+    render(<ContractsPanel />);
+    fireEvent.click(screen.getByRole('button', { name: /Active/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Mill lease/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Pay 1 treasury payment/ }));
+    expect(screen.getByText('accountant ledger')).toBeInTheDocument();
+  });
 });
+

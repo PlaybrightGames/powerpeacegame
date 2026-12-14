@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   canCloseAsFulfilled,
+  treasuryOwedByMe,
   rateSummary,
   bucketContracts, counterparty, paymentTimeline, termProgress, intervalsLeft,
   breachRecord, overdueToMe,
@@ -195,6 +196,36 @@ describe('canCloseAsFulfilled', () => {
 
   it('ignores another contract\'s unpaid dues', () => {
     expect(canCloseAsFulfilled(sale, GIVE, [due({ contract_id: 99, status: 'overdue' })])).toBe(true);
+  });
+});
+
+describe('treasuryOwedByMe', () => {
+  const mine = (over = {}) => due({ contract_id: 1, debtor_nation: 'A', kind: 'pay_treasury', status: 'pending', ...over });
+
+  it('finds the treasury payments you still owe', () => {
+    expect(treasuryOwedByMe([mine()], 1, 'A')).toHaveLength(1);
+  });
+
+  it('includes overdue ones, which are the ones that matter most', () => {
+    expect(treasuryOwedByMe([mine({ status: 'overdue' })], 1, 'A')).toHaveLength(1);
+  });
+
+  it('ignores ones already paid', () => {
+    expect(treasuryOwedByMe([mine({ status: 'paid' })], 1, 'A')).toHaveLength(0);
+  });
+
+  // contract_pay refuses resource dues: they settle by delivering on the board. Offering a Pay
+  // button for one would be a button that cannot work.
+  it('ignores resource dues, which no button can settle', () => {
+    expect(treasuryOwedByMe([mine({ kind: 'pay_resource', resource: 'Steel' })], 1, 'A')).toHaveLength(0);
+  });
+
+  it('ignores what the OTHER nation owes you', () => {
+    expect(treasuryOwedByMe([mine({ debtor_nation: 'B' })], 1, 'A')).toHaveLength(0);
+  });
+
+  it('ignores other contracts', () => {
+    expect(treasuryOwedByMe([mine({ contract_id: 99 })], 1, 'A')).toHaveLength(0);
   });
 });
 

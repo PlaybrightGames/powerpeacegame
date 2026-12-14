@@ -189,5 +189,29 @@ describe('ContractCard', () => {
     renderCard(contract(), [due({ status: 'paid' })]);
     expect(screen.queryByRole('button', { name: /Close as fulfilled/ })).not.toBeInTheDocument();
   });
+
+  // ── Paying from the card (goes to Payments rather than duplicating the flow) ──
+  it('offers Pay when you owe treasury, and hands off to Payments', () => {
+    const go = vi.fn();
+    render(<ContractCard contract={contract()} clauses={CLAUSES}
+      dues={[due({ id: 5, debtor_nation: 'A', kind: 'pay_treasury', status: 'overdue' })]}
+      nationId="A" nowInterval={18} onChanged={() => {}} onGoToPayments={go} />);
+    fireEvent.click(screen.getByRole('button', { name: /Pay 1 treasury payment/ }));
+    expect(go).toHaveBeenCalled();
+  });
+
+  it('does not offer Pay for a resource due, which no button can settle', () => {
+    render(<ContractCard contract={contract()} clauses={CLAUSES}
+      dues={[due({ id: 5, debtor_nation: 'A', kind: 'pay_resource', resource: 'Steel', status: 'overdue' })]}
+      nationId="A" nowInterval={18} onChanged={() => {}} onGoToPayments={() => {}} />);
+    expect(screen.queryByRole('button', { name: /^Pay / })).not.toBeInTheDocument();
+  });
+
+  it('does not offer Pay on a debt the other nation owes you', () => {
+    render(<ContractCard contract={contract()} clauses={CLAUSES}
+      dues={[due({ id: 5, debtor_nation: 'B', kind: 'pay_treasury', status: 'overdue' })]}
+      nationId="A" nowInterval={18} onChanged={() => {}} onGoToPayments={() => {}} />);
+    expect(screen.queryByRole('button', { name: /^Pay / })).not.toBeInTheDocument();
+  });
 });
 

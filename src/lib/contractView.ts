@@ -186,6 +186,21 @@ export function breachRecord(contracts: Contract[], nationId: string | null): Br
   return rec;
 }
 
+/**
+ * Open TREASURY dues on a contract that you owe — the ones a "Pay" button can actually settle.
+ * Resource dues are excluded on purpose: contract_pay refuses them, because a resource obligation
+ * settles by delivering the resource on the board, not by pressing a button.
+ */
+export function treasuryOwedByMe(dues: ContractDue[], contractId: number, nationId: string | null): ContractDue[] {
+  if (!nationId) return [];
+  return dues.filter(
+    (d) => d.contract_id === contractId
+      && d.debtor_nation === nationId
+      && d.kind === 'pay_treasury'
+      && (d.status === 'pending' || d.status === 'overdue'),
+  );
+}
+
 /** Open dues on a contract that YOU are owed, i.e. the ones that unlock declaring a breach. */
 export function overdueToMe(dues: ContractDue[], contractId: number, nationId: string | null): ContractDue[] {
   if (!nationId) return [];

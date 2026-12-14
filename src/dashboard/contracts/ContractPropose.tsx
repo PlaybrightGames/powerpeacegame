@@ -8,7 +8,7 @@ import {
 } from '../../lib/contractClauses';
 
 /**
- * ContractPropose — the proposal form. Three templates (Give / Loan / Trade-link) map to one contract via
+ * ContractPropose — the proposal form. Templates (Sell-or-gift / Loan) map to one contract via
  * the pure buildClauses() helper, then contract_propose(). The counterparty is notified (no inbox — the
  * existing notification system carries the proposal). Reads my own pieces from useGameData; fetches the
  * nation list for the counterparty picker from the nation_scores view (see loadNations for why
@@ -19,6 +19,13 @@ const RESOURCES = [
   'Platinum', 'Titanium', 'Gold', 'Diamond', 'Uranium', 'Oil', 'Methane',
   'Copper Ore', 'Gold Ore', 'Iron Ore', 'Aluminum Ore', 'Titanium Ore', 'Platinum Ore', 'Uranium Ore',
 ];
+
+/** What an untitled contract gets called, per template. */
+const DEFAULT_TITLE: Record<Template, string> = {
+  give: 'Sale or gift',
+  loan: 'Facility loan',
+  trade_link: 'Trade link',
+};
 
 const LABEL: React.CSSProperties = {
   display: 'block', fontSize: '0.72rem', color: '#8a8a8a', marginBottom: 3,
@@ -73,7 +80,9 @@ export default function ContractPropose() {
     if (v) { setError(v); return; }
     setBusy(true);
     const clauses = buildClauses(form, nationId ?? '');
-    const title = form.title.trim() || `${form.template.replace('_', ' ')} to ${form.counter}`;
+    // Without this the untitled default was the raw template key — a contract called "give to B",
+    // which is both lowercase and the one word we just stopped showing players.
+    const title = form.title.trim() || `${DEFAULT_TITLE[form.template]} to ${form.counter}`;
     const { data, error: err } = await supabase.rpc('contract_propose', {
       p_counter_nation: form.counter, p_title: title, p_clauses: clauses,
     });
@@ -96,7 +105,10 @@ export default function ContractPropose() {
           <div>
             <label style={LABEL} htmlFor="tpl">Type</label>
             <select style={CONTROL} id="tpl" value={form.template} onChange={(e) => set({ template: e.target.value as Template })}>
-              <option value="give">Give a facility/unit</option>
+              {/* The value stays "give" — it is the stored template key, and renaming it would be a data
+                  migration for nothing. Only the label changes: this template has always been able to
+                  carry a payment, so calling it "Give" undersold half of what it does. */}
+              <option value="give">Sell or gift a facility/unit</option>
               <option value="loan">Loan a facility</option>
               {/* "Trade link" is NOT offered (founder, 2026-12-12). It grants cross-nation
                   adjacency linking, and that feature has no UI at all: `src/lib/linking.ts` is
@@ -138,7 +150,7 @@ export default function ContractPropose() {
                 </select>
               </div>
               <div>
-                <label style={LABEL} htmlFor="givepiece">Piece to give</label>
+                <label style={LABEL} htmlFor="givepiece">Piece to sell or gift</label>
                 <select style={CONTROL} id="givepiece" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
                   <option value="">Select…</option>
                   {(form.subjectKind === 'facility' ? myFacilities : myUnits).map((p: Record<string, unknown>) => (

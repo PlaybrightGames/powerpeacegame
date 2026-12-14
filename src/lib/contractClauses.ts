@@ -4,7 +4,8 @@
  * match the RPC's jsonb_to_recordset columns (family, kind, from_nation, to_nation, subject_kind,
  * subject_id, resource, amount, percent, schedule, due_interval, params).
  *
- * The three templates (give / loan / trade-link) are just clause bundles; every deal is one contract.
+ * The templates (give — shown as "Sell or gift" — / loan) are just clause bundles; every deal is one
+ * contract. The stored keys are unchanged; only the labels read differently.
  * Payment direction: for a GIVE or TRADE-LINK the recipient pays the proposer; for a LOAN the borrower
  * (counterparty) pays the lender (proposer). Nothing here is auto-executed — obligations become tracked
  * dues the accountant handles.
@@ -95,7 +96,7 @@ function paymentClause(payer: string, payee: string, f: ProposeForm): Clause | n
 export function validateForm(f: ProposeForm): string | null {
   if (!f.counter) return 'Choose a counterparty nation.';
   if ((f.template === 'give' || f.template === 'loan') && f.subjectId == null) {
-    return f.template === 'loan' ? 'Choose a facility to loan.' : 'Choose a piece to give.';
+    return f.template === 'loan' ? 'Choose a facility to loan.' : 'Choose a piece to sell or gift.';
   }
   if (f.template === 'loan') {
     if (f.durationIntervals == null || f.durationIntervals <= 0) return 'Set a loan duration (intervals).';
@@ -119,6 +120,10 @@ export interface ClauseRow {
    *  contract_propose (20261213100000) so the clause still reads correctly after the piece is
    *  destroyed — pieces are hard-deleted, so there is nothing to look up later. */
   subject_type?: string | null;
+  /** The subject's PLAYER-FACING number at propose time (type_id), e.g. the 3 in "Truck #3".
+   *  Stamped server-side by contract_propose (20261213160000). NOT subject_id, which is the
+   *  database's global_id and appears nowhere else in the UI. */
+  subject_type_id?: number | null;
   resource?: string | null;
   amount?: number | null;
   percent?: number | null;
@@ -128,14 +133,18 @@ export interface ClauseRow {
 }
 
 /**
- * Names the piece a clause is about: its type and id when the type was recorded, else the clause's
- * own subject_kind, else the caller's fallback (a facility_use clause is always about a facility,
- * whether or not the row bothered to say so). Older clauses (before 20261213100000) have no subject_type, and neither does one
+ * Names the piece a clause is about, using the number the player knows it by: its type and that's
+ * number when both were recorded, else the clause's own subject_kind, else the caller's fallback
+ * (a facility_use clause is always about a facility, whether or not the row bothered to say so). Older clauses (before 20261213100000) have no subject_type, and neither does one
  * whose id matched no piece, so both still have to read sensibly.
  */
 function subject(c: ClauseRow, fallback = 'piece'): string {
   const what = c.subject_type ?? c.subject_kind ?? fallback;
-  return `${what} #${c.subject_id}`;
+  // type_id is the number every other table in the game shows. Falling back to subject_id
+  // (global_id) only happens for a clause written before 20261213160000 whose piece has since been
+  // destroyed, so the number cannot be recovered — a wrong number beats no number there.
+  const number = c.subject_type_id ?? c.subject_id;
+  return `${what} #${number}`;
 }
 
 /** Human-readable one-line summary of a clause, for the proposals strip / contract views. Pure. */
@@ -145,7 +154,9 @@ export function describeClause(c: ClauseRow): string {
     : c.schedule === 'open' ? 'anytime'
     : c.schedule ?? '';
   switch (`${c.family}:${c.kind}`) {
-    case 'grant:ownership_transfer': return `Give ${subject(c)} to ${c.to_nation}`;
+    // "Give" is wrong whenever the contract also carries a payment, which this template has always
+    // allowed — the clause itself is the handover, with or without money. "Transfer" covers both.
+    case 'grant:ownership_transfer': return `Transfer ${subject(c)} to ${c.to_nation}`;
     case 'grant:facility_use': return `Loan ${subject(c, 'facility')} to ${c.to_nation}`;
     case 'grant:trade_link': return `Open a trade link with ${c.to_nation}`;
     case 'obligation:pay_treasury': return `${c.from_nation} pays ${c.to_nation} ${c.amount} treasury${when ? ` (${when})` : ''}`;

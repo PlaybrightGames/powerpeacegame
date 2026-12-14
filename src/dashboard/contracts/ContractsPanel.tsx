@@ -54,6 +54,13 @@ export default function ContractsPanel() {
   // The propose form used to sit open at the bottom of Proposals, below the offers, which both
   // buried the offers and made the form feel like an afterthought. It is now behind its own button.
   const [composing, setComposing] = useState(false);
+  // Which contract's dues Payments should scroll to and mark, set by the Pay button on a card.
+  const [focusContractId, setFocusContractId] = useState<number | null>(null);
+
+  const goToPayments = (contractId: number) => {
+    setFocusContractId(contractId);
+    setView('payments');
+  };
   const [error, setError] = useState<string | null>(null);
 
   const nowInterval = gameState?.interval ?? 0;
@@ -119,7 +126,10 @@ export default function ContractsPanel() {
                 New proposal
               </button>
               <span className="sub-text" style={{ marginLeft: '0.6rem', fontSize: '0.78rem' }}>
-                Offer another nation a loan, a trade link, or an outright gift.
+                {/* NOT "a trade link": that template is deliberately not offered (founder,
+                    2026-12-12) because cross-nation adjacency linking has no UI behind it. The
+                    form's own options are Sell-or-gift and Loan — this line must match them. */}
+                Sell or gift one of your pieces to another nation, or loan them a facility.
               </span>
             </div>
           )}
@@ -177,13 +187,14 @@ export default function ContractsPanel() {
                 expanded={openId === c.id}
                 onToggle={() => setOpenId(openId === c.id ? null : c.id)}
                 onChanged={refresh}
+                onGoToPayments={() => goToPayments(c.id)}
               />
             ))}
           </ul>
         )
       )}
 
-      {view === 'payments' && <ContractsAccountant />}
+      {view === 'payments' && <ContractsAccountant focusContractId={focusContractId} />}
 
       {view === 'history' && (
         <>

@@ -3,7 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { describeClause, type ClauseRow } from '../../lib/contractClauses';
 import {
   counterparty, paymentTimeline, termProgress, intervalsLeft, overdueToMe, rateSummary,
-  canCloseAsFulfilled, type DueState,
+  canCloseAsFulfilled, treasuryOwedByMe, type DueState,
 } from '../../lib/contractView';
 import type { Contract, ContractDue } from '../../types';
 
@@ -56,9 +56,11 @@ interface Props {
   nationId: string | null;
   nowInterval: number;
   onChanged: () => void;
+  /** Switch the panel to Payments, focused on this contract. Omitted in tests that don't need it. */
+  onGoToPayments?: () => void;
 }
 
-export default function ContractCard({ contract, clauses, dues, nationId, nowInterval, onChanged }: Props) {
+export default function ContractCard({ contract, clauses, dues, nationId, nowInterval, onChanged, onGoToPayments }: Props) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,6 +76,7 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
   const breached = contract.breached_at != null;
   const iAmLender = clauses.some((c) => c.kind === 'facility_use' && c.from_nation === nationId);
   const finished = canCloseAsFulfilled(contract, clauses, dues);
+  const iOweTreasury = treasuryOwedByMe(dues, contract.id, nationId);
 
   const endAsker = contract.end_requested_by ?? null;
   const iAsked = endAsker != null && endAsker === nationId;
@@ -247,6 +250,18 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
       )}
 
       <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', paddingBottom: '0.3rem' }}>
+        {/* Paying happens in Payments, where every due across every contract is in one place and the
+            amounts are shown. This takes you to that row rather than duplicating the pay flow here. */}
+        {iOweTreasury.length > 0 && onGoToPayments && (
+          <button
+            type="button"
+            style={BTN_PRIMARY}
+            onClick={onGoToPayments}
+            aria-label={`Pay ${iOweTreasury.length} treasury payment${iOweTreasury.length === 1 ? '' : 's'} on this contract, in Payments`}
+          >
+            Pay {iOweTreasury.length} payment{iOweTreasury.length === 1 ? '' : 's'}
+          </button>
+        )}
         {!breached && owedToMe.length > 0 && (
           <button type="button" style={BTN_WARN} onClick={() => call('contract_declare_breach', 'Declare breach')} disabled={busy != null}>
             {busy === 'contract_declare_breach' ? 'Working…' : 'Declare breach'}

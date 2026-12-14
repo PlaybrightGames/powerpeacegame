@@ -68,7 +68,7 @@ describe('ContractPropose', () => {
     render(<ContractPropose />);
     await screen.findByRole('option', { name: 'B' });
     fireEvent.change(screen.getByLabelText('Counterparty'), { target: { value: 'B' } });
-    fireEvent.change(screen.getByLabelText('Piece to give'), { target: { value: '9001' } });
+    fireEvent.change(screen.getByLabelText('Piece to sell or gift'), { target: { value: '9001' } });
     fireEvent.click(screen.getByRole('button', { name: /Send proposal/ }));
 
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_propose', expect.anything()));

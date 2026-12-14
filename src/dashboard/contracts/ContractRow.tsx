@@ -1,6 +1,9 @@
 import ContractCard from './ContractCard';
 import type { ClauseRow } from '../../lib/contractClauses';
-import { counterparty, paymentTimeline, intervalsLeft, overdueToMe, rateSummary, type DueState } from '../../lib/contractView';
+import {
+  counterparty, paymentTimeline, intervalsLeft, overdueToMe, rateSummary, canCloseAsFulfilled,
+  type DueState,
+} from '../../lib/contractView';
 import type { Contract, ContractDue } from '../../types';
 
 /**
@@ -29,9 +32,10 @@ interface Props {
   expanded: boolean;
   onToggle: () => void;
   onChanged: () => void;
+  onGoToPayments?: () => void;
 }
 
-export default function ContractRow({ contract, clauses, dues, nationId, nowInterval, expanded, onToggle, onChanged }: Props) {
+export default function ContractRow({ contract, clauses, dues, nationId, nowInterval, expanded, onToggle, onChanged, onGoToPayments }: Props) {
   const other = counterparty(contract, nationId);
   const cells = paymentTimeline(dues, contract.start_interval, contract.end_interval, nowInterval);
   const left = intervalsLeft(contract, nowInterval);
@@ -40,9 +44,14 @@ export default function ContractRow({ contract, clauses, dues, nationId, nowInte
   const breached = contract.breached_at != null;
   const ending = contract.end_requested_by != null;
 
+  // "on track" is for a deal still running. One that has been honoured in full — everything
+  // handed over, everything paid, nothing recurring, no term left — is finished, and saying
+  // "on track" about it reads as though something is still due.
+  const finished = canCloseAsFulfilled(contract, clauses, dues);
   const state = breached ? 'in breach'
     : owedToMe.length > 0 ? 'overdue'
     : ending ? 'cancellation proposed'
+    : finished ? 'fulfilled'
     : 'on track';
   const spine = breached || owedToMe.length > 0 ? '#a33a2d' : ending ? '#8a6d1f' : '#1e6b4f';
   const alarming = breached || owedToMe.length > 0;
@@ -90,6 +99,7 @@ export default function ContractRow({ contract, clauses, dues, nationId, nowInte
             nationId={nationId}
             nowInterval={nowInterval}
             onChanged={onChanged}
+            onGoToPayments={onGoToPayments}
           />
         )}
       </div>

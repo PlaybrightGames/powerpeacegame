@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
@@ -66,7 +66,13 @@ const BTN: React.CSSProperties = {
 const BTN_PRIMARY: React.CSSProperties = { ...BTN, background: '#3b7dd8', borderColor: '#3b7dd8', color: '#fff' };
 const BTN_QUIET: React.CSSProperties = { ...BTN, color: '#9a9a9a' };
 
-export default function ContractsAccountant() {
+interface Props {
+  /** Set by the Pay button on a contract card: scroll to that contract's dues and mark them, so
+   *  arriving here from one contract does not mean hunting through everyone else's. */
+  focusContractId?: number | null;
+}
+
+export default function ContractsAccountant({ focusContractId = null }: Props = {}) {
   const { nationId } = useGameData();
   const navigate = useNavigate();
   const [dues, setDues] = useState<Due[]>([]);
@@ -124,6 +130,11 @@ export default function ContractsAccountant() {
         : `due interval ${d.due_interval}`;
   const plural = (n: number) => `${n} payment${n === 1 ? '' : 's'}`;
 
+  const focusRef = useRef<HTMLLIElement | null>(null);
+  useEffect(() => {
+    focusRef.current?.scrollIntoView({ block: 'center' });
+  }, [focusContractId, dues]);
+
   const tile = (label: string, rows: Due[], spine: string) => (
     <div style={{ ...TILE, borderLeft: `3px solid ${rows.length ? spine : IDLE_SPINE}` }}>
       <div className="sub-text" style={{ fontSize: '0.7rem' }}>{label}</div>
@@ -137,8 +148,20 @@ export default function ContractsAccountant() {
   );
 
   /** One row, either side of the ledger. The action differs; the shape does not. */
-  const row = (d: Due, side: 'owe' | 'owed') => (
-    <li key={d.due_id} style={{ ...ROW, background: d.status === 'overdue' ? '#1d1a19' : undefined }}>
+  const row = (d: Due, side: 'owe' | 'owed') => {
+    const focused = focusContractId != null && d.contract_id === focusContractId;
+    return (
+    <li
+      key={d.due_id}
+      ref={focused ? focusRef : undefined}
+      style={{
+        ...ROW,
+        background: focused ? '#1b2232' : d.status === 'overdue' ? '#1d1a19' : undefined,
+        // An outline, not just a tint: the tint alone would be another colour-only signal, and it
+        // would clash with the overdue tint on a row that is both.
+        outline: focused ? '1px solid #3b7dd8' : undefined,
+      }}
+    >
       <span aria-hidden="true" style={{ width: 3, alignSelf: 'stretch', minHeight: 32, background: SPINE[d.status], flex: 'none' }} />
       <span style={{ flex: '1 1 250px', minWidth: 0 }}>
         <span style={{ display: 'block', fontSize: '0.85rem' }}>
@@ -185,7 +208,8 @@ export default function ContractsAccountant() {
         </button>
       )}
     </li>
-  );
+    );
+  };
 
   return (
     <section aria-labelledby="accountant-heading" style={{ padding: '1rem', maxWidth: 760 }}>

@@ -94,4 +94,19 @@ describe('ContractRow', () => {
     const open = renderRow(contract(), [due()], true);
     expect(await axe(open.container)).toHaveNoViolations();
   });
+
+  // "on track" about a finished deal reads as though something is still due.
+  it('says "fulfilled" once a one-off contract has been honoured in full', () => {
+    const SALE: ClauseRow[] = [{ family: 'grant', kind: 'ownership_transfer', from_nation: 'A', to_nation: 'B', subject_id: 14, subject_type: 'Truck', subject_type_id: 3 }];
+    render(
+      <ul>
+        <ContractRow contract={contract({ end_interval: null })} clauses={SALE} dues={[due({ status: 'paid' })]}
+          nationId="A" nowInterval={18} expanded={false} onToggle={() => {}} onChanged={() => {}} />
+      </ul>,
+    );
+    const row = screen.getByRole('button');
+    expect(row).toHaveTextContent('fulfilled');
+    expect(row).not.toHaveTextContent('on track');
+  });
 });
+
