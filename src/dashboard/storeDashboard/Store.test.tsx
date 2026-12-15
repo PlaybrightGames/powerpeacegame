@@ -116,3 +116,23 @@ describe('FactoryStore view is restored across tab switches', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('FactoryStore leaves tabled facilities out', () => {
+  it('does not offer a facility tabled for this game', () => {
+    // Founder, 2026-12-15: the Asteroid Miner is not part of this playtest. The server refuses the
+    // order anyway; the store must not offer it in the first place.
+    writeStoreView({ selectedType: 'facility', selectedFactoryId: 10 });
+    mockUseGameData.mockReturnValue(
+      context({
+        facilityTypes: [
+          ...facilityTypes,
+          { facility_type: 'Barn', mfg_level: 0, factory_lvl: 1, is_purchasable: true, output_type: 'Food', build_time: 1, is_available: true },
+          { facility_type: 'Asteroid Miner', mfg_level: 0, factory_lvl: 1, is_purchasable: true, output_type: 'Platinum', build_time: 1, is_available: false },
+        ],
+      }),
+    );
+    render(<FactoryStore />);
+    expect(screen.getAllByText('Barn').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Asteroid Miner')).not.toBeInTheDocument();
+  });
+});

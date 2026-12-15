@@ -174,6 +174,32 @@ export function markerCoverage({ json: g, bin }) {
   };
 }
 
+/** The mines' resource marker (`src/board/teamColor.ts` RESOURCE_MARKER_HEX), as sRGB bytes. */
+const RESOURCE_MARKER_BYTES = [0xff, 0x0d, 0x00];
+
+/**
+ * The share of a file's texels painted the resource marker #FF0D00 (±4 per byte). Mines carry it;
+ * the board swaps it for the colour of the resource each mine type digs.
+ */
+export function redMarkerShare(path) {
+  const { json: g, bin } = glb(path);
+  let texels = 0;
+  let total = 0;
+  for (const image of g.images ?? []) {
+    if (image.bufferView === undefined) continue;
+    const view = g.bufferViews[image.bufferView];
+    const start = view.byteOffset ?? 0;
+    const decoded = decodePng(bin.subarray(start, start + view.byteLength));
+    if (!decoded) continue;
+    const { width, height, channels, img } = decoded;
+    total += width * height;
+    for (let i = 0; i < img.length; i += channels) {
+      if (RESOURCE_MARKER_BYTES.every((b, k) => Math.abs(img[i + k] - b) <= BYTE_TOLERANCE)) texels += 1;
+    }
+  }
+  return total > 0 ? texels / total : 0;
+}
+
 /** Everything worth knowing about one file. */
 export function inspect(path) {
   const parsed = glb(path);

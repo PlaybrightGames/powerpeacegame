@@ -58,7 +58,7 @@ import { isFlying, type Domain } from '../lib/terrain';
 import { DEFAULT_TUNING } from '../lib/tuning';
 import type { PlanetMap } from '../lib/mapData';
 import { usePackManifest } from './AssetModel';
-import { assetRefForKey, type PackManifest } from '../lib/assetResolver';
+import { assetRefForKey, resourceColorForKey, type PackManifest } from '../lib/assetResolver';
 import {
   boardPieces,
   piecesBySlot,
@@ -234,6 +234,10 @@ function LivePieceMarker({
   if (!artRef) return null;
 
   const color = piece.color ?? pieceColor(piece.nationId);
+  // Mines share one file per shape; the TYPE says which resource colour its marker takes.
+  const resourceColor = manifest
+    ? resourceColorForKey(manifest, PIECE_CATEGORY[piece.kind], piece.typeKey ?? '')
+    : null;
 
   return (
     <group
@@ -264,6 +268,7 @@ function LivePieceMarker({
           manifest={manifest}
           scale={PIECE_WORLD_SCALE}
           teamColor={color}
+          resourceColor={resourceColor}
         />
       </group>
     </group>

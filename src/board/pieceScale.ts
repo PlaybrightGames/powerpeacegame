@@ -36,14 +36,16 @@ export const REFERENCE_PLANET_AUTHORED_DIAMETER = 2112;
 export const PIECE_WORLD_SCALE = (PLANET_WORLD_RADIUS * 2) / REFERENCE_PLANET_AUTHORED_DIAMETER;
 
 /**
- * The tallest piece the board draws, in AUTHORED units: the City (2026-12-02 art).
+ * The tallest piece the board draws, in AUTHORED units: the Bomber carrying an ICBM (2026-12-15
+ * art), whose missile stands nearly upright on its back — 136.43 against the City's 128.55.
  *
  * Measured from the shipped pack (`public/packs/base/pieces/*.glb`, every node transform applied),
  * not guessed — `pieceClearance.integration.test.ts` re-measures the pack and fails if new art
- * outgrows it, which is exactly how the City was caught. A city of towers is now well clear of
- * everything else: the Tier IV Factory is 50.5, a Tier I 33.5, a truck 27.2.
+ * outgrows it, which is exactly how the City and then the Bomber + ICBM were caught. A bomber is
+ * a flyer, but it also stands on the ground between flights, and other craft must clear it there.
+ * For scale: the City is 128.55, the Tier IV Factory 50.5, a Tier I 33.5, a truck 27.2.
  */
-export const TALLEST_PIECE_AUTHORED_HEIGHT = 128.55;
+export const TALLEST_PIECE_AUTHORED_HEIGHT = 136.43;
 
 /** That piece's drawn height, at the one scale every piece is drawn at. */
 export const TALLEST_PIECE_WORLD_HEIGHT = TALLEST_PIECE_AUTHORED_HEIGHT * PIECE_WORLD_SCALE;

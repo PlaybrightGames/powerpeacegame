@@ -32,6 +32,11 @@ export const LINEUP_CATEGORIES: readonly AssetCategory[] = [
 export interface TypeKey {
   category: AssetCategory;
   key: string;
+  /**
+   * Taken out of the current game (`facility_types.is_available = false`). A tabled type owes no
+   * art for this playtest, so it is not listed as missing — founder, 2026-12-15.
+   */
+  tabled?: boolean;
 }
 
 /** Everything the lineup's label says about one piece of art. */
@@ -50,6 +55,12 @@ export interface PieceFacts {
   teamColor: boolean;
   /** How much of the piece the marker covers, in words — or why there is none. */
   teamColorNote: string | null;
+  /**
+   * The colour the art's `#FF0D00` resource marker takes for this type, or null. A mine's whole
+   * identity on the board is this colour, so two types sharing one file but not one colour are two
+   * different pieces to look at.
+   */
+  resourceColor: string | null;
   /** Other DB keys drawn with this same art; empty for a piece of its own. */
   sharedWith: string[];
 }
@@ -71,16 +82,23 @@ function facts(category: AssetCategory, entry: AssetEntry): PieceFacts {
     source: entry.source === 'artist' || entry.source === 'in_house' ? entry.source : null,
     teamColor: entry.team_color === true,
     teamColorNote: typeof entry.team_color_note === 'string' ? entry.team_color_note : null,
+    resourceColor: typeof entry.resource_color === 'string' ? entry.resource_color : null,
     sharedWith: [],
   };
 }
 
 /**
- * One entry per distinct `asset_ref` the pack declares, in manifest order.
+ * One entry per distinct piece of art the pack declares, in manifest order — an `asset_ref`, or
+ * for art with a resource marker an `asset_ref` in one resource colour.
  *
  * The first type key to claim an `asset_ref` represents it; the rest are listed in `sharedWith`
  * and the label switches to the ART's name, because calling the shared blockout "Transport"
  * implies the Transport has been drawn.
+ *
+ * Mines are the exception that keeps their own entries: one Mine file serves every mine type, but
+ * each type paints it a different resource colour, and the founder asked to see them all "so we
+ * know they look right" (2026-12-15). Collapsed onto one card, twelve of the thirteen colours
+ * could never be checked.
  */
 export function lineup(manifest: PackManifest | null): PieceFacts[] {
   if (!manifest) return [];
@@ -88,16 +106,23 @@ export function lineup(manifest: PackManifest | null): PieceFacts[] {
   for (const category of LINEUP_CATEGORIES) {
     for (const entry of manifest[category] ?? []) {
       if (!entry || typeof entry.asset_ref !== 'string' || typeof entry.key !== 'string') continue;
-      const seen = byRef.get(entry.asset_ref);
+      const piece = facts(category, entry);
+      const id = lineupId(piece);
+      const seen = byRef.get(id);
       if (seen) {
         seen.sharedWith.push(entry.key);
         seen.label = artName(entry.asset_ref);
       } else {
-        byRef.set(entry.asset_ref, facts(category, entry));
+        byRef.set(id, piece);
       }
     }
   }
   return [...byRef.values()];
+}
+
+/** What makes two lineup entries the same piece to look at: the file, and its resource colour. */
+export function lineupId(piece: Pick<PieceFacts, 'assetRef' | 'resourceColor'>): string {
+  return piece.resourceColor ? `${piece.assetRef}|${piece.resourceColor.toLowerCase()}` : piece.assetRef;
 }
 
 /** What the pack still owes the board. */
@@ -122,6 +147,7 @@ export function missingArt(
   const none: TypeKey[] = [];
   const placeholder: TypeKey[] = [];
   for (const want of known) {
+    if (want.tabled) continue;
     const entry = (manifest?.[want.category] ?? []).find(
       (e) => e && e.key === want.key && typeof e.asset_ref === 'string',
     );

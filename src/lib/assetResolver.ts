@@ -35,6 +35,12 @@ export interface AssetEntry {
   team_color?: boolean;
   /** How much of the piece the marker covers, in words — or why it has none. */
   team_color_note?: string;
+  /**
+   * The colour that replaces the art's `#FF0D00` resource marker (`src/board/teamColor.ts`) for
+   * THIS type — how one Mine model shows which resource each mine type digs. Absent on every piece
+   * that carries no resource marker.
+   */
+  resource_color?: string;
   [extra: string]: unknown;
 }
 
@@ -127,6 +133,30 @@ export function assetRefForKey(
   }
   return null;
 }
+
+/**
+ * The resource colour a type's art should take, or null when it has none.
+ *
+ * Looked up per TYPE KEY, not per file: every Mine shares `pieces/mine`, and it is the type
+ * (`Gold Mine`, `Coal Mine`) that decides the colour.
+ */
+export function resourceColorForKey(
+  manifest: PackManifest,
+  category: AssetCategory,
+  key: string,
+): string | null {
+  for (const entry of manifest[category] ?? []) {
+    if (entry && entry.key === key) {
+      return typeof entry.resource_color === 'string' && HEX_COLOR.test(entry.resource_color)
+        ? entry.resource_color
+        : null;
+    }
+  }
+  return null;
+}
+
+/** `#RRGGBB` — the only form the manifest's colours are written in. */
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
 /** The manifest entry that declares `assetRef`, across every category, or null. */
 export function assetEntryByRef(manifest: PackManifest, assetRef: string): AssetEntry | null {

@@ -21,7 +21,7 @@ import { PIECE_CATEGORY, pieceColor, type PieceKind } from './livePieces';
 import { PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT, cellSpan } from './pieceScale';
 import { facingRotationY } from '../lib/rotation';
 import { DEFAULT_HEX_CELL_SIZE } from '../lib/planetPresets';
-import { assetRefForKey, type PackManifest } from '../lib/assetResolver';
+import { assetRefForKey, resourceColorForKey, type PackManifest } from '../lib/assetResolver';
 import {
   PREVIEW_ASPECT,
   PREVIEW_FOV,
@@ -54,6 +54,9 @@ const CAMERA_POSITION = previewCameraPosition(previewCameraDistance(FRAME_SIDE))
 export function PiecePreview({ kind, typeKey, facing, nationId, chosenColors, manifest }: PiecePreviewProps) {
   const artRef = manifest ? assetRefForKey(manifest, PIECE_CATEGORY[kind], typeKey ?? '') : null;
   const color = pieceColor(nationId, chosenColors);
+  const resourceColor = manifest
+    ? resourceColorForKey(manifest, PIECE_CATEGORY[kind], typeKey ?? '')
+    : null;
 
   // The drawn height of THIS piece, so the camera can look at its middle instead of the middle of
   // the frame. Null until the model has arrived — `previewContentOffsetY` frames the whole box
@@ -111,6 +114,7 @@ export function PiecePreview({ kind, typeKey, facing, nationId, chosenColors, ma
               manifest={manifest}
               scale={PIECE_WORLD_SCALE}
               teamColor={color}
+              resourceColor={resourceColor}
               onMeasure={(m) => setDrawnHeight(m.y * PIECE_WORLD_SCALE)}
             />
           </group>

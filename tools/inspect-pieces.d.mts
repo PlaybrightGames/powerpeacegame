@@ -17,3 +17,6 @@ export interface PieceInspection extends MarkerCoverage {
 }
 
 export function inspect(path: string): PieceInspection;
+
+/** Share of a file's texels painted the mines' resource marker #FF0D00 (0 when it has none). */
+export function redMarkerShare(path: string): number;

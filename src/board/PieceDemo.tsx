@@ -8,9 +8,11 @@ import { usePackManifest } from './AssetModel';
 import { DEFAULT_POLAR, fitPose } from './cameraFraming';
 import { FittedModel } from './FittedModel';
 import { cellSpan, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
+import { isTabled } from '../lib/tabledTypes';
 import {
   groupLineup,
   lineup,
+  lineupId,
   missingArt,
   stepIndex,
   type PieceFacts,
@@ -193,7 +195,9 @@ function useTypeKeys(): { keys: TypeKey[]; error: string | null } {
     let alive = true;
     Promise.all([
       supabase.from('unit_types').select('unit_type'),
-      supabase.from('facility_types').select('facility_type'),
+      // Every column, not a named list: `is_available` arrived later, and naming a column the
+      // database does not have yet would fail the whole page instead of just showing no tabling.
+      supabase.from('facility_types').select('*'),
       supabase.from('settlement_types').select('settlement_type'),
     ])
       .then(([units, facilities, settlements]) => {
@@ -209,6 +213,7 @@ function useTypeKeys(): { keys: TypeKey[]; error: string | null } {
           ...(facilities.data ?? []).map((r) => ({
             category: 'facility_types' as const,
             key: r.facility_type,
+            tabled: isTabled(r),
           })),
           ...(settlements.data ?? []).map((r) => ({
             category: 'settlement_types' as const,
@@ -410,7 +415,7 @@ function LineupScene({
 
       {shown.map((s) => (
         <group
-          key={s.assetRef}
+          key={lineupId(s)}
           position={[s.x, 0, s.z]}
           // The whole slot takes the click, model included. The cell alone used to, which meant a
           // tall piece swallowed its own clicks: the City is twice as high as it is wide, so
@@ -439,6 +444,7 @@ function LineupScene({
               manifest={manifest}
               scale={PIECE_WORLD_SCALE}
               teamColor={teamColor}
+              resourceColor={s.resourceColor}
               onMeasure={(m) => onMeasure(s.assetRef, m)}
             />
           </group>

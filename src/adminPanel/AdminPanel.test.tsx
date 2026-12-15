@@ -58,7 +58,11 @@ function context(gameStateOverrides: Record<string, unknown> = {}, extra: Record
     },
     notifications: [],
     unitTypes: [{ unit_type: 'Truck' }],
-    facilityTypes: [{ facility_type: 'Factory' }],
+    facilityTypes: [
+      { facility_type: 'Factory' },
+      { facility_type: 'Gold Mine', is_purchasable: false, is_available: true },
+      { facility_type: 'Asteroid Miner', is_available: false },
+    ],
     adminFeed: [],
     adminFeedHasMore: false,
     feedLoadingMore: false,
@@ -313,6 +317,19 @@ describe('AdminPanel — Make a change', () => {
       expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Truck', p_nation_id: 'A', p_count: 2 }),
     );
     expect(rpc).not.toHaveBeenCalledWith('add_piece', expect.anything());
+  });
+
+  it('offers mines but not the facilities tabled for this game', async () => {
+    // Founder, 2026-12-15: the host must be able to place mines (not for sale, but in the game),
+    // and the Asteroid Miner is tabled for this playtest.
+    render(<AdminPanel />);
+    await ready();
+    const box = makeChange();
+    fireEvent.click(within(box).getByRole('radio', { name: 'Add pieces' }));
+    const picker = within(box).getByLabelText('Piece type');
+    const options = within(picker).getAllByRole('option').map((o) => o.textContent);
+    expect(options).toContain('Gold Mine');
+    expect(options).not.toContain('Asteroid Miner');
   });
 
   it('asks before removing a piece, then removes it by its id', async () => {

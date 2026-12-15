@@ -14,7 +14,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
-import { inspect } from '../../tools/inspect-pieces.mjs';
+import { inspect, redMarkerShare } from '../../tools/inspect-pieces.mjs';
+import { resourceColors } from '../styleConstants';
 import { parseManifest, type AssetCategory, type AssetEntry } from '../lib/assetResolver';
 import { isLoadout, loadoutProblem, loadoutSignature, totalRiders } from '../lib/loadouts';
 
@@ -76,8 +77,16 @@ describe('the pack manifest describes the art it actually ships', () => {
     // exists stops the type appearing in `/piece-demo`'s "pieces we don't have" list and the
     // artist is never told it is outstanding. A type with no art draws nothing and says so.
     expect(pieces.filter((e) => e.source === 'in_house')).toEqual([]);
-    expect(existsSync(join(PACK, 'pieces/mine.glb'))).toBe(false);
     expect(existsSync(join(PACK, 'pieces/placeholder_craft.glb'))).toBe(false);
+  });
+
+  it('ships the Mine as artist art, never again as the box we made', () => {
+    // `mine.glb` was our own placeholder until 2026-12-10 and this file guarded its absence. The
+    // artist delivered a real Mine (and Pit Mine) on 2026-12-15 under the same name, so — as with
+    // the Tank — what is pinned now is whose it is.
+    const mines = pieces.filter((e) => e.asset_ref === 'pieces/mine' || e.asset_ref === 'pieces/pit_mine');
+    expect(mines.length).toBeGreaterThan(0);
+    expect(mines.every((e) => e.source === 'artist')).toBe(true);
   });
 
   it('ships the Tank as artist art, never again as the box we made', () => {
@@ -109,16 +118,17 @@ describe('loadouts', () => {
   const facilityKeys = new Set((manifest.facility_types ?? []).map((e) => e.key));
 
   /**
-   * A real type row the artist has not drawn standalone, so it has no manifest entry of its own.
+   * Real type rows the artist has not drawn standalone, so they have no manifest entry of their own.
    *
-   * `Defense Radar` is a `unit_types` row that only ever appears ATTACHED — every piece of art we
-   * have for it is a combination. It is listed here rather than quietly skipped so that the day a
-   * standalone radar lands, the guard below says so.
+   * Empty since 2026-12-15, when the standalone Defense Radar landed — until then it existed only in
+   * combinations and was listed here. Kept, so the next type that arrives only as a rider is
+   * written down rather than quietly skipped.
    */
-  const AWAITING_ART = new Set<string>(['Defense Radar']);
+  const AWAITING_ART = new Set<string>([]);
 
-  it('ships the eighteen the artist drew', () => {
-    expect(loadouts).toHaveLength(18);
+  it('ships the twenty-one the artist drew', () => {
+    // 18 by 2026-12-13, + the three Bomber combinations of 2026-12-15.
+    expect(loadouts).toHaveLength(21);
   });
 
   it('keeps the owed-art list honest — a key here must really have no art', () => {
@@ -162,5 +172,66 @@ describe('loadouts', () => {
     // two types, and comparing parts alone would call them duplicates.
     const seen = loadouts.filter(isLoadout).map(loadoutSignature);
     expect(new Set(seen).size).toBe(seen.length);
+  });
+});
+
+/**
+ * One Mine model and one Pit Mine model serve every mine type; the colour the art's `#FF0D00`
+ * marker becomes is the only thing that tells them apart (`src/board/teamColor.ts`).
+ *
+ * Founder, 2026-12-15: the colours are the ones the dashboard already shows for each resource;
+ * the Iron mines take STEEL's colour (Iron Ore refines into Steel and the list has no Iron); Coal is
+ * `#444746`, which is deliberately NOT the dashboard's Coal; and only the mine types the database
+ * has get an entry.
+ */
+describe('mine resource colours', () => {
+  const MINE_RESOURCE: Readonly<Record<string, string>> = {
+    'Coal Mine': 'Coal',
+    'Coal Pit Mine': 'Coal',
+    'Copper Mine': 'Copper',
+    'Copper Pit Mine': 'Copper',
+    'Gold Mine': 'Gold',
+    'Iron Mine': 'Steel',
+    'Iron Pit Mine': 'Steel',
+    'Platinum Mine': 'Platinum',
+    'Titanium Mine': 'Titanium',
+    'Titanium Pit Mine': 'Titanium',
+    'Uranium Mine': 'Uranium',
+    'Aluminum Pit Mine': 'Aluminum',
+    'Diamond Pit Mine': 'Diamond',
+  };
+  const COAL = '#444746';
+  const mines = (manifest.facility_types ?? []).filter(
+    (e) => e.asset_ref === 'pieces/mine' || e.asset_ref === 'pieces/pit_mine',
+  );
+
+  it('declares exactly the thirteen mine types the database has', () => {
+    expect(mines.map((e) => e.key).sort()).toEqual(Object.keys(MINE_RESOURCE).sort());
+  });
+
+  it('puts a Pit Mine on the pit model and a Mine on the shaft model', () => {
+    for (const e of mines) {
+      expect(e.asset_ref).toBe(/Pit Mine$/.test(e.key) ? 'pieces/pit_mine' : 'pieces/mine');
+    }
+  });
+
+  it("gives every mine its resource's dashboard colour — Coal excepted", () => {
+    for (const e of mines) {
+      const resource = MINE_RESOURCE[e.key];
+      const want = resource === 'Coal' ? COAL : resourceColors[resource];
+      expect(want, `${e.key} → ${resource}`).toBeDefined();
+      expect(String(e.resource_color).toLowerCase(), e.key).toBe(want.toLowerCase());
+    }
+  });
+
+  it('carries the #FF0D00 marker the colour replaces', () => {
+    for (const file of ['pieces/mine', 'pieces/pit_mine']) {
+      expect(redMarkerShare(join(PACK, `${file}.glb`)), file).toBeGreaterThan(0.05);
+    }
+  });
+
+  it('is the only kind of piece with a resource colour', () => {
+    const others = pieces.filter((e) => !mines.includes(e) && e.resource_color !== undefined);
+    expect(others.map((e) => e.key)).toEqual([]);
   });
 });

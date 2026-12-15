@@ -7,6 +7,7 @@ import {
   manifestAssetRefs,
   parseManifest,
   resolveAsset,
+  resourceColorForKey,
   type PackManifest,
 } from './assetResolver';
 
@@ -74,6 +75,31 @@ describe('assetRefForKey', () => {
 
   it('returns null when the category is absent from the manifest', () => {
     expect(assetRefForKey({ pack_id: 'empty' }, 'unit_types', 'Truck')).toBeNull();
+  });
+});
+
+describe('resourceColorForKey', () => {
+  // One Mine file serves every mine type; the TYPE decides the colour its #FF0D00 marker takes.
+  const mines: PackManifest = {
+    pack_id: 'base',
+    facility_types: [
+      { key: 'Gold Mine', asset_ref: 'pieces/mine', resource_color: '#FFEE55' },
+      { key: 'Coal Mine', asset_ref: 'pieces/mine', resource_color: '#444746' },
+      { key: 'Barn', asset_ref: 'pieces/barn' },
+      { key: 'Bad Mine', asset_ref: 'pieces/mine', resource_color: 'gold' },
+    ],
+  };
+
+  it('gives each type sharing one file its own colour', () => {
+    expect(resourceColorForKey(mines, 'facility_types', 'Gold Mine')).toBe('#FFEE55');
+    expect(resourceColorForKey(mines, 'facility_types', 'Coal Mine')).toBe('#444746');
+  });
+
+  it('is null for a piece with no resource marker, an unknown key, or a malformed colour', () => {
+    expect(resourceColorForKey(mines, 'facility_types', 'Barn')).toBeNull();
+    expect(resourceColorForKey(mines, 'facility_types', 'Iron Mine')).toBeNull();
+    expect(resourceColorForKey(mines, 'unit_types', 'Gold Mine')).toBeNull();
+    expect(resourceColorForKey(mines, 'facility_types', 'Bad Mine')).toBeNull();
   });
 });
 

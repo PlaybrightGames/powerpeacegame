@@ -23,11 +23,30 @@ const piece = (over: Partial<PieceFacts> = {}): PieceFacts => ({
   source: 'artist',
   teamColor: true,
   teamColorNote: 'almost the whole model',
+  resourceColor: null,
   sharedWith: [],
   ...over,
 });
 
 describe('PieceCard', () => {
+  it('names a mine\'s resource colour in words as well as a swatch', () => {
+    render(<PieceCard piece={piece({ key: 'Gold Mine', label: 'Gold Mine', resourceColor: '#FFEE55' })} />);
+    expect(screen.getByText('#FFEE55')).toBeInTheDocument();
+    expect(screen.getByText(/replaces the art's #FF0D00/)).toBeInTheDocument();
+  });
+
+  it('passes axe with a resource colour shown', async () => {
+    const { container } = render(
+      <PieceCard piece={piece({ key: 'Coal Mine', label: 'Coal Mine', resourceColor: '#444746' })} />,
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('says nothing about a resource colour on a piece without one', () => {
+    render(<PieceCard piece={piece()} />);
+    expect(screen.queryByText(/resource colour/)).not.toBeInTheDocument();
+  });
+
   it('names the piece, its date and its team colour', () => {
     render(<PieceCard piece={piece()} />);
     expect(screen.getByText('City')).toBeVisible();

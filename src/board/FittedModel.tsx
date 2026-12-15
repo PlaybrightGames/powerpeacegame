@@ -53,6 +53,8 @@ interface FittedModelBaseProps {
   tint?: string;
   /** The owning nation's colour, applied only where the art is marked for it (`teamColor.ts`). */
   teamColor?: string;
+  /** The resource colour for art carrying the `#FF0D00` marker — the mines (`teamColor.ts`). */
+  resourceColor?: string | null;
   /** Draw opaque faces from both sides — for art whose winding is not reliable. */
   doubleSided?: boolean;
   /**
@@ -96,6 +98,7 @@ export function FittedModel({
   autoUpright = false,
   tint,
   teamColor,
+  resourceColor,
   doubleSided,
   lift = 0,
   onMeasure,
@@ -177,7 +180,14 @@ export function FittedModel({
     <group ref={outer}>
       {/* Rotation is set imperatively by the fit loop above, not declared here. */}
       <group ref={inner}>
-        <AssetModel assetRef={assetRef} manifest={manifest} tint={tint} teamColor={teamColor} doubleSided={doubleSided} />
+        <AssetModel
+          assetRef={assetRef}
+          manifest={manifest}
+          tint={tint}
+          teamColor={teamColor}
+          resourceColor={resourceColor}
+          doubleSided={doubleSided}
+        />
       </group>
     </group>
   );

@@ -73,16 +73,6 @@
       "team_color_note": "the whole model (100% of texels)"
     },
     {
-      "key": "Launcher",
-      "display_name": "Launcher",
-      "kind": "surface",
-      "asset_ref": "pieces/launcher",
-      "added": "2026-12-12",
-      "source": "artist",
-      "team_color": true,
-      "team_color_note": "almost the whole model (92.95% of texels)"
-    },
-    {
       "key": "Space Fighter",
       "display_name": "Space Fighter",
       "kind": "air",
@@ -231,6 +221,15 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "part of the model (56.37% of texels)"
+    },
+    {
+      "key": "Defense Radar",
+      "display_name": "Defense Radar",
+      "asset_ref": "pieces/defense_radar",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (29.98% of texels)"
     }
   ],
   "facility_types": [
@@ -364,10 +363,19 @@
       "key": "Oil Refinery",
       "display_name": "Oil Refinery",
       "asset_ref": "pieces/oil_refinery",
-      "added": "2026-12-06",
+      "added": "2026-12-15",
       "source": "artist",
       "team_color": true,
-      "team_color_note": "8.67% of texels carry the #CCCCCC marker (the model it replaced had no materials at all)"
+      "team_color_note": "a small part of the model (6.85% of texels) \u2014 TEMPORARY art until the artist can make a lighter version of the full model"
+    },
+    {
+      "key": "Natural Gas Refinery",
+      "display_name": "Natural Gas Refinery",
+      "asset_ref": "pieces/natural_gas_refinery",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "a small part of the model (6.63% of texels) \u2014 TEMPORARY art until the artist can make a lighter version of the full model"
     },
     {
       "key": "Fishing Boat",
@@ -386,6 +394,15 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "85.76% of texels carry the #CCCCCC marker"
+    },
+    {
+      "key": "Launcher",
+      "display_name": "Launcher",
+      "asset_ref": "pieces/launcher",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (92.95% of texels)"
     },
     {
       "key": "Barn",
@@ -458,6 +475,136 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "a small part of the model (1.98% of texels)"
+    },
+    {
+      "key": "Coal Mine",
+      "display_name": "Coal Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#444746"
+    },
+    {
+      "key": "Coal Pit Mine",
+      "display_name": "Coal Pit Mine",
+      "asset_ref": "pieces/pit_mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (52.01% of texels)",
+      "resource_color": "#444746"
+    },
+    {
+      "key": "Copper Mine",
+      "display_name": "Copper Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#FF7F50"
+    },
+    {
+      "key": "Copper Pit Mine",
+      "display_name": "Copper Pit Mine",
+      "asset_ref": "pieces/pit_mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (52.01% of texels)",
+      "resource_color": "#FF7F50"
+    },
+    {
+      "key": "Gold Mine",
+      "display_name": "Gold Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#FFEE55"
+    },
+    {
+      "key": "Iron Mine",
+      "display_name": "Iron Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#A89078"
+    },
+    {
+      "key": "Iron Pit Mine",
+      "display_name": "Iron Pit Mine",
+      "asset_ref": "pieces/pit_mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (52.01% of texels)",
+      "resource_color": "#A89078"
+    },
+    {
+      "key": "Platinum Mine",
+      "display_name": "Platinum Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#E2E2EC"
+    },
+    {
+      "key": "Titanium Mine",
+      "display_name": "Titanium Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#70D6FF"
+    },
+    {
+      "key": "Titanium Pit Mine",
+      "display_name": "Titanium Pit Mine",
+      "asset_ref": "pieces/pit_mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (52.01% of texels)",
+      "resource_color": "#70D6FF"
+    },
+    {
+      "key": "Uranium Mine",
+      "display_name": "Uranium Mine",
+      "asset_ref": "pieces/mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "part of the model (27.91% of texels)",
+      "resource_color": "#39FF14"
+    },
+    {
+      "key": "Aluminum Pit Mine",
+      "display_name": "Aluminum Pit Mine",
+      "asset_ref": "pieces/pit_mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (52.01% of texels)",
+      "resource_color": "#D5B8FF"
+    },
+    {
+      "key": "Diamond Pit Mine",
+      "display_name": "Diamond Pit Mine",
+      "asset_ref": "pieces/pit_mine",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (52.01% of texels)",
+      "resource_color": "#90E0EF"
     }
   ],
   "settlement_types": [
@@ -784,6 +931,54 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "most of the model (61.13% of texels)"
+    },
+    {
+      "key": "Bomber + 1 Cruise Missile",
+      "display_name": "Bomber + 1 Cruise Missile",
+      "host": "Bomber",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/bomber_cruise_missile_x1",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (75.82% of texels)"
+    },
+    {
+      "key": "Bomber + 2 Cruise Missiles",
+      "display_name": "Bomber + 2 Cruise Missiles",
+      "host": "Bomber",
+      "riders": [
+        {
+          "type": "Cruise Missile",
+          "count": 2
+        }
+      ],
+      "asset_ref": "pieces/bomber_cruise_missile_x2",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (71.72% of texels)"
+    },
+    {
+      "key": "Bomber + ICBM",
+      "display_name": "Bomber + ICBM",
+      "host": "Bomber",
+      "riders": [
+        {
+          "type": "ICBM",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/bomber_icbm",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (94.06% of texels)"
     }
   ]
 }

@@ -4,6 +4,7 @@ import { supabase } from '../../supabaseClient';
 import '../../styles/storeStyles.css';
 import { resourceColors } from '../../styleConstants';
 import { InfoTooltip } from '../InfoTooltip';
+import { isTabled } from '../../lib/tabledTypes';
 
 const COST_KEYS = [
   'treasury_cost', 'steel_cost', 'aluminum_cost', 'copper_cost', 
@@ -122,7 +123,7 @@ export function FactoryStore() {
 
     return source.filter(item => {
       const meetLevel = item.factory_lvl <= activeFactoryType.mfg_level;
-      const canBePurchased = isUnit || item.is_purchasable !== false;
+      const canBePurchased = isUnit || (item.is_purchasable !== false && !isTabled(item));
       const isNationAuthorized = !item.proprietary_nation || String(item.proprietary_nation) === String(nation.id);
 
       return meetLevel && canBePurchased && isNationAuthorized && item.unit_type !== 'Worker';

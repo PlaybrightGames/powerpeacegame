@@ -175,9 +175,16 @@ function GltfModel({
   url,
   tint,
   teamColor,
+  resourceColor,
   doubleSided,
   ...props
-}: GroupProps & { url: string; tint?: string; teamColor?: string; doubleSided?: boolean }) {
+}: GroupProps & {
+  url: string;
+  tint?: string;
+  teamColor?: string;
+  resourceColor?: string | null;
+  doubleSided?: boolean;
+}) {
   const { scene } = useGLTF(url);
   const ref = useRef<Group>(null);
   // <Clone> deep-copies the cached scene graph so many <AssetModel>s can share
@@ -190,8 +197,8 @@ function GltfModel({
   // Owner colour, applied only where the art is marked for it. After the tint, so a piece that has
   // both takes the marked-region colour over the flat one.
   useLayoutEffect(() => {
-    if (ref.current && teamColor) applyTeamColor(ref.current, teamColor);
-  }, [teamColor, scene]);
+    if (ref.current && teamColor) applyTeamColor(ref.current, teamColor, resourceColor);
+  }, [teamColor, resourceColor, scene]);
   useLayoutEffect(() => {
     if (ref.current && doubleSided) showBothSides(ref.current);
   }, [doubleSided, scene]);
@@ -224,6 +231,12 @@ export interface AssetModelProps extends GroupProps {
    */
   teamColor?: string;
   /**
+   * The colour of the resource this TYPE digs, substituted wherever the art is painted with the
+   * resource marker `#FF0D00` (`teamColor.ts`). Only mines carry it; applied together with
+   * `teamColor`, so it needs one.
+   */
+  resourceColor?: string | null;
+  /**
    * Draw opaque faces from both sides. For art whose winding is not reliable — see
    * {@link showBothSides}. Off by default: culling is worth keeping where the art earns it.
    */
@@ -241,6 +254,7 @@ export function AssetModel({
   fallbackColor,
   tint,
   teamColor,
+  resourceColor,
   doubleSided,
   ...props
 }: AssetModelProps) {
@@ -258,7 +272,14 @@ export function AssetModel({
       }
     >
       <Suspense fallback={fallback}>
-        <GltfModel url={resolved.url} tint={tint} teamColor={teamColor} doubleSided={doubleSided} {...props} />
+        <GltfModel
+          url={resolved.url}
+          tint={tint}
+          teamColor={teamColor}
+          resourceColor={resourceColor}
+          doubleSided={doubleSided}
+          {...props}
+        />
       </Suspense>
     </AssetErrorBoundary>
   );

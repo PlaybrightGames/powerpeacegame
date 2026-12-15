@@ -5,6 +5,8 @@ import {
   clearTeamColorCache,
   MARKER_LINEAR,
   MARKER_TOLERANCE,
+  RESOURCE_MARKER_HEX,
+  RESOURCE_MARKER_LINEAR,
   TEAM_MARKER_HEX,
   teamColorMaterial,
 } from './teamColor';
@@ -104,5 +106,65 @@ describe('teamColor', () => {
 
   it('ignores a group with no meshes at all', () => {
     expect(() => applyTeamColor(new Group(), BLUE)).not.toThrow();
+  });
+
+  describe('the resource marker (mines)', () => {
+    const STEEL = '#A89078';
+
+    it('knows #FF0D00 in the space the shader compares in', () => {
+      const linear = new Color().setHex(0xff0d00, SRGBColorSpace);
+      expect(linear.r).toBeCloseTo(RESOURCE_MARKER_LINEAR[0], 5);
+      expect(linear.g).toBeCloseTo(RESOURCE_MARKER_LINEAR[1], 5);
+      expect(linear.b).toBeCloseTo(RESOURCE_MARKER_LINEAR[2], 5);
+      expect(RESOURCE_MARKER_HEX.toLowerCase()).toBe('#ff0d00');
+    });
+
+    it('cannot mistake the team marker, or the other colours in the mine art, for it', () => {
+      // Every distinct colour the Mine and Pit Mine textures hold besides the marker (2026-12-15).
+      for (const hex of [0xcccccc, 0x9ea5aa, 0x7e8488, 0x6d5b2b, 0x696969]) {
+        const c = new Color().setHex(hex, SRGBColorSpace);
+        const far = Math.max(
+          Math.abs(c.r - RESOURCE_MARKER_LINEAR[0]),
+          Math.abs(c.g - RESOURCE_MARKER_LINEAR[1]),
+          Math.abs(c.b - RESOURCE_MARKER_LINEAR[2]),
+        );
+        expect(far).toBeGreaterThan(MARKER_TOLERANCE * 5);
+      }
+    });
+
+    it('swaps both markers after the texture is sampled', () => {
+      const patched = teamColorMaterial(new MeshStandardMaterial(), BLUE, STEEL) as MeshStandardMaterial;
+      const shader = compile(patched);
+      expect(shader.fragmentShader).toContain('uniform vec3 uResourceColor;');
+      const map = shader.fragmentShader.indexOf('#include <map_fragment>');
+      expect(shader.fragmentShader.indexOf('diffuseColor.rgb = uResourceColor;')).toBeGreaterThan(map);
+      expect(shader.fragmentShader).toContain('diffuseColor.rgb = uTeamColor;');
+      expect((shader.uniforms.uResourceColor.value as Color).getHex()).toBe(new Color(STEEL).getHex());
+    });
+
+    it('leaves a piece with no resource colour exactly as before', () => {
+      const shader = compile(teamColorMaterial(new MeshStandardMaterial(), BLUE) as MeshStandardMaterial);
+      expect(shader.fragmentShader).not.toContain('uResourceColor');
+      expect(shader.uniforms.uResourceColor).toBeUndefined();
+    });
+
+    it('keeps two mines of one nation apart when they dig different resources', () => {
+      // One file serves every Mine. If the resource were left out of the cache or program key, the
+      // first mine drawn would paint every other mine its colour.
+      const source = new MeshStandardMaterial();
+      const steel = teamColorMaterial(source, BLUE, STEEL);
+      const gold = teamColorMaterial(source, BLUE, '#FFEE55');
+      expect(steel).not.toBe(gold);
+      expect(steel.customProgramCacheKey()).not.toBe(gold.customProgramCacheKey());
+      expect(teamColorMaterial(source, BLUE, STEEL)).toBe(steel);
+    });
+
+    it('reaches every mesh through applyTeamColor', () => {
+      const root = new Group();
+      const mesh = new Mesh(new BoxGeometry(), new MeshStandardMaterial());
+      root.add(mesh);
+      applyTeamColor(root, BLUE, STEEL);
+      expect(compile(mesh.material as MeshStandardMaterial).fragmentShader).toContain('uResourceColor');
+    });
   });
 });

@@ -53,32 +53,65 @@ export const MARKER_LINEAR = 0.603827;
  */
 export const MARKER_TOLERANCE = 0.02;
 
+/**
+ * The SECOND marker: what a mine paints in the colour of the resource it digs.
+ *
+ * Founder, 2026-12-15: one Mine and one Pit Mine model serve every resource, and *"#FF0D00 … should
+ * [be replaced] depending on the resource mined"*. Same mechanism as the team colour, a different
+ * marker, so 13 mine types ship as 2 files instead of 13. The colour per type comes from the pack
+ * manifest (`resource_color`), never from here.
+ */
+export const RESOURCE_MARKER_HEX = '#FF0D00';
+
+/**
+ * {@link RESOURCE_MARKER_HEX} in the working (linear) colour space: red 255 → 1, green 13/255 →
+ * ((0.05098 + 0.055) / 1.055)^2.4 = 0.004025, blue 0. Checked against `Color` in the tests.
+ */
+export const RESOURCE_MARKER_LINEAR: readonly [number, number, number] = [1, 0.004025, 0];
+
 /** The GLSL inserted after the albedo is sampled. */
 const SWAP = `
   if (all(lessThan(abs(diffuseColor.rgb - vec3(${MARKER_LINEAR})), vec3(${MARKER_TOLERANCE})))) {
     diffuseColor.rgb = uTeamColor;
   }`;
 
-/** Patched materials, keyed by the source material and the colour asked for. */
+/** The extra GLSL for a piece that also carries the resource marker. */
+const RESOURCE_SWAP = `
+  if (all(lessThan(abs(diffuseColor.rgb - vec3(${RESOURCE_MARKER_LINEAR.join(', ')})), vec3(${MARKER_TOLERANCE})))) {
+    diffuseColor.rgb = uResourceColor;
+  }`;
+
+/** Patched materials, keyed by the source material and the colours asked for. */
 const cache = new Map<string, Material>();
 
-/** A material patched to swap the marker for `color`; cached, so instances share one program. */
-export function teamColorMaterial(source: Material, color: string): Material {
-  const key = `${source.uuid}|${color}`;
+/**
+ * A material patched to swap the team marker for `color` — and, when given, the resource marker
+ * for `resourceColor`. Cached, so instances share one program.
+ */
+export function teamColorMaterial(source: Material, color: string, resourceColor?: string | null): Material {
+  const key = `${source.uuid}|${color}|${resourceColor ?? ''}`;
   const hit = cache.get(key);
   if (hit) return hit;
 
   const patched = source.clone();
   const team = new Color(color);
+  const resource = resourceColor ? new Color(resourceColor) : null;
   patched.onBeforeCompile = (shader) => {
     shader.uniforms.uTeamColor = { value: team };
+    let uniforms = 'uniform vec3 uTeamColor;';
+    let swap = SWAP;
+    if (resource) {
+      shader.uniforms.uResourceColor = { value: resource };
+      uniforms += '\nuniform vec3 uResourceColor;';
+      swap += RESOURCE_SWAP;
+    }
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', 'uniform vec3 uTeamColor;\nvoid main() {')
-      .replace('#include <map_fragment>', `#include <map_fragment>${SWAP}`);
+      .replace('void main() {', `${uniforms}\nvoid main() {`)
+      .replace('#include <map_fragment>', `#include <map_fragment>${swap}`);
   };
   // Without this every patched material shares the base material's program cache entry, and the
-  // first nation drawn would decide the colour for all of them.
-  patched.customProgramCacheKey = () => `team:${color}`;
+  // first nation (or resource) drawn would decide the colour for all of them.
+  patched.customProgramCacheKey = () => `team:${color}|resource:${resourceColor ?? ''}`;
   patched.needsUpdate = true;
   cache.set(key, patched);
   return patched;
@@ -90,14 +123,16 @@ export function teamColorMaterial(source: Material, color: string): Material {
  * A no-op for art with no marked region (the factories, the barge and the hydro plant ship none as
  * of 2026-12-02) — it costs a material swap and changes nothing on screen, which is the right
  * outcome: a piece with no team region is simply not team-coloured.
+ *
+ * `resourceColor` does the same for {@link RESOURCE_MARKER_HEX} — only mines carry it today.
  */
-export function applyTeamColor(root: Object3D, color: string): void {
+export function applyTeamColor(root: Object3D, color: string, resourceColor?: string | null): void {
   root.traverse((obj: Object3D) => {
     const mesh = obj as Mesh;
     if (!mesh.isMesh || !mesh.material) return;
     mesh.material = Array.isArray(mesh.material)
-      ? mesh.material.map((m) => teamColorMaterial(m, color))
-      : teamColorMaterial(mesh.material, color);
+      ? mesh.material.map((m) => teamColorMaterial(m, color, resourceColor))
+      : teamColorMaterial(mesh.material, color, resourceColor);
   });
 }
 

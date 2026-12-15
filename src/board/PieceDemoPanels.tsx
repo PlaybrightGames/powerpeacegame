@@ -85,6 +85,27 @@ export function PieceCard({
         </div>
       )}
 
+      {/* A mine's resource is shown by colour alone, so the card names the colour in words too —
+          the swatch is for comparing against the board, the hex for comparing against the list. */}
+      {piece.resourceColor && (
+        <div style={DIM}>
+          resource colour{' '}
+          <span
+            aria-hidden="true"
+            style={{
+              display: 'inline-block',
+              width: 10,
+              height: 10,
+              marginRight: 4,
+              verticalAlign: 'middle',
+              border: '1px solid rgba(255,255,255,0.5)',
+              background: piece.resourceColor,
+            }}
+          />
+          <code>{piece.resourceColor}</code> — replaces the art's #FF0D00
+        </div>
+      )}
+
       {piece.sharedWith.length > 0 && (
         <div style={WARN}>
           one shared model, also drawn for: {piece.sharedWith.join(', ')}

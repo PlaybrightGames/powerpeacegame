@@ -12,6 +12,7 @@ import {
   type ChangeRule,
 } from '../../lib/adminAdjust';
 import type { FacilityType, UnitType } from '../../types';
+import { typesInPlay } from '../../lib/tabledTypes';
 import {
   addPieces,
   changeHealth,
@@ -67,7 +68,9 @@ export interface MakeChangeProps {
   onChanged: () => Promise<void> | void;
 }
 
-export function MakeChange({ nations, unitTypes, facilityTypes, report, onChanged }: MakeChangeProps) {
+export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes, report, onChanged }: MakeChangeProps) {
+  // Tabled types are not part of this game; the server would refuse to build one anyway.
+  const facilityTypes = typesInPlay(allFacilityTypes);
   const id = useId();
   const [boxWidth, boxRef] = useMeasuredWidth();
   const [kind, setKind] = useState<ChangeKind>('treasury');

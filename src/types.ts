@@ -175,6 +175,8 @@ export interface FacilityType {
     proprietary_nation: string;
     is_purchasable: boolean;
     is_variable_output: boolean;
+    /** False = tabled for this game (`src/lib/tabledTypes.ts`). */
+    is_available?: boolean;
     [key: string]: any;
 }
 

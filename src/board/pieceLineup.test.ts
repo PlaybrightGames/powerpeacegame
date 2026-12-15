@@ -4,6 +4,7 @@ import {
   groupLineup,
   groupTitle,
   lineup,
+  lineupId,
   missingArt,
   stepIndex,
   type PieceFacts,
@@ -56,6 +57,7 @@ describe('lineup', () => {
       source: 'artist',
       teamColor: true,
       teamColorNote: 'almost the whole model',
+      resourceColor: null,
       sharedWith: [],
     });
   });
@@ -98,6 +100,39 @@ describe('lineup', () => {
     );
     expect(pieces).toHaveLength(1);
     expect(pieces[0].sharedWith).toEqual(['Mine']);
+  });
+
+  it('gives every mine colour its own entry, though they share one file', () => {
+    // Founder, 2026-12-15: "its important to see all the different types of mines so we know they
+    // look right". One card for the shared Mine file would show one colour of thirteen.
+    const pieces = lineup(
+      manifest({
+        facility_types: [
+          { key: 'Gold Mine', asset_ref: 'pieces/mine', resource_color: '#FFEE55' },
+          { key: 'Coal Mine', asset_ref: 'pieces/mine', resource_color: '#444746' },
+          { key: 'Coal Pit Mine', asset_ref: 'pieces/pit_mine', resource_color: '#444746' },
+        ],
+      }),
+    );
+    expect(pieces.map((p) => [p.key, p.resourceColor, p.sharedWith])).toEqual([
+      ['Gold Mine', '#FFEE55', []],
+      ['Coal Mine', '#444746', []],
+      ['Coal Pit Mine', '#444746', []],
+    ]);
+    expect(new Set(pieces.map(lineupId)).size).toBe(3);
+  });
+
+  it('still shares an entry when the file AND the colour are the same', () => {
+    const pieces = lineup(
+      manifest({
+        facility_types: [
+          { key: 'Gold Mine', asset_ref: 'pieces/mine', resource_color: '#FFEE55' },
+          { key: 'Gold Mine II', asset_ref: 'pieces/mine', resource_color: '#ffee55' },
+        ],
+      }),
+    );
+    expect(pieces).toHaveLength(1);
+    expect(pieces[0].sharedWith).toEqual(['Gold Mine II']);
   });
 
   it('skips entries with no asset_ref instead of drawing nothing at the origin', () => {
@@ -158,6 +193,16 @@ describe('missingArt', () => {
     expect(missingArt(pack, [{ category: 'facility_types', key: 'Truck' }]).none).toHaveLength(1);
   });
 
+  it('does not ask for art for a type tabled for this game', () => {
+    // Founder, 2026-12-15: Military Headquarters, Food Processing Plant and Asteroid Miner are out
+    // of this playtest, so they owe no art.
+    const report = missingArt(pack, [
+      { category: 'facility_types', key: 'Asteroid Miner', tabled: true },
+      { category: 'facility_types', key: 'Barn', tabled: false },
+    ]);
+    expect(report.none).toEqual([{ category: 'facility_types', key: 'Barn', tabled: false }]);
+  });
+
   it('reports everything missing when the manifest has not loaded', () => {
     expect(missingArt(null, known).none).toHaveLength(4);
   });
@@ -179,6 +224,7 @@ const facts = (key: string, over: Partial<PieceFacts> = {}): PieceFacts => ({
   source: 'artist',
   teamColor: false,
   teamColorNote: null,
+  resourceColor: null,
   sharedWith: [],
   ...over,
 });
@@ -308,6 +354,7 @@ describe('loadouts in the lineup', () => {
     source: 'artist',
     teamColor: true,
     teamColorNote: null,
+    resourceColor: null,
     sharedWith: [],
   });
 
