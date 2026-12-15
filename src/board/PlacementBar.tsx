@@ -34,7 +34,8 @@ import { type PieceKind } from './livePieces';
  * Separate from `move`, which routes a UNIT along a journey — this one writes a position
  * directly through place_piece() and applies to structures too.
  */
-export type BoardMode = 'place' | 'ship' | 'move' | 'adminMove';
+// 'link' is the chooser: clicks pick which adjacent pieces go in one trading link, up to three.
+export type BoardMode = 'place' | 'ship' | 'move' | 'adminMove' | 'link';
 
 const PANEL_ID = 'board-placement-panel';
 

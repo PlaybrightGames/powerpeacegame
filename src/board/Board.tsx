@@ -74,13 +74,30 @@ import { CellLabelOverlay } from './CellLabelOverlay';
 import { useCellPainting, type SlotInfo } from './useCellPainting';
 import { withLabels, labelKey, type LabelSet } from '../lib/cellLabels';
 import LinkLineLayer, { LinkHintOverlay } from './LinkLineLayer';
+import { canLink, type LinkPiece } from '../lib/linking';
 import { linkPreview, type StoredLink } from './linkLines';
+import {
+  togglePick,
+  pickIsLinkable,
+  pickLabel,
+  pickMembers,
+  linkSetSucceeded,
+  linkDissolveSucceeded,
+  type Pick,
+} from './linkPicker';
 import { useLinks } from './useLinks';
 import { chosenColorsFrom } from '../lib/nationPalette';
 import type { PaintLayer } from '../lib/cellPaint';
 import { ShipmentPanel, cargoLineReady, type CargoLine } from './ShipmentPanel';
 import { deliveryChoiceForLines } from '../lib/contractDelivery';
 import { STORED_RESOURCES, storedResources } from '../lib/inventory';
+import {
+  transferableStock,
+  resourceColumnsOf,
+  transferRefusal,
+  linkTransferSucceeded,
+} from '../lib/linkTransfer';
+import { LinkTransferPanel } from './LinkTransferPanel';
 import { PieceInspector, type InspectorAction } from './PieceInspector';
 import { toggleFacility } from '../dashboard/economyDashboard/facilityToggle';
 import { pieceReport } from './pieceReport';
@@ -1171,8 +1188,7 @@ function BoardScene() {
   // ── Stored trading links ────────────────────────────────────────────────────
   // Drawn as a line between the joined cells. A handful of rows, read once per board load, so this
   // is nothing like the per-interval traffic the free tier has to watch.
-  // `refresh` is part of the hook's API for when the chooser control lands; nothing calls it yet.
-  const { linksFor, linkOf } = useLinks();
+  const { links, linksFor, linkOf, refresh: refreshLinks } = useLinks();
   const planetIdForSlot = useCallback(
     (slot: number) => dbPlanets.find((pl) => pl.slot === slot)?.planet_id ?? '',
     [dbPlanets],
@@ -1558,6 +1574,257 @@ function BoardScene() {
     },
     [liveBySlot, nationId, selected, planetIdForSlot, linkOf],
   );
+
+  // ── Linking: choosing which pieces go in one link ────────────────────────────
+  // A mode, like shipping and moving, because it is the same shape: a verb on a piece you own, then
+  // clicks that mean something different until you confirm or cancel.
+  const [linkPick, setLinkPick] = useState<Pick[]>([]);
+  const [linking, setLinking] = useState(false);
+
+  const asLinkPiece = useCallback(
+    (slot: number, kind: string, id: number, q: number, r: number, nation: string | null): LinkPiece => ({
+      id,
+      category: kind === 'settlement' ? 'settlement' : 'facility',
+      typeName: '',
+      nationId: nation ?? '',
+      planetId: planetIdForSlot(slot),
+      q,
+      r,
+    }),
+    [planetIdForSlot],
+  );
+
+  /**
+   * May these two sit in one link? Adjacency, one planet, and not two settlements.
+   *
+   * Deliberately OPTIMISTIC about nations: a cross-nation link needs a trade_link contract, and the
+   * client cannot see another nation's contracts, so blocking it here would make cross-nation links
+   * impossible to even attempt. `link_set` checks the contract and refuses with a sentence. Offering
+   * a click the server may decline beats hiding one it would have allowed.
+   */
+  const eligiblePair = useCallback(
+    (a: Pick, b: Pick): boolean => {
+      const rowA = (liveBySlot[a.slot] ?? []).find((p) => p.kind === a.kind && p.globalId === a.id);
+      const rowB = (liveBySlot[b.slot] ?? []).find((p) => p.kind === b.kind && p.globalId === b.id);
+      if (!rowA || !rowB) return false;
+      return canLink(
+        asLinkPiece(a.slot, rowA.kind, rowA.globalId, rowA.q, rowA.r, rowA.nationId),
+        asLinkPiece(b.slot, rowB.kind, rowB.globalId, rowB.q, rowB.r, rowB.nationId),
+        { tradeLink: () => true },
+      );
+    },
+    [liveBySlot, asLinkPiece],
+  );
+
+  /** Glow the chosen pieces while picking, so the selection is visible on the board itself. */
+  const showPicks = useCallback((picks: readonly Pick[]) => {
+    setLinkHint(
+      picks.length > 0
+        ? { slot: picks[0].slot, cells: picks.map((p) => ({ q: p.q, r: p.r })), atCapacity: picks.length >= 3 }
+        : null,
+    );
+  }, []);
+
+  /** Start picking from a piece you own. */
+  const startLinkFrom = (row: BoardPieceRow, slot: number, q: number, r: number) => {
+    const seed: Pick = { kind: row.kind, id: row.id, q, r, slot };
+    setMode('link');
+    setLinkPick([seed]);
+    showPicks([seed]);
+    setActionStatus({
+      tone: 'notice',
+      message: 'Click a neighbouring facility or settlement to link it. Up to three, and a link can only change once a cycle.',
+    });
+  };
+
+  const cancelLink = () => {
+    setMode('place');
+    setLinkPick([]);
+    setLinkHint(null);
+    setActionStatus(null);
+  };
+
+  /** A click while picking: add the piece, or take it back out. */
+  const pickLinkAt = (slot: number, q: number, r: number) => {
+    const hit = pieceAt(slot, q, r);
+    if (!hit || hit.kind === 'unit') {
+      setActionStatus({ tone: 'notice', message: 'Pick a facility or settlement — units cannot be linked.' });
+      return;
+    }
+    const { picks, refusal } = togglePick(linkPick, { kind: hit.kind, id: hit.id, q, r, slot }, eligiblePair);
+    setLinkPick(picks);
+    showPicks(picks);
+    setActionStatus(refusal ? { tone: 'notice', message: refusal } : null);
+  };
+
+  /** Commit the selection. `link_set` is the only thing that actually decides. */
+  const commitLink = async () => {
+    setLinking(true);
+    try {
+      const { data, error } = await supabase.rpc('link_set', { p_members: pickMembers(linkPick) });
+      if (error) throw error;
+      const said = typeof data === 'string' ? data : '';
+      if (said && !linkSetSucceeded(said)) {
+        setActionStatus({ tone: 'error', message: said });
+        return;
+      }
+      setActionStatus({ tone: 'success', message: said || 'Linked.' });
+      await refreshLinks();
+      setMode('place');
+      setLinkPick([]);
+      setLinkHint(null);
+    } catch (err) {
+      setActionStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setLinking(false);
+    }
+  };
+
+
+  // ── Sending resources along a link ──────────────────────────────────────────
+  // The point of the whole mechanic: no shipment, no travel time. `link_transfer` owns the rules;
+  // everything here just keeps the form from offering a move the server would refuse.
+  const [transferFrom, setTransferFrom] = useState<{ kind: string; id: number; label: string } | null>(null);
+  const [transferTarget, setTransferTarget] = useState<string | null>(null);
+  const [transferResource, setTransferResource] = useState<string | null>(null);
+  const [transferAmount, setTransferAmount] = useState('');
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [transferStatus, setTransferStatus] = useState<PlacementStatus | null>(null);
+
+  /** The row a piece of YOUR OWN is stored in, which is where its resource columns live. */
+  const ownRow = useCallback(
+    (kind: string, id: number): Record<string, unknown> | undefined => {
+      const rows: readonly { global_id?: number | null }[] =
+        kind === 'facility' ? own.facilities : kind === 'settlement' ? own.settlements : [];
+      return rows.find((x) => x.global_id === id) as Record<string, unknown> | undefined;
+    },
+    [own],
+  );
+
+  /** Name a link member the way the rest of the board names pieces: type and its player-facing number. */
+  const memberLabel = useCallback(
+    (kind: string, id: number) => {
+      const row = boardRows.find((b) => b.kind === kind && b.id === id);
+      return row ? `${row.type_key} #${row.type_id}` : `${kind} ${id}`;
+    },
+    [boardRows],
+  );
+
+  /**
+   * Where the open transfer could send: every OTHER member of its link.
+   *
+   * Another nation's piece is included. Since 20261214160000 a cross-nation move is allowed while a
+   * trade-link contract is live between the two, and the server asks the contract each time rather
+   * than trusting the link row -- which matters, because nothing deletes a link when its contract
+   * ends. A foreign target is labelled with its nation so it is never mistaken for one of yours.
+   */
+  const transferTargets = useMemo(() => {
+    if (!transferFrom) return [];
+    const link = links.find((l) =>
+      l.members.some((m) => m.kind === transferFrom.kind && m.pieceId === transferFrom.id),
+    );
+    if (!link) return [];
+    return link.members
+      .filter((m) => !(m.kind === transferFrom.kind && m.pieceId === transferFrom.id))
+      .map((m) => {
+        const row = boardRows.find((b) => b.kind === m.kind && b.id === m.pieceId);
+        const foreign = row && row.nation !== nationId ? ` — Nation ${row.nation}` : '';
+        return { key: `${m.kind}:${m.pieceId}`, label: `${memberLabel(m.kind, m.pieceId)}${foreign}` };
+      });
+  }, [transferFrom, links, boardRows, nationId, memberLabel]);
+
+  // The first target and the first resource are pre-picked by DERIVING them, rather than setting
+  // state in an effect -- same reason as everywhere else in this file: that rule is already costing
+  // two errors and a third would be mine.
+  const effTarget = transferTarget ?? transferTargets[0]?.key ?? null;
+
+  /**
+   * What the origin holds that the chosen target can actually store.
+   *
+   * For a target of your own the row itself says which resource columns it has. For a FOREIGN piece
+   * RLS hides the row, so the columns are learned from any piece of yours of the same kind -- all
+   * facilities share one table, as do all settlements. With neither available the filter is skipped
+   * (null) and the server decides, which beats hiding a move that would have worked.
+   */
+  const transferStock = useMemo(() => {
+    if (!transferFrom || !effTarget) return [];
+    const [toKind, toId] = effTarget.split(':');
+    const fromRow = ownRow(transferFrom.kind, transferFrom.id);
+    const sameKind: readonly { global_id?: number | null }[] =
+      toKind === 'facility' ? own.facilities : toKind === 'settlement' ? own.settlements : [];
+    const shape =
+      (ownRow(toKind, Number(toId)) as Record<string, unknown> | undefined) ??
+      (sameKind[0] as Record<string, unknown> | undefined);
+    const holds = shape ? resourceColumnsOf(shape, STORED_RESOURCES) : null;
+    return transferableStock(storedResources(fromRow, STORED_RESOURCES), holds);
+  }, [transferFrom, effTarget, ownRow, own]);
+
+  const effResource = transferResource ?? transferStock[0]?.resource ?? null;
+  const transferHeld = transferStock.find((x) => x.resource === effResource)?.amount ?? 0;
+  const transferProblem =
+    transferStock.length === 0 ? null : transferRefusal(Number(transferAmount), transferHeld);
+
+  const startTransfer = (kind: string, id: number, label: string) => {
+    setTransferFrom({ kind, id, label });
+    setTransferTarget(null);
+    setTransferResource(null);
+    setTransferAmount('');
+    setTransferStatus(null);
+  };
+
+  const closeTransfer = () => {
+    setTransferFrom(null);
+    setTransferStatus(null);
+  };
+
+  const sendTransfer = async () => {
+    if (!transferFrom || !effTarget || !effResource) return;
+    const [toKind, toId] = effTarget.split(':');
+    setTransferBusy(true);
+    try {
+      const { data, error } = await supabase.rpc('link_transfer', {
+        p_from_kind: transferFrom.kind,
+        p_from_id: transferFrom.id,
+        p_to_kind: toKind,
+        p_to_id: Number(toId),
+        p_resource: effResource,
+        p_amount: Number(transferAmount),
+      });
+      if (error) throw error;
+      const said = typeof data === 'string' ? data : '';
+      if (said && !linkTransferSucceeded(said)) {
+        setTransferStatus({ tone: 'error', message: said });
+        return;
+      }
+      setTransferStatus({ tone: 'success', message: said || 'Sent.' });
+      setTransferAmount('');
+      await refresh();
+    } catch (err) {
+      setTransferStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setTransferBusy(false);
+    }
+  };
+
+  /** Break the link a piece is in. Refuses contract links server-side, with its own message. */
+  const unlinkInspected = async (linkId: number) => {
+    setLinking(true);
+    try {
+      const { data, error } = await supabase.rpc('link_dissolve', { p_link_id: linkId });
+      if (error) throw error;
+      const said = typeof data === 'string' ? data : '';
+      if (said && !linkDissolveSucceeded(said)) {
+        setActionStatus({ tone: 'error', message: said });
+        return;
+      }
+      setActionStatus({ tone: 'success', message: said || 'Link broken.' });
+      await refreshLinks();
+    } catch (err) {
+      setActionStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setLinking(false);
+    }
+  };
 
   // A pending placement describes ONE chosen piece being placed on a running board. Change the
   // piece, leave placing, or have the board pause under you, and what is drawn no longer says what
@@ -1974,6 +2241,21 @@ function BoardScene() {
   const inspectedRow = inspected
     ? boardRows.find((b) => b.kind === inspected.kind && b.id === inspected.id) ?? null
     : null;
+  /**
+   * Where the inspected piece is standing: slot and planet-local cell.
+   *
+   * `inspected` carries only kind and id, but linking starts FROM a position -- the chooser has to
+   * know which cell to grow the selection out of. Taken from the live list rather than the board row,
+   * since that is the same list the chooser's eligibility test reads.
+   */
+  // Plain derived value, not a useMemo: a loop with an early return cannot be memoized by the React
+  // compiler, and the list is a couple of dozen pieces -- cheaper to recompute than to argue with.
+  const inspectedCell =
+    (inspected
+      ? liveBySlot
+          .flatMap((list, slot) => (list ?? []).map((pc) => ({ slot, q: pc.q, r: pc.r, kind: pc.kind, id: pc.globalId })))
+          .find((c) => c.kind === inspected.kind && c.id === inspected.id)
+      : undefined) ?? null;
   const report = useMemo(
     () =>
       inspectedRow
@@ -2368,6 +2650,33 @@ function BoardScene() {
   } else if (inspectedRow && inspectedRow.nation === nationId && inspectedRow.kind !== 'unit') {
     const target = inspectedRow;
     inspectorActions.push({ key: 'ship', label: 'Create shipment', onClick: () => startShipFrom(target) });
+    // Linking: one verb to start picking, or to break the link this piece is already in. The count
+    // and the members are shown ON THE BOARD (the line and the glow), not as badges on this card --
+    // the cards were getting busy and a link is a thing between cells, not a property of one.
+    const inLink = linkOf(target.kind, target.id);
+    if (mode !== 'link') {
+      if (inLink) {
+        // The reason links exist: move goods with no shipment and no travel time.
+        inspectorActions.push({
+          key: 'link-send',
+          label: 'Send resources',
+          onClick: () => startTransfer(target.kind, target.id, `${target.type_key} #${target.type_id}`),
+        });
+        inspectorActions.push({
+          key: 'unlink',
+          label: `Break link of ${inLink.memberCount}`,
+          disabled: linking,
+          onClick: () => void unlinkInspected(inLink.id),
+        });
+      } else if (inspectedCell) {
+        const spot = inspectedCell;
+        inspectorActions.push({
+          key: 'link',
+          label: 'Link to a neighbour',
+          onClick: () => startLinkFrom(target, spot.slot, spot.q, spot.r),
+        });
+      }
+    }
     const facility = target.kind === 'facility' ? own.facilities.find((f) => f.global_id === target.id) : undefined;
     if (facility) {
       inspectorActions.push({
@@ -2376,6 +2685,15 @@ function BoardScene() {
         onClick: () => void toggleInspected(target),
       });
     }
+  }
+  if (!paused && mode === 'link') {
+    inspectorActions.push({
+      key: 'link-confirm',
+      label: pickLabel(linkPick),
+      disabled: linking || !pickIsLinkable(linkPick),
+      onClick: () => void commitLink(),
+    });
+    inspectorActions.push({ key: 'link-cancel', label: 'Cancel', onClick: cancelLink });
   }
   if (!paused && inspectedRow && inspectedRow.nation === nationId && inspectedRow.kind === 'unit') {
     const unit = inspectedRow;
@@ -2421,7 +2739,9 @@ function BoardScene() {
     // Taking the SECOND click also means the gesture cannot fire a mode's action twice (placing,
     // shipping, moving all write), while the first click still acts at once.
     if (clicks >= 2) {
-      setCameraFocus({ slot, nonce: Date.now() });
+      // A counter, not Date.now(): the nonce only has to DIFFER from the last one to re-fire
+      // CameraRig, and reading the clock during render is impure (the React compiler refuses it).
+      setCameraFocus((prev) => ({ slot, nonce: (prev?.nonce ?? 0) + 1 }));
       return;
     }
 
@@ -2435,7 +2755,9 @@ function BoardScene() {
     // In EVERY mode a click on a piece names it, on top of whatever the mode does with the click;
     // a click on empty ground closes the card.
     const hit = pieceAt(slot, q, r);
-    setInspected(hit ? { kind: hit.kind, id: hit.id } : null);
+    // While PICKING, a click on bare ground must not close the card: it carries Confirm and Cancel,
+    // and closing it would strand a half-made selection with no way to finish or abandon it.
+    if (hit || mode !== 'link') setInspected(hit ? { kind: hit.kind, id: hit.id } : null);
     setActionStatus(null);
     setNowTick(gameNow());
 
@@ -2453,6 +2775,10 @@ function BoardScene() {
       return;
     }
 
+    if (mode === 'link') {
+      pickLinkAt(slot, q, r);
+      return;
+    }
     if (mode === 'place') {
       previewPlacement(slot, q, r);
       return;
@@ -2684,6 +3010,27 @@ function BoardScene() {
         onResetView={resetView}
         onPaintCells={isHost && !cellPainting.painting ? cellPainting.start : undefined}
       />
+      {transferFrom && (
+        <LinkTransferPanel
+          originLabel={transferFrom.label}
+          targets={transferTargets}
+          selectedTarget={effTarget}
+          onSelectTarget={(key) => {
+            setTransferTarget(key);
+            setTransferResource(null); // a different target may not hold what the last one did
+          }}
+          stock={transferStock}
+          resource={effResource}
+          onResourceChange={setTransferResource}
+          amount={transferAmount}
+          onAmountChange={setTransferAmount}
+          refusal={transferProblem}
+          status={transferStatus}
+          busy={transferBusy}
+          onSend={() => void sendTransfer()}
+          onClose={closeTransfer}
+        />
+      )}
       <ShipmentPanel
         variant={deliverUnit ? 'deliver' : mode === 'move' ? 'move' : 'ship'}
         origin={deliverUnit ?? (mode === 'move' ? moveUnit : shipOrigin)}
