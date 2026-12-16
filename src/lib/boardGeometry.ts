@@ -3,8 +3,8 @@
  *
  * Planets spin independently, so a piece's position is stored in one of two frames
  * (`./boardPosition.ts`): planet-local (rotates with the tile) or world (the static travel
- * space). To render, to build the cross-planet movement graph, and to hand a piece off at
- * launch/land, we convert between them. That conversion needs exactly two things:
+ * space). To render, to draw a flight between planets, and to find the cell under a point, we
+ * convert between them. That conversion needs exactly two things:
  *   1. each planet's fixed CENTER in the world frame — from the 2×2 board layout, and
  *   2. the planet's live rotation ANGLE(t) — from `./rotation.ts` (passed in here).
  *
@@ -12,9 +12,11 @@
  *
  * The four planets sit in a square box centred at the origin, split into four equal
  * sections; each planet's centre is its section's centre (per the founder's layout). Box
- * size is a placeholder tunable (150) — it sets the ocean width between planets; the datum
- * radius is locked at 25 (`ART_SPEC.md` §2). Pure: takes the angle as a parameter, no clock,
- * no three.js, no React.
+ * size is 150 — it sets the width of open space between the planets; the datum radius is
+ * locked at 25 (`ART_SPEC.md` §2). The server holds its own copy of both (`board_box_size()`,
+ * `board_planet_radius()`, migration 20261215210000) to find where a piece is when it is hit, so
+ * change them together; `boardGeometry.parity.test.ts` fails if they drift. Pure: takes the angle
+ * as a parameter, no clock, no three.js, no React.
  */
 import {
   axialToWorld,
@@ -28,13 +30,13 @@ import type { Vec3 } from './movement';
 
 /** The square board's dimensions. */
 export interface BoardGeometry {
-  /** Full width/depth of the board box in world units (placeholder; sets ocean width). */
+  /** Full width/depth of the board box in world units (sets the open space between planets). */
   boxSize: number;
   /** Planet datum radius — locked 25 (§2). Used for gap/adjacency reasoning, not the math. */
   planetRadius: number;
 }
 
-/** Placeholder geometry: 150-unit box, locked radius 25. */
+/** The live board: 150-unit box, locked radius 25 — mirrored by the server (see the file header). */
 export const DEFAULT_GEOMETRY: BoardGeometry = { boxSize: 150, planetRadius: 25 };
 
 /** Number of planet slots on the board. */

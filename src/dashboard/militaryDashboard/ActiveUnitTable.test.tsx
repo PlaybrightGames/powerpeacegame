@@ -16,22 +16,19 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { Mock } from 'vitest';
 import { axe } from '../../test/axe';
 
-vi.mock('../../GameContext', () => ({ useGameData: vi.fn() }));
+// `useLiveBoard` would fetch the whole board (scaling invariant 1). This table must never call it:
+// it has no attack window any more (R3-8).
+const mockLiveBoard = vi.fn();
+vi.mock('../../GameContext', () => ({ useGameData: vi.fn(), useLiveBoard: () => mockLiveBoard() }));
 vi.mock('../../supabaseClient', () => ({ supabase: { rpc: vi.fn().mockResolvedValue({ data: null, error: null }) } }));
 
-import {
-  ActiveUnitsTable,
-  planCorpsAttack,
-  runCorpsAttack,
-  summarizeCorpsAttack,
-  unitLabel,
-  type CorpsAttackOutcome,
-  isShippingUnit,
-} from './ActiveUnitTable';
+import { ActiveUnitsTable } from './ActiveUnitTable';
+import { isShippingUnit } from './militaryRoster';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 const mockUseGameData = useGameData as unknown as Mock;
 
+/** A unit standing on the board, on a cell touching Military Base #1 (at 0,0), unless overridden. */
 function unit(overrides: Record<string, unknown> = {}) {
   return {
     global_id: 1,
@@ -42,19 +39,37 @@ function unit(overrides: Record<string, unknown> = {}) {
     nation_id: 'A',
     is_active: true,
     attacks_remaining: 1,
+    planet_id: 'p1',
+    q: 1,
+    r: 0,
+    hosting: null,
+    host_unit: null,
+    host_facility: null,
+    inactive_facility: null,
     ...overrides,
   };
 }
 
+/** The shared board (`board_pieces`) — in the context, but this table never reads it. */
+const boardPieces = [
+  { kind: 'unit', id: 70, nation: 'B', type_key: 'Tank', type_id: 7, planet_id: 'p1', q: 3, r: 1, layer: 0, riders: [] },
+  { kind: 'facility', id: 80, nation: 'B', type_key: 'Copper Mine', type_id: 2, planet_id: 'p1', q: 4, r: 0, layer: 0, riders: [] },
+  // Our own piece: never a target (D31).
+  { kind: 'unit', id: 2, nation: 'A', type_key: 'Tank', type_id: 2, planet_id: 'p1', q: 1, r: 1, layer: 0, riders: [] },
+];
+const planets = [{ planet_id: 'p1', slot: 1, name: 'Magister' }];
+const gameState = { interval: 10, is_active: true, next_interval_time: null, paused_remaining_ms: null };
+
 const unitTypes = [
-  { unit_type: 'Troops', max_health: 100, num_attacks: 1, damage: 10, attack_range: 1, speed: 2 },
-  { unit_type: 'Tank', max_health: 200, num_attacks: 2, damage: 40, attack_range: 2, speed: 3 },
+  { unit_type: 'Troops', class: 'Army', max_health: 100, num_attacks: 1, damage: 10, attack_range: 1, speed: 2 },
+  { unit_type: 'Tank', class: 'Army', max_health: 200, num_attacks: 2, damage: 40, attack_range: 2, speed: 3 },
 ];
 
 const facilities = [
-  { global_id: 10, type_id: 1, facility_type: 'Military Base', is_active: true, owner_nation: 'A' },
-  { global_id: 11, type_id: 2, facility_type: 'Military Base', is_active: false, owner_nation: 'A' },
-  { global_id: 12, type_id: 3, facility_type: 'Copper Mine', is_active: true, owner_nation: 'A' },
+  { global_id: 10, type_id: 1, facility_type: 'Military Base', is_active: true, owner_nation: 'A', planet_id: 'p1', q: 0, r: 0 },
+  { global_id: 11, type_id: 2, facility_type: 'Military Base', is_active: false, owner_nation: 'A', planet_id: 'p1', q: 5, r: 5 },
+  { global_id: 12, type_id: 3, facility_type: 'Copper Mine', is_active: true, owner_nation: 'A', planet_id: 'p1', q: 2, r: 2 },
+  { global_id: 13, type_id: 4, facility_type: 'Military Base', is_active: true, owner_nation: 'A', planet_id: null, q: null, r: null },
 ];
 
 beforeEach(() => {
@@ -70,6 +85,11 @@ beforeEach(() => {
     unitTypes,
     facilities,
     refresh: vi.fn(),
+    nationId: 'A',
+    boardPieces,
+    planets,
+    gameState,
+    hostingCompat: [],
   });
 });
 
@@ -97,25 +117,17 @@ describe('ActiveUnitsTable action menu', () => {
     expect(getComputedStyle(menu).position).toBe('fixed');
   });
 
-  it('reaches the Demobilize modal from the bottom row menu', async () => {
+  it('reaches the Store in base window from the bottom row menu', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
 
     await user.click(screen.getByRole('button', { name: 'Actions for Troops #3' }));
     // Regression: the portalled menu must not be torn down by the click-outside
     // handler before its own click lands.
-    await user.click(screen.getByRole('menuitem', { name: /Demobilize/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Store in base$/ }));
 
-    expect(screen.getByText('Demobilize Troops #3')).toBeInTheDocument();
-    expect(screen.getByLabelText('Target Military Base')).toBeInTheDocument();
-  });
-
-  it('disables the attack item when the unit has no attacks left', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await user.click(screen.getByRole('button', { name: 'Actions for Troops #3' }));
-    expect(screen.getByRole('menuitem', { name: /All attacks used/ })).toBeDisabled();
+    expect(screen.getByRole('dialog', { name: 'Store Troops #3 in a Base' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Military Base')).toBeInTheDocument();
   });
 
   it('closes the menu on Escape', async () => {
@@ -138,12 +150,12 @@ describe('ActiveUnitsTable action menu', () => {
     expect(screen.queryByRole('menu', { name: 'Actions for Tank #2' })).not.toBeInTheDocument();
   });
 
-  it('has no WCAG A/AA accessibility violations (demobilize modal open)', async () => {
+  it('has no WCAG A/AA accessibility violations (store window open)', async () => {
     const user = userEvent.setup();
     const { container } = render(<ActiveUnitsTable />);
 
     await user.click(screen.getByRole('button', { name: 'Actions for Troops #1' }));
-    await user.click(screen.getByRole('menuitem', { name: /Demobilize/ }));
+    await user.click(screen.getByRole('menuitem', { name: /^Store in base$/ }));
 
     expect(await axe(container)).toHaveNoViolations();
   });
@@ -191,6 +203,43 @@ describe('ActiveUnitsTable inline stats', () => {
   it('has nothing left to hover: the stats button is gone', () => {
     render(<ActiveUnitsTable />);
     expect(screen.queryByRole('button', { name: /Full stats/ })).not.toBeInTheDocument();
+  });
+
+  // Founder, 2026-12-16 (R2-7): a group is one row — "Troops ×4", pooled health, every member's
+  // damage in one attack.
+  it('shows a group as one row with its size, its pooled health and its whole damage', () => {
+    mockUseGameData.mockReturnValue({
+      units: [unit({ global_id: 5, type_id: 3, unit_type: 'Troops', health: 250, group_size: 4 })],
+      unitTypes,
+      facilities,
+      refresh: vi.fn(),
+    });
+    render(<ActiveUnitsTable />);
+    const row = rowFor('Troops');
+    expect(row).toHaveTextContent('Troops ×4');
+    expect(row).toHaveTextContent('250 / 400');
+    expect(stat(row, 'Damage')).toBe('40 (4 × 10)');
+    expect(stat(row, 'Max health')).toBe('400');
+    expect(screen.getByRole('button', { name: 'Actions for Troops #3 ×4' })).toBeInTheDocument();
+  });
+
+  // Founder, 2026-12-16 (R3-2, "Count ready members"): a group shows how many of its members can
+  // still attack this interval.
+  it('shows how many of a group’s members are still ready to attack', async () => {
+    mockUseGameData.mockReturnValue({
+      units: [
+        unit({ global_id: 5, type_id: 3, unit_type: 'Troops', health: 250, group_size: 4, attacks_remaining: 3 }),
+        unit({ global_id: 6, type_id: 4, unit_type: 'Troops', health: 200, group_size: 2, attacks_remaining: null as unknown as number }),
+      ],
+      unitTypes,
+      facilities,
+      refresh: vi.fn(),
+    });
+    const { container } = render(<ActiveUnitsTable />);
+    const rows = screen.getAllByRole('row');
+    expect(rows.find((r) => r.textContent?.includes('Troops ×4'))).toHaveTextContent('3 of 4 ready');
+    expect(rows.find((r) => r.textContent?.includes('Troops ×2'))).toHaveTextContent('2 of 2 ready');
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('degrades to "No data" when the unit type is unknown', () => {
@@ -247,522 +296,427 @@ describe('ActiveUnitsTable unit names', () => {
     expect(screen.getByText('Old Ironsides')).toBeInTheDocument();
   });
 
-  it('names the attacker by its name in the attack window', async () => {
-    const user = userEvent.setup();
-    named();
-    render(<ActiveUnitsTable />);
-    await user.click(screen.getByRole('button', { name: 'Actions for Old Ironsides' }));
-    await user.click(screen.getByRole('menuitem', { name: /Attack Target/ }));
-    expect(screen.getByText(/Aggressor: Old Ironsides \(Tank #2\)/)).toBeInTheDocument();
-  });
 });
 
 // Playtest: "Dropdowns (in shipment and target popups) for piece/facility ID numbers."
-describe('ActiveUnitsTable demobilize base picker', () => {
-  const openDemobilize = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.click(screen.getByRole('button', { name: 'Actions for Troops #1' }));
-    await user.click(screen.getByRole('menuitem', { name: /Demobilize/ }));
+// Founder's military rules (2026-12-15): Demobilize became "Store in base" — `store_unit` with the
+// base's global_id. R3-9 renamed it "Deactivate"; R3-10 (founder, 2026-12-16) corrected that: a
+// placed unit is STORED from a cell touching a base, "as an active or dormant unit".
+describe('ActiveUnitsTable store in base (R3-10)', () => {
+  const openStore = async (user: ReturnType<typeof userEvent.setup>, unitLabel = 'Troops #1') => {
+    await user.click(screen.getByRole('button', { name: `Actions for ${unitLabel}` }));
+    await user.click(screen.getByRole('menuitem', { name: /^Store in base$/ }));
   };
 
   it('offers the nation\'s military bases as a labelled dropdown instead of a typed ID', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
-    await openDemobilize(user);
+    await openStore(user);
 
-    const select = screen.getByLabelText('Target Military Base');
+    const select = screen.getByLabelText('Military Base');
     expect(select.tagName).toBe('SELECT');
     expect(screen.getByRole('option', { name: 'Military Base #1' })).toBeInTheDocument();
   });
 
-  it('lists only Military Bases — no other facility can receive a demobilized unit', async () => {
+  it('for a placed unit, offers ONLY the bases it touches — no far, switched-off or unplaced base, no other facility', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
-    await openDemobilize(user);
+    await openStore(user);
 
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Select a base…', 'Military Base #1']);
     expect(screen.queryByRole('option', { name: /Copper Mine/ })).not.toBeInTheDocument();
   });
 
-  it('disables an inactive base, because toggle_unit rejects it', async () => {
+  it('for a unit not placed yet, lists every base and disables the ones store_unit refuses', async () => {
     const user = userEvent.setup();
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      units: [unit({ global_id: 1, planet_id: null, q: null, r: null })],
+    });
     render(<ActiveUnitsTable />);
-    await openDemobilize(user);
+    await openStore(user);
 
     expect(screen.getByRole('option', { name: 'Military Base #2 (inactive)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Military Base #4 (not on the board)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Military Base #1' })).toBeEnabled();
   });
 
-  it('sends the picked base type_id to toggle_unit', async () => {
+  it('asks active or dormant, dormant picked by default', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
-    await openDemobilize(user);
+    await openStore(user);
 
-    await user.selectOptions(screen.getByLabelText('Target Military Base'), '1');
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
-
-    expect(supabase.rpc).toHaveBeenCalledWith('toggle_unit', expect.objectContaining({
-      p_military_base_type_id: 1,
-      p_type_id: 1,
-      p_unit_type: 'Troops',
-    }));
+    expect(screen.getByRole('group', { name: 'Store as' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Store dormant/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Store active/ })).not.toBeChecked();
   });
 
-  it('says so when the nation has no military base at all', async () => {
+  it('sends the unit, the base and p_active false (dormant) to store_unit', async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    mockUseGameData.mockReturnValue({ ...mockUseGameData(), refresh });
+    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: 'SUCCESS: Troops #1 is stored dormant in Military Base #1.', error: null });
+    render(<ActiveUnitsTable />);
+    await openStore(user);
+
+    await user.selectOptions(screen.getByLabelText('Military Base'), '10');
+    await user.click(screen.getByRole('button', { name: 'Store dormant' }));
+
+    expect(supabase.rpc).toHaveBeenCalledWith('store_unit', { p_unit_id: 1, p_base_id: 10, p_active: false });
+    expect(supabase.rpc).not.toHaveBeenCalledWith('set_unit_active', expect.anything());
+    expect(refresh).toHaveBeenCalled();
+    // A clean store closes the window.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('sends p_active true when Store active is picked', async () => {
+    const user = userEvent.setup();
+    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: 'SUCCESS: Troops #1 is stored activated in Military Base #1.', error: null });
+    render(<ActiveUnitsTable />);
+    await openStore(user);
+
+    await user.selectOptions(screen.getByLabelText('Military Base'), '10');
+    await user.click(screen.getByRole('radio', { name: /Store active/ }));
+    await user.click(screen.getByRole('button', { name: 'Store active' }));
+
+    expect(supabase.rpc).toHaveBeenCalledWith('store_unit', { p_unit_id: 1, p_base_id: 10, p_active: true });
+  });
+
+  it('greys out Store in base for a unit that touches no base, and says why', async () => {
+    const user = userEvent.setup();
     mockUseGameData.mockReturnValue({
-      units: [unit()],
+      ...mockUseGameData(),
+      units: [unit({ global_id: 1, q: 3, r: 0 })],
+    });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Troops #1' }));
+
+    const item = screen.getByRole('menuitem', { name: /Store in base/ });
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(item).toHaveTextContent('Move it next to a Military Base first');
+    await user.click(item);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  it('shows the server\'s refusal word for word and keeps the window open', async () => {
+    const user = userEvent.setup();
+    (supabase.rpc as unknown as Mock).mockResolvedValue({
+      data: null,
+      error: { message: 'That Military Base is on loan, so it cannot take in stored pieces.' },
+    });
+    render(<ActiveUnitsTable />);
+    await openStore(user);
+    await user.selectOptions(screen.getByLabelText('Military Base'), '10');
+    await user.click(screen.getByRole('button', { name: 'Store dormant' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Troops #1: That Military Base is on loan, so it cannot take in stored pieces.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('stores a selection one unit at a time and leaves only the refused ones selected', async () => {
+    const user = userEvent.setup();
+    (supabase.rpc as unknown as Mock).mockImplementation((_fn: string, args: Record<string, unknown>) =>
+      Promise.resolve(
+        args.p_unit_id === 2
+          ? { data: null, error: { message: 'That Tank is still moving. Store it once it has stopped.' } }
+          : { data: 'SUCCESS: stored', error: null },
+      ),
+    );
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByLabelText('Select Troops #1'));
+    await user.click(screen.getByLabelText('Select Tank #2'));
+    await user.click(screen.getByRole('button', { name: 'Store Selected in Base' }));
+    expect(screen.getByRole('dialog', { name: 'Store 2 Units in a Base' })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Military Base'), '10');
+    await user.click(screen.getByRole('button', { name: 'Store dormant' }));
+
+    expect(supabase.rpc).toHaveBeenCalledTimes(2);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tank #2: That Tank is still moving. Store it once it has stopped.');
+    expect(screen.getByText('1 Selected')).toBeInTheDocument();
+  });
+
+  it('bulk keeps the rule: greyed out while a selected unit on the board touches no base', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      units: [unit({ global_id: 1 }), unit({ global_id: 2, type_id: 2, unit_type: 'Tank', q: 4, r: 0 })],
+    });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByLabelText('Select Troops #1'));
+    await user.click(screen.getByLabelText('Select Tank #2'));
+
+    const btn = screen.getByRole('button', { name: 'Store Selected in Base' });
+    expect(btn).toHaveAttribute('aria-disabled', 'true');
+    expect(btn).toHaveAccessibleDescription(/Move it next to a Military Base first/);
+    await user.click(btn);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('bulk offers only the bases every selected unit touches', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      facilities: [...facilities, { global_id: 14, type_id: 5, facility_type: 'Military Base', is_active: true, owner_nation: 'A', planet_id: 'p1', q: 2, r: 0 }],
+      units: [unit({ global_id: 1, q: 1, r: 0 }), unit({ global_id: 2, type_id: 2, unit_type: 'Tank', q: 0, r: 1 })],
+    });
+    render(<ActiveUnitsTable />);
+    // (1,0) touches #1 and #5; (0,1) touches only #1.
+    await user.click(screen.getByLabelText('Select Troops #1'));
+    await user.click(screen.getByLabelText('Select Tank #2'));
+    await user.click(screen.getByRole('button', { name: 'Store Selected in Base' }));
+
+    expect(screen.getAllByRole('option').map(o => o.textContent)).toEqual(['Select a base…', 'Military Base #1']);
+  });
+
+  it('does not offer Store in base for a unit that is not military (default D8)', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue({
+      units: [unit({ unit_type: 'Scout' })],
+      unitTypes: [{ unit_type: 'Scout', class: 'Trade', max_health: 10, num_attacks: 0, damage: 0, attack_range: 0, speed: 1 }],
+      facilities,
+      refresh: vi.fn(),
+    });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Scout #1' }));
+    expect(screen.queryByRole('menuitem', { name: /Store in base/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /Rename/ })).toBeInTheDocument();
+  });
+
+  it('says so when the nation has no military base at all (unit not placed yet)', async () => {
+    mockUseGameData.mockReturnValue({
+      units: [unit({ planet_id: null, q: null, r: null })],
       unitTypes,
       facilities: [],
       refresh: vi.fn(),
     });
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
-    await openDemobilize(user);
+    await openStore(user);
 
     expect(screen.getByRole('option', { name: 'No military bases available' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Store dormant' })).toBeDisabled();
   });
 
   it('survives a context with no facilities loaded yet', async () => {
-    mockUseGameData.mockReturnValue({ units: [unit()], unitTypes, refresh: vi.fn() });
+    mockUseGameData.mockReturnValue({ units: [unit({ planet_id: null, q: null, r: null })], unitTypes, refresh: vi.fn() });
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
-    await openDemobilize(user);
+    await openStore(user);
 
-    expect(screen.getByLabelText('Target Military Base')).toBeInTheDocument();
+    expect(screen.getByLabelText('Military Base')).toBeInTheDocument();
+  });
+
+  it('has no WCAG A/AA accessibility violations with a refusal listed', async () => {
+    const user = userEvent.setup();
+    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: null, error: { message: 'That base is inactive.' } });
+    const { container } = render(<ActiveUnitsTable />);
+    await openStore(user);
+    await user.selectOptions(screen.getByLabelText('Military Base'), '10');
+    await user.click(screen.getByRole('radio', { name: /Store active/ }));
+    await user.click(screen.getByRole('button', { name: 'Store active' }));
+    await screen.findByRole('alert');
+
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no WCAG A/AA accessibility violations with a greyed-out item in an open menu', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue({ ...mockUseGameData(), units: [unit({ global_id: 1, q: 3, r: 0 })] });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Troops #1' }));
+    expect(await axe(document.body)).toHaveNoViolations();
   });
 });
 
-// ─────────────────────────── Corps attack (multiselect) ──────────────────────
-// Playtest: "Multiselect: group units into corps, which can all attack a target
-// at once." There is no batch RPC, so a corps attack is N `attack_piece` calls
-// and PARTIAL FAILURE IS THE NORMAL CASE. These tests pin down that the batch
-// never aborts early, never fires-and-forgets, and always reports per unit.
-
-describe('planCorpsAttack (pure)', () => {
-  const troops = { global_id: 1, type_id: 1, unit_type: 'Troops', nation_id: 'A', is_active: true, attacks_remaining: 1 };
-  const spent = { global_id: 2, type_id: 2, unit_type: 'Tank', nation_id: 'A', is_active: true, attacks_remaining: 0 };
-  const gone = { global_id: 3, type_id: 3, unit_type: 'Troops', nation_id: 'A', is_active: false, attacks_remaining: 2 };
-
-  it('keeps only the selected units', () => {
-    const { attackers, blocked } = planCorpsAttack([troops, spent, gone], [1]);
-    expect(attackers.map(u => u.global_id)).toEqual([1]);
-    expect(blocked).toEqual([]);
-  });
-
-  it('blocks a unit with no attacks remaining, with a reason, without calling anything', () => {
-    const { attackers, blocked } = planCorpsAttack([troops, spent], [1, 2]);
-    expect(attackers.map(u => u.global_id)).toEqual([1]);
-    expect(blocked).toEqual([
-      { globalId: 2, label: 'Tank #2', status: 'blocked', reason: 'No attacks remaining this interval' },
-    ]);
-  });
-
-  it('blocks a unit that is no longer active', () => {
-    const { attackers, blocked } = planCorpsAttack([gone], [3]);
-    expect(attackers).toEqual([]);
-    expect(blocked[0].reason).toBe('Unit is no longer active');
-  });
-
-  it('treats a missing attacks_remaining as zero rather than assuming it can fire', () => {
-    const { attackers, blocked } = planCorpsAttack(
-      [{ global_id: 9, type_id: 9, unit_type: 'Troops', nation_id: 'A' }],
-      [9],
-    );
-    expect(attackers).toEqual([]);
-    expect(blocked).toHaveLength(1);
-  });
-
-  it('handles an empty selection', () => {
-    expect(planCorpsAttack([troops], [])).toEqual({ attackers: [], blocked: [] });
-  });
-
-  it('labels units the way the player sees them', () => {
-    expect(unitLabel({ unit_type: 'Tank', type_id: 7 })).toBe('Tank #7');
-    expect(unitLabel({ unit_type: 'Tank', type_id: 7, custom_name: 'Old Ironsides' })).toBe('Old Ironsides');
-  });
-});
-
-describe('runCorpsAttack (batching)', () => {
-  const a = { global_id: 1, type_id: 1, unit_type: 'Troops', nation_id: 'A', is_active: true, attacks_remaining: 1 };
-  const b = { global_id: 2, type_id: 2, unit_type: 'Tank', nation_id: 'A', is_active: true, attacks_remaining: 1 };
-  const c = { global_id: 3, type_id: 3, unit_type: 'Plane', nation_id: 'A', is_active: true, attacks_remaining: 1 };
-
-  it('calls the RPC once per attacker', async () => {
-    const attack = vi.fn().mockResolvedValue({ error: null });
-    const outcomes = await runCorpsAttack([a, b], [], attack);
-
-    expect(attack).toHaveBeenCalledTimes(2);
-    expect(outcomes.every(o => o.status === 'attacked')).toBe(true);
-  });
-
-  it('does NOT abort the batch when one call returns an error', async () => {
-    const attack = vi.fn(async (u: { global_id: number }) =>
-      u.global_id === 2 ? { error: { message: 'Victim piece not found' } } : { error: null },
-    );
-    const outcomes = await runCorpsAttack([a, b, c], [], attack);
-
-    expect(attack).toHaveBeenCalledTimes(3);
-    expect(outcomes.map(o => o.status)).toEqual(['attacked', 'failed', 'attacked']);
-    expect(outcomes[1].reason).toBe('Victim piece not found');
-  });
-
-  it('does NOT abort the batch when one call THROWS (attack_piece RAISEs on auth failure)', async () => {
-    const attack = vi.fn(async (u: { global_id: number }) => {
-      if (u.global_id === 1) throw new Error('Nation A is not at war with B');
-      return { error: null };
-    });
-    const outcomes = await runCorpsAttack([a, b], [], attack);
-
-    expect(attack).toHaveBeenCalledTimes(2);
-    expect(outcomes[0]).toMatchObject({ status: 'failed', reason: 'Nation A is not at war with B' });
-    expect(outcomes[1].status).toBe('attacked');
-  });
-
-  it('never leaves a unit without an outcome — blocked units are carried through', async () => {
-    const blocked: CorpsAttackOutcome[] = [
-      { globalId: 9, label: 'Troops #9', status: 'blocked', reason: 'No attacks remaining this interval' },
-    ];
-    const outcomes = await runCorpsAttack([a], blocked, vi.fn().mockResolvedValue({ error: null }));
-
-    expect(outcomes).toHaveLength(2);
-    expect(outcomes.map(o => o.globalId).sort()).toEqual([1, 9]);
-  });
-
-  it('fires sequentially, so each outcome is attributable to one unit', async () => {
-    const order: number[] = [];
-    let inFlight = 0;
-    const attack = vi.fn(async (u: { global_id: number }) => {
-      expect(inFlight).toBe(0);
-      inFlight += 1;
-      await Promise.resolve();
-      inFlight -= 1;
-      order.push(u.global_id);
-      return { error: null };
-    });
-
-    await runCorpsAttack([a, b, c], [], attack);
-    expect(order).toEqual([1, 2, 3]);
-  });
-
-  it('still records a failure when the error carries no message', async () => {
-    const outcomes = await runCorpsAttack([a], [], vi.fn().mockResolvedValue({ error: {} }));
-    expect(outcomes[0]).toMatchObject({ status: 'failed', reason: 'Unknown error' });
-  });
-});
-
-describe('summarizeCorpsAttack (pure)', () => {
-  const ok = (id: number, label: string): CorpsAttackOutcome => ({ globalId: id, label, status: 'attacked' });
-
-  it('reports a clean volley as a success', () => {
-    const s = summarizeCorpsAttack([ok(1, 'Troops #1'), ok(2, 'Tank #2')], 'Tank #7');
-    expect(s).toMatchObject({ attacked: 2, total: 2, severity: 'success', problems: [], retryIds: [] });
-    expect(s.headline).toBe('All 2 units attacked Tank #7.');
-  });
-
-  it('says how many attacked AND names the ones that did not, with reasons', () => {
-    const s = summarizeCorpsAttack(
-      [
-        ok(1, 'Troops #1'),
-        { globalId: 2, label: 'Tank #2', status: 'failed', reason: 'Victim piece not found' },
-        { globalId: 3, label: 'Troops #3', status: 'blocked', reason: 'No attacks remaining this interval' },
+// R3-10 (founder, 2026-12-16): "A unit that was in the base as a dormant unit gets activated and it
+// is still in the base until placed". "Deactivate" is for those: it stays in the base.
+describe('ActiveUnitsTable in base (R3-10)', () => {
+  beforeEach(() => {
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      units: [
+        unit({ global_id: 1, type_id: 1, unit_type: 'Troops' }),
+        unit({ global_id: 2, type_id: 2, unit_type: 'Tank', planet_id: null, q: null, r: null, inactive_facility: 10 }),
+        unit({ global_id: 3, type_id: 3, unit_type: 'Tank', planet_id: null, q: null, r: null, inactive_facility: 10 }),
+        unit({ global_id: 4, type_id: 4, unit_type: 'Tank', planet_id: null, q: null, r: null }),
       ],
-      'Tank #7',
-    );
-
-    expect(s.severity).toBe('partial');
-    expect(s.headline).toBe('1 of 3 units attacked Tank #7 — 2 did not.');
-    expect(s.attackedLabels).toEqual(['Troops #1']);
-    expect(s.problems).toEqual([
-      'Tank #2 — Victim piece not found',
-      'Troops #3 — No attacks remaining this interval',
-    ]);
-    expect(s.attacked).toBe(1);
-    expect(s.failed).toBe(1);
-    expect(s.blocked).toBe(1);
-    expect(s.retryIds).toEqual([2, 3]);
+    });
   });
 
-  it('is explicit when nothing at all happened', () => {
-    const s = summarizeCorpsAttack(
-      [{ globalId: 1, label: 'Troops #1', status: 'blocked', reason: 'No attacks remaining this interval' }],
-      'Tank #7',
-    );
-    expect(s.severity).toBe('none');
-    expect(s.headline).toBe('No attack was made on Tank #7: all 1 unit were stopped.');
+  it('shows three labelled groups: In base, Placed on board, Not placed yet', () => {
+    render(<ActiveUnitsTable />);
+    const inBase = screen.getByRole('table', { name: /In base/ });
+    const placed = screen.getByRole('table', { name: /Placed on board/ });
+    const notPlaced = screen.getByRole('table', { name: /Not placed yet/ });
+    expect(within(inBase).getByLabelText('Select Tank #2')).toBeInTheDocument();
+    expect(within(inBase).getByLabelText('Select Tank #3')).toBeInTheDocument();
+    expect(within(placed).getByLabelText('Select Troops #1')).toBeInTheDocument();
+    expect(within(notPlaced).getByLabelText('Select Tank #4')).toBeInTheDocument();
+    expect(within(inBase).getAllByText('In base — activated · Military Base #1')).toHaveLength(2);
   });
 
-  it('handles an empty batch without claiming success', () => {
-    const s = summarizeCorpsAttack([], 'Tank #7');
-    expect(s.severity).toBe('none');
-    expect(s.headline).toMatch(/No units were selected/);
+  it('leaves the Not placed yet group out when there is nothing in it', () => {
+    mockUseGameData.mockReturnValue({ ...mockUseGameData(), units: [unit({ global_id: 1 })] });
+    render(<ActiveUnitsTable />);
+    expect(screen.getByRole('heading', { name: /In base/ })).toBeInTheDocument();
+    expect(screen.getByText('No activated units in a base.')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Not placed yet/ })).not.toBeInTheDocument();
   });
 
-  it('falls back to a reason rather than an empty bullet', () => {
-    const s = summarizeCorpsAttack([{ globalId: 1, label: 'Troops #1', status: 'failed' }], 'Tank #7');
-    expect(s.problems).toEqual(['Troops #1 — Unknown error']);
+  it('Deactivate puts the unit to sleep in its base with set_unit_active — never store_unit', async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn().mockResolvedValue(undefined);
+    mockUseGameData.mockReturnValue({ ...mockUseGameData(), refresh });
+    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: 'SUCCESS: Tank #2 is dormant in its base.', error: null });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Tank #2' }));
+    expect(screen.queryByRole('menuitem', { name: /Store in base/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('menuitem', { name: 'Deactivate' }));
+
+    expect(supabase.rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 2, p_active: false });
+    expect(supabase.rpc).not.toHaveBeenCalledWith('store_unit', expect.anything());
+    expect(refresh).toHaveBeenCalled();
+    expect(await screen.findByRole('status')).toHaveTextContent('Tank #2 is dormant in its base.');
+  });
+
+  it('a placed unit offers Store in base, not Deactivate', async () => {
+    const user = userEvent.setup();
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Troops #1' }));
+    expect(screen.getByRole('menuitem', { name: 'Store in base' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Deactivate' })).not.toBeInTheDocument();
+  });
+
+  it('Deactivate Selected acts only on the selected units in a base', async () => {
+    const user = userEvent.setup();
+    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: 'SUCCESS: ok', error: null });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByLabelText('Select all: In base'));
+    await user.click(screen.getByLabelText('Select Troops #1'));
+    expect(screen.getByRole('button', { name: 'Deactivate Selected' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Store Selected in Base' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Deactivate Selected' }));
+
+    expect(supabase.rpc).toHaveBeenCalledTimes(2);
+    expect(supabase.rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 2, p_active: false });
+    expect(supabase.rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 3, p_active: false });
+    expect(await screen.findByText('1 Selected')).toBeInTheDocument();
+  });
+
+  it('lists a refused Deactivate in the server\'s words', async () => {
+    const user = userEvent.setup();
+    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: null, error: { message: 'That Tank is not stored in a Military Base.' } });
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Tank #2' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Deactivate' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Tank #2: That Tank is not stored in a Military Base.');
+  });
+
+  it('has no WCAG A/AA accessibility violations (three groups)', async () => {
+    const { container } = render(<ActiveUnitsTable />);
+    expect(await axe(container)).toHaveNoViolations();
   });
 });
 
-describe('ActiveUnitsTable corps attack UI', () => {
-  const selectUnits = async (user: ReturnType<typeof userEvent.setup>, labels: string[]) => {
-    for (const label of labels) await user.click(screen.getByLabelText(label));
-  };
-  const openCorps = async (user: ReturnType<typeof userEvent.setup>) =>
-    user.click(screen.getByRole('button', { name: 'Attack with Selected' }));
-  const fillTarget = async (user: ReturnType<typeof userEvent.setup>) => {
-    await user.type(screen.getByLabelText('Victim Nation ID'), 'B');
-    await user.type(screen.getByLabelText('Victim Piece Type'), 'Tank');
-    await user.type(screen.getByLabelText('Victim Type ID'), '7');
-  };
+// Founder's military rules (2026-12-15): this table lists only pieces standing on their own. A
+// DORMANT piece in a base is listed under its base; a rider goes wherever its host goes. An
+// ACTIVATED piece in a base is listed here too, under "In base" (R3-10).
+describe('ActiveUnitsTable lists pieces on their own only', () => {
+  const placed = { planet_id: 'p1', q: 1, r: 1, layer: 0 };
+  const roster = { planet_id: null, q: null, r: null };
 
+  beforeEach(() => {
+    mockUseGameData.mockReturnValue({
+      units: [
+        unit({ global_id: 1, type_id: 1, unit_type: 'Tank', ...placed, inactive_facility: null, hosting: null }),
+        unit({ global_id: 2, type_id: 2, unit_type: 'Tank', ...roster, inactive_facility: null, hosting: null }),
+        // Stored in a base, activated (is_active is TRUE for these now).
+        unit({ global_id: 3, type_id: 3, unit_type: 'Tank', ...roster, inactive_facility: 10, hosting: null }),
+        // Stored, dormant.
+        unit({ global_id: 4, type_id: 4, unit_type: 'Tank', ...roster, inactive_facility: 10, is_active: false, hosting: null }),
+        // Riders on Tank #1: attached and carried.
+        unit({ global_id: 5, type_id: 1, unit_type: 'Cruise Missile', ...roster, inactive_facility: null, hosting: 'attachment', host_unit: 1 }),
+        unit({ global_id: 6, type_id: 2, unit_type: 'Cruise Missile', ...roster, inactive_facility: null, hosting: 'attachment', host_unit: 1 }),
+        unit({ global_id: 7, type_id: 3, unit_type: 'Cruise Missile', ...roster, inactive_facility: null, hosting: 'cargo', host_unit: 2 }),
+      ],
+      unitTypes,
+      facilities,
+      refresh: vi.fn(),
+    });
+  });
+
+  it('shows placed, not-yet-placed and ACTIVATED-in-base units (R3-10), and nothing dormant, attached or carried', () => {
+    render(<ActiveUnitsTable />);
+    expect(screen.getByRole('button', { name: 'Actions for Tank #1' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for Tank #2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for Tank #3' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Actions for Tank #4' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Actions for Cruise Missile/ })).not.toBeInTheDocument();
+  });
+
+  it('says where each unit is and what it carries', () => {
+    render(<ActiveUnitsTable />);
+    const rowOf = (label: string) => screen.getByRole('checkbox', { name: `Select ${label}` }).closest('tr')!;
+    expect(rowOf('Tank #1')).toHaveTextContent('On the board');
+    expect(rowOf('Tank #1')).toHaveTextContent('Carrying: Cruise Missile ×2');
+    expect(rowOf('Tank #2')).toHaveTextContent('Not placed yet');
+    // Cargo is not an attachment: Tank #2 carries nothing attached.
+    expect(rowOf('Tank #2')).not.toHaveTextContent('Carrying');
+  });
+
+  it('has no WCAG A/AA accessibility violations', async () => {
+    const { container } = render(<ActiveUnitsTable />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// ─────────────────────────── No attacking here (R3-8) ─────────────────────────────────────────
+// Founder, 2026-12-16: "the military page on the dashboard should not have a way to attack at all,
+// its only for activating/deactivating/attaching. Attacking must happen from the board". The
+// selection stays: it drives "Store Selected in Base" and "Deactivate Selected" (R3-10).
+describe('ActiveUnitsTable — no attacking here (R3-8)', () => {
   it('offers a keyboard-reachable, labelled checkbox per unit (selection is not mouse-only)', () => {
     render(<ActiveUnitsTable />);
     expect(screen.getByLabelText('Select Troops #1')).toBeInTheDocument();
     expect(screen.getByLabelText('Select Tank #2')).toBeInTheDocument();
-    expect(screen.getByLabelText('Select all visible units')).toBeInTheDocument();
+    expect(screen.getByLabelText('Select all: Placed on board')).toBeInTheDocument();
   });
 
-  it('select-all picks up every visible unit', async () => {
+  it('a group\'s select-all picks up every unit in it', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
 
-    await user.click(screen.getByLabelText('Select all visible units'));
+    await user.click(screen.getByLabelText('Select all: Placed on board'));
     expect(screen.getByText('3 Selected')).toBeInTheDocument();
   });
 
-  it('hides the corps button until something is selected', async () => {
+  it('has no corps attack: a selection offers storing, never attacking', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
 
-    expect(screen.queryByRole('button', { name: 'Attack with Selected' })).not.toBeInTheDocument();
-    await selectUnits(user, ['Select Troops #1']);
-    expect(screen.getByRole('button', { name: 'Attack with Selected' })).toBeInTheDocument();
-  });
-
-  it('warns up front which selected units cannot fire', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Troops #3']);
-    await openCorps(user);
-
-    expect(screen.getByText(/Corps: 1 of 2 selected units can attack/)).toBeInTheDocument();
-    expect(screen.getByText(/Will not fire: Troops #3 \(No attacks remaining this interval\)/)).toBeInTheDocument();
-  });
-
-  it('sends one attack_piece call per eligible unit against the single target', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Tank #2', 'Select Troops #3']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack \(2\)/ }));
-
-    expect(supabase.rpc).toHaveBeenCalledTimes(2);
-    expect(supabase.rpc).toHaveBeenCalledWith('attack_piece', {
-      p_aggressor_nation: 'A',
-      p_victim_nation: 'B',
-      p_aggressor_type_id: 1,
-      p_aggressor_piece_type: 'Troops',
-      p_victim_type_id: 7,
-      p_victim_piece_type: 'Tank',
-    });
-    expect(supabase.rpc).toHaveBeenCalledWith('attack_piece', expect.objectContaining({
-      p_aggressor_type_id: 2,
-      p_aggressor_piece_type: 'Tank',
-    }));
-  });
-
-  it('announces a clean volley politely and keeps the modal up until dismissed', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Tank #2']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack/ }));
-
-    // 'Done' only exists once the volley has resolved — a deterministic wait.
-    await screen.findByRole('button', { name: 'Done' });
-    const region = screen.getByRole('status');
-    expect(region).toHaveTextContent('All 2 units attacked Tank #7.');
-    expect(region).toHaveTextContent('Attacked: Troops #1, Tank #2');
-
-    // The result must not vanish on its own.
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByText('Command Corps Attack')).not.toBeInTheDocument();
-  });
-
-  it('surfaces a PARTIAL failure per unit instead of one vague error', async () => {
-    (supabase.rpc as unknown as Mock).mockImplementation((_fn: string, args: Record<string, unknown>) =>
-      args.p_aggressor_type_id === 2
-        ? Promise.resolve({ data: null, error: { message: 'Victim piece not found' } })
-        : Promise.resolve({ data: null, error: null }),
-    );
-
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Tank #2', 'Select Troops #3']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack/ }));
-
-    // Anything less than a clean volley is announced assertively.
-    // 'Done' only exists once the volley has resolved — a deterministic wait.
-    await screen.findByRole('button', { name: 'Done' });
-    const region = screen.getByRole('status');
-    expect(region).toHaveTextContent('1 of 3 units attacked Tank #7 — 2 did not.');
-    expect(region).toHaveTextContent('Attacked: Troops #1');
-    expect(region).toHaveTextContent('Tank #2 — Victim piece not found');
-    expect(region).toHaveTextContent('Troops #3 — No attacks remaining this interval');
-  });
-
-  it('reports a thrown authorization failure without losing the units that did attack', async () => {
-    (supabase.rpc as unknown as Mock).mockImplementation((_fn: string, args: Record<string, unknown>) =>
-      args.p_aggressor_type_id === 1
-        ? Promise.reject(new Error('Nations are not at war'))
-        : Promise.resolve({ data: null, error: null }),
-    );
-
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Tank #2']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack/ }));
-
-    // 'Done' only exists once the volley has resolved — a deterministic wait.
-    await screen.findByRole('button', { name: 'Done' });
-    const region = screen.getByRole('status');
-    expect(region).toHaveTextContent('1 of 2 units attacked Tank #7 — 1 did not.');
-    expect(region).toHaveTextContent('Troops #1 — Nations are not at war');
-    expect(supabase.rpc).toHaveBeenCalledTimes(2);
-  });
-
-  it('leaves the units that did not fire selected, ready to retry', async () => {
-    (supabase.rpc as unknown as Mock).mockImplementation((_fn: string, args: Record<string, unknown>) =>
-      args.p_aggressor_type_id === 2
-        ? Promise.resolve({ data: null, error: { message: 'Rejected' } })
-        : Promise.resolve({ data: null, error: null }),
-    );
-
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Tank #2']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack/ }));
-    await screen.findByRole('button', { name: 'Done' });
-    await user.click(screen.getByRole('button', { name: 'Done' }));
-
-    expect(screen.getByText('1 Selected')).toBeInTheDocument();
-    expect(screen.getByLabelText('Select Tank #2')).toBeChecked();
-    expect(screen.getByLabelText('Select Troops #1')).not.toBeChecked();
-  });
-
-  it('will not fire until a full target is given', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1']);
-    await openCorps(user);
-    expect(screen.getByRole('button', { name: /Execute Corps Attack/ })).toBeDisabled();
-
-    await user.type(screen.getByLabelText('Victim Nation ID'), 'B');
-    await user.type(screen.getByLabelText('Victim Piece Type'), 'Tank');
-    expect(screen.getByRole('button', { name: /Execute Corps Attack/ })).toBeDisabled();
-
-    await user.type(screen.getByLabelText('Victim Type ID'), '7');
-    expect(screen.getByRole('button', { name: /Execute Corps Attack/ })).toBeEnabled();
-  });
-
-  it('reports plainly when every selected unit was blocked, and sends nothing', async () => {
-    const user = userEvent.setup();
-    render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #3']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack \(0\)/ }));
-
-    // 'Done' only exists once the volley has resolved — a deterministic wait.
-    await screen.findByRole('button', { name: 'Done' });
-    const region = screen.getByRole('status');
-    expect(region).toHaveTextContent('No attack was made on Tank #7');
-    expect(region).toHaveTextContent('Troops #3 — No attacks remaining this interval');
+    await user.click(screen.getByLabelText('Select Troops #1'));
+    expect(screen.getByRole('button', { name: 'Store Selected in Base' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Attack/ })).not.toBeInTheDocument();
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
-  it('has no WCAG A/AA accessibility violations (corps modal open)', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Troops #3']);
-    await openCorps(user);
-
-    expect(await axe(container)).toHaveNoViolations();
-  });
-
-  it('has no WCAG A/AA accessibility violations (corps outcome shown)', async () => {
-    const user = userEvent.setup();
-    const { container } = render(<ActiveUnitsTable />);
-
-    await selectUnits(user, ['Select Troops #1', 'Select Troops #3']);
-    await openCorps(user);
-    await fillTarget(user);
-    await user.click(screen.getByRole('button', { name: /Execute Corps Attack/ }));
-    await screen.findByRole('button', { name: 'Done' });
-
-    expect(await axe(container)).toHaveNoViolations();
-  });
-});
-
-// The corps path must not have disturbed the one-unit-at-a-time path.
-describe('ActiveUnitsTable single-unit attack (regression)', () => {
-  it('still sends exactly one attack_piece for the unit whose menu was used', async () => {
+  it('has no Attack item in any unit\'s menu, and never reads the board', async () => {
     const user = userEvent.setup();
     render(<ActiveUnitsTable />);
 
-    await user.click(screen.getByRole('button', { name: 'Actions for Tank #2' }));
-    await user.click(screen.getByRole('menuitem', { name: /Attack Target/ }));
-
-    expect(screen.getByText('Aggressor: Tank #2')).toBeInTheDocument();
-    await user.type(screen.getByLabelText('Victim Nation ID'), 'B');
-    await user.type(screen.getByLabelText('Victim Piece Type'), 'Troops');
-    await user.type(screen.getByLabelText('Victim Type ID'), '5');
-    await user.click(screen.getByRole('button', { name: 'Execute Attack' }));
-
-    expect(supabase.rpc).toHaveBeenCalledTimes(1);
-    expect(supabase.rpc).toHaveBeenCalledWith('attack_piece', {
-      p_aggressor_nation: 'A',
-      p_victim_nation: 'B',
-      p_aggressor_type_id: 2,
-      p_aggressor_piece_type: 'Tank',
-      p_victim_type_id: 5,
-      p_victim_piece_type: 'Troops',
-    });
-    // Single attack still closes itself on success.
-    expect(screen.queryByText('Command Attack')).not.toBeInTheDocument();
+    for (const label of ['Actions for Troops #1', 'Actions for Tank #2', 'Actions for Troops #3']) {
+      await user.click(screen.getByRole('button', { name: label }));
+      expect(screen.queryByRole('menuitem', { name: /Attack|Launch/ })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
+    }
+    expect(mockLiveBoard).not.toHaveBeenCalled();
   });
 
-  it('shows the single-attack error in the modal, unchanged', async () => {
-    (supabase.rpc as unknown as Mock).mockResolvedValue({ data: null, error: { message: 'Out of range' } });
-    const user = userEvent.setup();
+  it('still shows the attacks a unit has left, read-only', () => {
     render(<ActiveUnitsTable />);
-
-    await user.click(screen.getByRole('button', { name: 'Actions for Tank #2' }));
-    await user.click(screen.getByRole('menuitem', { name: /Attack Target/ }));
-    await user.type(screen.getByLabelText('Victim Nation ID'), 'B');
-    await user.type(screen.getByLabelText('Victim Piece Type'), 'Troops');
-    await user.type(screen.getByLabelText('Victim Type ID'), '5');
-    await user.click(screen.getByRole('button', { name: 'Execute Attack' }));
-
-    expect(await screen.findByText('Out of range')).toBeInTheDocument();
-    // No corps live region should appear for a single attack.
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Attacks' })).toBeInTheDocument();
   });
 });
 
@@ -805,5 +759,21 @@ describe('ActiveUnitsTable card width', () => {
   it('fills the panel rather than shrinking to its contents', () => {
     const { container } = render(<ActiveUnitsTable />);
     expect(container.querySelector('section')).toHaveStyle({ width: '100%' });
+  });
+});
+
+// R3-9 renamed a placed unit's "Store in base" to "Deactivate" while it still called store_unit.
+// R3-10 (founder, 2026-12-16) corrected that: Deactivate is only for a unit already in a base.
+describe('ActiveUnitsTable — R3-9 rename corrected (R3-10)', () => {
+  it('a placed unit says "Store in base" again, and a selection of placed units is never "Deactivate"d', async () => {
+    const user = userEvent.setup();
+    render(<ActiveUnitsTable />);
+    await user.click(screen.getByRole('button', { name: 'Actions for Troops #1' }));
+    expect(screen.getByRole('menuitem', { name: 'Store in base' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Deactivate/ })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByLabelText('Select all: Placed on board'));
+    expect(screen.getByRole('button', { name: 'Store Selected in Base' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Deactivate/ })).not.toBeInTheDocument();
   });
 });

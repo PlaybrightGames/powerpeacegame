@@ -2,24 +2,37 @@
  * journey.ts — where a moving piece is drawn, from the journey the server stored.
  *
  * `route_unit` / `route_shipment` store the path the player chose and the stretch of the INTERVAL
- * COUNTER it runs over: `departed_interval` to `arrives_interval` (the duration is computed by the
- * client from terrain cost, because the database cannot route). The board interpolates between the
+ * COUNTER it runs over: `departed_interval` to `arrives_interval`. The board interpolates between the
  * two, so a truck is seen driving the road instead of sitting at the warehouse and teleporting on
  * arrival.
  *
  * Progress is GAME-time based (founder, 2026-11-29): the fraction of the journey's intervals
- * elapsed, spent along the route by terrain cost. Journeys used to run on the wall clock, which
- * meant they kept arriving through a pause and silently became a different number of intervals
- * whenever the host changed the pace. Measured on the counter, a pause freezes them because the
- * counter stops, and an interval is an interval however many minutes it is worth.
+ * elapsed, spent along the route by the cost each step was priced at when the route was planned
+ * (`c`, stored on every step — see {@link routeSpacing}). Journeys used to run on the wall clock,
+ * which meant they kept arriving through a pause and silently became a different number of
+ * intervals whenever the host changed the pace. Measured on the counter, a pause freezes them
+ * because the counter stops, and an interval is an interval however many minutes it is worth.
+ *
+ * WHERE A PIECE IS DRAWN IS WHERE IT IS HIT (founder, 2026-12-15, Q4: "where it's drawn at that
+ * moment"). So the placement maths here has a twin on the server — `journey_drawn_at` and friends
+ * in the B1 geometry migration (`MILITARY_GEOMETRY.md` §2) — and {@link journeyDrawnAt} is the
+ * function the two are held to by `src/lib/boardGeometry.parity.test.ts`. Change one, change both.
  *
  * Pure: no React, no three.js. The caller passes the current game time (`gameTime()`).
  */
-import type { Axial } from '../lib/hex';
+import type { Axial, PlanePoint } from '../lib/hex';
+import type { BoardFrames, DrawnCell } from '../lib/boardFrames';
+import { locateOnPath } from '../lib/travel';
+import { arcPath, arcPeak, arcPoint, arcTangent, groundDistance, noseAttitude, noseRotation } from '../lib/missileArc';
 
 export interface Journey {
   /** The route's cells on this planet, start first. */
   cells: Axial[];
+  /**
+   * How far along the route each cell lies, by the cost it was priced at — `routeSpacing` of the
+   * stored steps: 0 for the first, strictly rising. What the unit is moved along by.
+   */
+  spacing: number[];
   /** Interval-counter position the journey began at. */
   departedInterval: number;
   /** Interval-counter position it completes at. */
@@ -55,6 +68,17 @@ export interface FlightStep {
    * "it should not descend, it should be able to go directly from its elevated spot").
    */
   a?: boolean;
+  /**
+   * The route's cost so far at this step, in cells, as priced when the route was planned: 0 on the
+   * first step, strictly rising, the route's whole cost on the last (`MILITARY_GEOMETRY.md` §3).
+   *
+   * The per-step timing the founder's Q4 needs (2026-12-15: a moving piece is hit where it is
+   * drawn): step j is reached at `departed + (arrives − departed) · (c[j] − c[0]) / (c[N] − c[0])`.
+   * Before it, the board re-priced a moving route from the live map every frame, so a host repaint
+   * mid-journey moved a unit — and the server, which cannot price terrain, could not know where any
+   * unit was. A paused route keeps its absolute `c`; readers rebase on its first step.
+   */
+  c?: number;
 }
 
 interface JourneyRow {
@@ -78,6 +102,26 @@ function intervalOf(value: number | string | null | undefined): number | null {
  */
 export const SWEEP_GRACE_INTERVALS = 1;
 
+/**
+ * A route's SPACING: how far along it each step lies, by the cost stored on the steps (`c`), rebased
+ * so the first step is 0. Even spacing (0, 1, 2, …) when any step lacks a numeric `c` or the costs do
+ * not strictly rise — a route stored before steps carried costs (`MILITARY_GEOMETRY.md` E9).
+ *
+ * Mirrors the server's `journey_spacing` exactly, which is the point: both sides move a unit along
+ * its route by the same numbers, so where the board draws it is where the server finds it. The
+ * board used to re-price the route from the live map instead, which a host repaint could change
+ * mid-journey.
+ */
+export function routeSpacing(steps: readonly { c?: unknown }[]): number[] {
+  const raw: number[] = [];
+  for (let j = 0; j < steps.length; j += 1) {
+    const c = steps[j]?.c;
+    if (typeof c !== 'number' || !Number.isFinite(c) || (j > 0 && c <= raw[j - 1])) return steps.map((_, i) => i);
+    raw.push(c);
+  }
+  return raw.map((c) => c - raw[0]);
+}
+
 /** A row's journey on `planetId`, or null when there is nothing drawable to animate. */
 export function journeyOf(row: JourneyRow, planetId: string): Journey | null {
   const route = row.route;
@@ -85,13 +129,14 @@ export function journeyOf(row: JourneyRow, planetId: string): Journey | null {
   const departedInterval = intervalOf(row.departed_interval);
   const arrivesInterval = intervalOf(row.arrives_interval);
   if (departedInterval === null || arrivesInterval === null) return null;
-  // Single-planet only: a route that leaves this planet belongs to the cross-frame router, which is
-  // not wired up — skipped rather than flattened onto one tile and drawn wrong.
+  // Single-planet only: a route that leaves this planet is a FLIGHT (`crossJourneyOf`), drawn in
+  // world space — skipped here rather than flattened onto one tile and drawn wrong.
   if (route.some((s) => !s || s.p !== planetId || !Number.isInteger(s.q) || !Number.isInteger(s.r))) {
     return null;
   }
   return {
     cells: route.map((s) => ({ q: s.q, r: s.r })),
+    spacing: routeSpacing(route),
     departedInterval,
     arrivesInterval,
     fromAir: startsAirborne(route),
@@ -101,20 +146,11 @@ export function journeyOf(row: JourneyRow, planetId: string): Journey | null {
 
 /**
  * The cell a unit is DRAWN on right now — what a click on it has to match. A moving truck is drawn
- * part-way along its road, not on its committed cell. `cumulative` is the route's cost-to-reach per
- * cell (`pathCumulativeCosts`), the spacing the renderer moves it by; without it the cells are
- * treated as evenly spaced.
+ * part-way along its road, not on its committed cell: the step whose spacing is nearest how far it
+ * has got ({@link localDrawnAt}).
  */
-export function drawnCell(
-  journey: Journey,
-  committed: Axial,
-  nowInterval: number,
-  cumulative?: readonly number[] | null,
-): Axial {
-  const at = drawnIndex(journey, committed, nowInterval, cumulative);
-  if (at !== null) return journey.cells[at];
-  const place = journeyPlacement(journey, committed, nowInterval);
-  return place.moving ? journey.cells[0] : place.cell;
+export function drawnCell(journey: Journey, committed: Axial, nowInterval: number): Axial {
+  return localDrawnAt(journey, committed, nowInterval).cell;
 }
 
 /**
@@ -122,22 +158,56 @@ export function drawnCell(
  * tell the server (`pause_journey` reads the cell out of the route it already holds, so the client
  * sends how far along, never a position of its own). Null when the unit is not moving.
  */
-export function drawnIndex(
-  journey: Journey,
-  committed: Axial,
-  nowInterval: number,
-  cumulative?: readonly number[] | null,
-): number | null {
+export function drawnIndex(journey: Journey, committed: Axial, nowInterval: number): number | null {
+  return localDrawnAt(journey, committed, nowInterval).routeIndex;
+}
+
+/** Where a journey ON ONE PLANET is drawn, in that planet's own (spinning) frame. */
+export interface LocalDrawn {
+  moving: boolean;
+  /** Fraction of the trip's intervals elapsed, 0 to 1 (1 once it is not moving). */
+  progress: number;
+  /**
+   * The step it is drawn at — the one whose spacing is nearest how far it has got, ties to the
+   * LOWER step. What a click, a pause and a hit all name. Null when it is not moving.
+   */
+  routeIndex: number | null;
+  /**
+   * Where between two steps it is, while moving: `fraction` of the way (by spacing) from step
+   * `index` to step `index + 1`. A renderer draws it there; null when it is not moving.
+   */
+  segment: { index: number; fraction: number } | null;
+  /** The cell it is drawn on. */
+  cell: Axial;
+}
+
+/**
+ * Where a unit on a journey across ONE planet is drawn at `nowInterval` — the placement maths the
+ * board's moving pieces are drawn with, and the local half of {@link journeyDrawnAt}.
+ *
+ * Moving, it is `progress` of the way along the route BY SPACING (the cost each step was priced at,
+ * {@link routeSpacing}), so a truck crawls up a ridge and hurries across a plain exactly as it was
+ * priced. It is never "drawn at the start" for want of a spacing: a route without stored costs is
+ * evenly spaced, on the server too. Not moving, it is on {@link restingCell}.
+ */
+export function localDrawnAt(journey: Journey, committed: Axial, nowInterval: number): LocalDrawn {
   const place = journeyPlacement(journey, committed, nowInterval);
-  if (!place.moving) return null;
+  if (!place.moving) return { moving: false, progress: 1, routeIndex: null, segment: null, cell: place.cell };
+  const spacing = journey.spacing.length === journey.cells.length ? journey.spacing : journey.cells.map((_, i) => i);
   const last = journey.cells.length - 1;
-  const costs = cumulative && cumulative.length === journey.cells.length ? cumulative : journey.cells.map((_, i) => i);
-  const target = costs[last] * place.progress;
+  const target = spacing[last] * place.progress;
   let best = 0;
   for (let i = 1; i <= last; i += 1) {
-    if (Math.abs(costs[i] - target) < Math.abs(costs[best] - target)) best = i;
+    if (Math.abs(spacing[i] - target) < Math.abs(spacing[best] - target)) best = i;
   }
-  return best;
+  const at = locateOnPath(spacing, target);
+  return {
+    moving: true,
+    progress: place.progress,
+    routeIndex: best,
+    segment: { index: at.index, fraction: at.fraction },
+    cell: journey.cells[best],
+  };
 }
 
 export type JourneyPlacement =
@@ -166,6 +236,200 @@ export function journeyPlacement(journey: Journey, committed: Axial, nowInterval
     moving: false,
     cell: stillAtStart && sweepPending ? journey.cells[journey.cells.length - 1] : committed,
   };
+}
+
+/**
+ * Where a timed route that is no longer moving is drawn — ONE rule for a trip across a planet and
+ * a flight between planets (`MILITARY_GEOMETRY.md` C1(b)):
+ *
+ *   - its LAST step, while the row is still committed to the FIRST step (frame included) and the
+ *     arrival sweep has had less than {@link SWEEP_GRACE_INTERVALS} to commit it;
+ *   - otherwise the cell the row is committed to — where the sweep stopped it short, or where a
+ *     fully blocked unit still stands once the grace is gone.
+ *
+ * Flights used to keep drawing their destination for a whole interval even after the sweep had
+ * stopped them short somewhere else, and counted `now − arrives = 1` the other way from local trips.
+ */
+export function restingCell(
+  steps: readonly FlightStep[],
+  committed: DrawnCell,
+  arrivesInterval: number,
+  nowInterval: number,
+): DrawnCell {
+  const first = steps[0];
+  const last = steps[steps.length - 1];
+  const stillAtStart =
+    !!first && (first.p ?? null) === committed.planetId && first.q === committed.q && first.r === committed.r;
+  if (stillAtStart && last && nowInterval - arrivesInterval < SWEEP_GRACE_INTERVALS) {
+    return { planetId: last.p ?? null, q: last.q, r: last.r };
+  }
+  return committed;
+}
+
+/** How a unit row is drawn: standing (`none`), holding a paused route (`held`), or on a journey. */
+export type JourneyKind = 'none' | 'held' | 'local' | 'flight';
+
+/**
+ * Which way a row's journey is drawn — the server's `journey_kind`:
+ *   - `local`: a timed route whose every step is on the row's planet, drawn on that planet;
+ *   - `flight`: a timed route that leaves it (or starts out in open space), drawn in world space;
+ *   - `held`: a route with no clock — paused (`pause_journey`), drawn standing on its first step;
+ *   - `none`: anything else, drawn standing on its committed cell.
+ */
+export function journeyKind(row: JourneyRow, planetId: string | null): JourneyKind {
+  if (planetId !== null && journeyOf(row, planetId)) return 'local';
+  if (crossJourneyOf(row, planetId)) return 'flight';
+  if (heldRoute(row)) return 'held';
+  return 'none';
+}
+
+/** Where a unit row is drawn at a moment — and therefore where it is hit (Q4). */
+export interface JourneyDrawn {
+  kind: JourneyKind;
+  moving: boolean;
+  /** Fraction of the trip elapsed; 1 once a timed route has stopped moving; null with no timed route. */
+  progress: number | null;
+  /** The route step it is drawn at, for a trip across one planet while moving; null otherwise. */
+  routeIndex: number | null;
+  /** World XZ it is drawn at. */
+  x: number;
+  z: number;
+  /** The cell it is drawn on — null only for a flight passing over no cell at all. */
+  cell: DrawnCell | null;
+}
+
+/**
+ * Where a unit row is drawn at game time `t`, in WORLD terms — the one function the server's
+ * `journey_drawn_at` is held to (`boardGeometry.parity.test.ts`), and what combat measures by.
+ *
+ * Built from the same pieces the board draws with, so it cannot disagree with the screen:
+ *   - a trip across one planet: {@link localDrawnAt}, then turned into the world with the planet;
+ *   - a flight: the straight line of {@link flightPosition} between its first step AS IT STOOD AT
+ *     DEPARTURE and its last AS IT STANDS NOW, and the cell under that point;
+ *   - stopped: {@link restingCell}; held or standing: the committed cell.
+ */
+export function journeyDrawnAt(
+  row: JourneyRow,
+  committed: DrawnCell,
+  t: number,
+  frames: Pick<BoardFrames, 'hexXZ' | 'planetToWorld' | 'cellXZ' | 'cellUnder'>,
+): JourneyDrawn {
+  const kind = journeyKind(row, committed.planetId);
+  const place = (cell: DrawnCell, progress: number | null): JourneyDrawn => {
+    const at = frames.cellXZ(cell.planetId, cell.q, cell.r, t);
+    return { kind, moving: false, progress, routeIndex: null, x: at.x, z: at.z, cell };
+  };
+
+  if (kind === 'local' && committed.planetId !== null) {
+    const journey = journeyOf(row, committed.planetId) as Journey;
+    const drawn = localDrawnAt(journey, committed, t);
+    if (!drawn.moving || !drawn.segment) {
+      return place(restingCell(row.route as FlightStep[], committed, journey.arrivesInterval, t), 1);
+    }
+    const last = journey.cells.length - 1;
+    const a = journey.cells[drawn.segment.index];
+    const b = journey.cells[Math.min(drawn.segment.index + 1, last)];
+    const pa = frames.hexXZ(a.q, a.r);
+    const pb = frames.hexXZ(b.q, b.r);
+    const local: PlanePoint = {
+      x: pa.x + (pb.x - pa.x) * drawn.segment.fraction,
+      z: pa.z + (pb.z - pa.z) * drawn.segment.fraction,
+    };
+    const w = frames.planetToWorld(committed.planetId, local, t);
+    return {
+      kind,
+      moving: true,
+      progress: drawn.progress,
+      routeIndex: drawn.routeIndex,
+      x: w.x,
+      z: w.z,
+      cell: { planetId: committed.planetId, q: journey.cells[drawn.routeIndex ?? 0].q, r: journey.cells[drawn.routeIndex ?? 0].r },
+    };
+  }
+
+  if (kind === 'flight') {
+    const flight = crossJourneyOf(row, committed.planetId) as CrossJourney;
+    const span = flight.arrivesInterval - flight.departedInterval;
+    if (!(span > 0 && t < flight.arrivesInterval)) {
+      return place(restingCell(flight.steps, committed, flight.arrivesInterval, t), 1);
+    }
+    const progress = flightProgress(flight, t);
+    const first = flight.steps[0];
+    const { from, to } = flightEnds(flight, t, (step, at) => {
+      const p = frames.cellXZ(step.p ?? null, step.q, step.r, at);
+      return [p.x, 0, p.z];
+    });
+    const x = from[0] + (to[0] - from[0]) * progress;
+    const z = from[2] + (to[2] - from[2]) * progress;
+    const cell = progress <= 0 ? { planetId: first.p ?? null, q: first.q, r: first.r } : frames.cellUnder({ x, z }, t);
+    return { kind, moving: true, progress, routeIndex: null, x, z, cell };
+  }
+
+  return place(committed, null);
+}
+
+/** How near where a flight is drawn a step must be to count as reached — the server's 4 cells (B2). */
+export const FLIGHT_STEP_WINDOW_CELLS = 4;
+
+/**
+ * The steps of its route a MOVING unit has really reached at game time `t` — the only steps a
+ * re-route may start from and a pause may stop at. The server's `journey_steps_reached`, which
+ * refuses any other (review 2026-12-15: the step AFTER the drawn one used to count, and since a
+ * re-route sets off again at once, re-routing over and over walked a unit forward for free; a pause
+ * on any step at all was a teleport):
+ *
+ *   - across one planet: the last step it has PASSED by spacing (cost so far at or below how far it
+ *     has got) and the one before it — the second only so a board whose clock is a moment behind the
+ *     server's is not refused. `[0]` while it has passed none;
+ *   - a flight: every step but the destination that it could ALREADY have flown to — no farther, in
+ *     a straight line, from where it set off (its first step as that stood at departure) than the
+ *     craft is now — within {@link FLIGHT_STEP_WINDOW_CELLS} of where it is drawn. `[0]` when none
+ *     qualifies: going back to where it left.
+ *
+ * Null when the unit is not moving. Ascending.
+ */
+export function journeyStepsReached(
+  row: JourneyRow,
+  committed: DrawnCell,
+  t: number,
+  frames: Pick<BoardFrames, 'hexXZ' | 'planetToWorld' | 'cellXZ' | 'cellUnder' | 'cellSpan'>,
+): number[] | null {
+  const drawn = journeyDrawnAt(row, committed, t, frames);
+  if (!drawn.moving) return null;
+  const route = row.route as readonly FlightStep[];
+  const last = route.length - 1;
+
+  if (drawn.kind === 'local') {
+    const spacing = routeSpacing(route);
+    const target = spacing[last] * (drawn.progress ?? 0);
+    let floor = 0;
+    while (floor < last && spacing[floor + 1] <= target) floor += 1;
+    return floor > 0 ? [floor - 1, floor] : [0];
+  }
+
+  const departed = intervalOf(row.departed_interval) ?? t;
+  const a = frames.cellXZ(route[0].p ?? null, route[0].q, route[0].r, departed);
+  const cells = (p: PlanePoint, q: PlanePoint) => Math.sqrt((q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z)) / frames.cellSpan;
+  const here = { x: drawn.x, z: drawn.z };
+  const reach = cells(a, here);
+  const out: number[] = [];
+  for (let k = 0; k < last; k += 1) {
+    const w = frames.cellXZ(route[k].p ?? null, route[k].q, route[k].r, t);
+    if (cells(a, w) <= reach + 1e-9 && cells(here, w) <= FLIGHT_STEP_WINDOW_CELLS) out.push(k);
+  }
+  return out.length > 0 ? out : [0];
+}
+
+/**
+ * The step of `allowed` nearest `preferred` (ties to the lower) — how the board picks, among the
+ * steps a unit has really reached ({@link journeyStepsReached}), the one nearest where it is drawn.
+ */
+export function nearestAllowedStep(allowed: readonly number[], preferred: number): number {
+  let best = allowed[0] ?? 0;
+  for (const k of allowed) {
+    if (Math.abs(k - preferred) < Math.abs(best - preferred) || (Math.abs(k - preferred) === Math.abs(best - preferred) && k < best)) best = k;
+  }
+  return best;
 }
 
 /**
@@ -406,4 +670,168 @@ export function flightPath(
     ]);
   }
   return out;
+}
+
+/**
+ * The fields of a `missile_strikes` row a missile in the air is drawn from (migration B3). A
+ * STRIKE flies at its target cell; an INTERCEPT flies at the fixed point where it meets the strike
+ * it was fired at. Postgres `numeric` arrives as a string over the wire.
+ */
+export interface MissileFlightFields {
+  kind: 'strike' | 'intercept' | string;
+  /** Where it was launched from: its host's drawn spot at the moment of launch, fixed for good. */
+  from_x: number;
+  from_z: number;
+  launched_interval: number | string;
+  /** A strike: when it lands. */
+  impact_interval?: number | string | null;
+  /** An intercept: when it meets the strike, and where. */
+  meet_interval?: number | string | null;
+  meet_x?: number | null;
+  meet_z?: number | null;
+  /** A strike's target cell; `planet_id` null = a cell of open space. */
+  planet_id?: string | null;
+  q?: number | null;
+  r?: number | null;
+  /** A strike's level (R3-7): an AIR strike ends at sky height, not on the ground tile. */
+  level?: 'ground' | 'air' | null;
+}
+
+/**
+ * How far above its target cell a strike's arc ENDS (R3-7): `airY` — the sky height the flyers
+ * share — for a strike at the air above a planet cell; 0 for the ground, an intercept, and open
+ * space (where flyers are drawn on the plane itself).
+ */
+export function strikeEndLift(row: Pick<MissileFlightFields, 'kind' | 'level' | 'planet_id'>, airY: number): number {
+  return row.kind === 'strike' && row.level === 'air' && row.planet_id != null ? airY : 0;
+}
+
+/** A missile in the air as a flight: the steps and clock `flightPosition` draws it with. */
+export interface MissileFlight {
+  journey: CrossJourney;
+  /** Where each of its two steps is at a game time: the launch point never moves; see {@link missileFlight}. */
+  pointAt: PointAt;
+}
+
+/**
+ * A missile in the air as a {@link CrossJourney}, ready for {@link flightPosition} and
+ * {@link flightPath} (`MILITARY_GEOMETRY.md` C5).
+ *
+ * The flight model the founder ruled on for every flyer (2026-11-29), with one difference: its
+ * first end is not a cell but the FIXED point it was launched from — a host can keep moving after
+ * it fires, and the missile does not follow it. So the returned `pointAt` answers that point for
+ * the first step and defers to `basePointAt` (the board's own cell → world mapping) for the rest:
+ *   - a STRIKE flies at its target cell AS IT TURNS, read live, and lands on it at `impact_interval`;
+ *   - an INTERCEPT flies at the meeting point, which does not move, and reaches it at `meet_interval`.
+ *
+ * Never draw a missile through `journeyOf`/`MovingPiece`, even at a target on its own planet: the
+ * local model would put it about two cells elsewhere and land it at a different time (TV19).
+ *
+ * `launchY` is the height the launch point is drawn at (the host's height, say); the meeting point
+ * of an intercept is drawn at `meetY`; a strike's target is drawn `endY` above its cell (an air
+ * strike: {@link strikeEndLift}). All are pictures only — no rule reads a height.
+ * Null for a row that cannot be drawn: no clock, no target.
+ */
+export function missileFlight(
+  row: MissileFlightFields,
+  basePointAt: PointAt,
+  launchY = 0,
+  meetY = launchY,
+  endY = 0,
+): MissileFlight | null {
+  const launched = intervalOf(row.launched_interval);
+  if (launched === null || !Number.isFinite(row.from_x) || !Number.isFinite(row.from_z)) return null;
+  // Step 0 is a marker, not a cell: `pointAt` recognises it by identity and answers the fixed point.
+  const launch: FlightStep = { p: null, q: 0, r: 0, a: true };
+  if (row.kind === 'intercept') {
+    const meetAt = intervalOf(row.meet_interval);
+    if (meetAt === null || typeof row.meet_x !== 'number' || typeof row.meet_z !== 'number') return null;
+    const meetX = row.meet_x;
+    const meetZ = row.meet_z;
+    const meet: FlightStep = { p: null, q: 0, r: 0, a: true };
+    return {
+      journey: { steps: [launch, meet], departedInterval: launched, arrivesInterval: meetAt },
+      pointAt: (step, at) =>
+        step === launch ? [row.from_x, launchY, row.from_z] : step === meet ? [meetX, meetY, meetZ] : basePointAt(step, at),
+    };
+  }
+  const impact = intervalOf(row.impact_interval);
+  if (impact === null || !Number.isInteger(row.q) || !Number.isInteger(row.r)) return null;
+  const target: FlightStep = { p: row.planet_id ?? null, q: row.q as number, r: row.r as number };
+  return {
+    journey: { steps: [launch, target], departedInterval: launched, arrivesInterval: impact },
+    pointAt: (step, at) => {
+      if (step === launch) return [row.from_x, launchY, row.from_z];
+      const p = basePointAt(step, at);
+      return endY === 0 ? p : [p[0], p[1] + endY, p[2]];
+    },
+  };
+}
+
+/**
+ * Where a missile in the air is at game time `t`, in world XZ — the server's `missile_xz_at` (for
+ * a strike), and the meeting line for an intercept. What interception and the "incoming" panel
+ * measure by; drawing goes through {@link missileFlight} so it adds the height.
+ * Null for a row that cannot be drawn.
+ */
+export function missileXZAt(
+  row: MissileFlightFields,
+  t: number,
+  frames: Pick<BoardFrames, 'cellXZ'>,
+): PlanePoint | null {
+  const flight = missileFlight(row, (step, at) => {
+    const p = frames.cellXZ(step.p ?? null, step.q, step.r, at);
+    return [p.x, 0, p.z];
+  });
+  if (!flight) return null;
+  const f = flightProgress(flight.journey, t);
+  const { from, to } = flightEnds(flight.journey, t, flight.pointAt);
+  return { x: from[0] + (to[0] - from[0]) * f, z: from[2] + (to[2] - from[2]) * f };
+}
+
+/**
+ * A missile in the air as it is DRAWN (founder, round 3 — R3-4): on a smooth parabola-like arc over
+ * its straight ground track, nose along the arc's tangent — climbing on the way up, level at the
+ * top, diving on the way down. The ground track is {@link flightEnds} exactly as
+ * {@link flightPosition} draws it (the launch point fixed, the target read live as its planet
+ * turns), so where it is in XZ is unchanged and still the server's (`missileXZAt`); the arc
+ * (`src/lib/missileArc.ts`) only lifts it, and is 0 at both ends so it leaves the launch point and
+ * lands on the target. `rotation` is the model's Euler angles, order 'YXZ', for art whose nose is +Y.
+ */
+export function missileArcAt(
+  flight: MissileFlight,
+  nowInterval: number,
+): { position: WorldPoint; rotation: { x: number; y: number }; pitch: number; arrived: boolean } {
+  const s = flightProgress(flight.journey, nowInterval);
+  const { from, to } = flightEnds(flight.journey, nowInterval, flight.pointAt);
+  const peak = arcPeak(groundDistance(from, to));
+  const tangent = arcTangent(from, to, s, peak);
+  return {
+    position: arcPoint(from, to, s, peak),
+    rotation: noseRotation(tangent),
+    pitch: noseAttitude(tangent).pitch,
+    arrived: s >= 1,
+  };
+}
+
+/**
+ * The rest of a missile's arc, as world points — the dashed line ahead of it. Every sample is the
+ * expression that places the missile ({@link missileArcAt}), so the missile is always on its line.
+ * Empty once it has arrived.
+ */
+export function missileArcPath(flight: MissileFlight, nowInterval: number, samples: number): WorldPoint[] {
+  const s = flightProgress(flight.journey, nowInterval);
+  const { from, to } = flightEnds(flight.journey, nowInterval, flight.pointAt);
+  return arcPath(from, to, s, arcPeak(groundDistance(from, to)), samples);
+}
+
+/**
+ * How high a STRIKE is drawn at game time `t` — where an interceptor fired at it must be drawn
+ * meeting it (pass it as `missileFlight`'s `meetY`), so the two arcs touch in mid-air instead of
+ * the interceptor arriving on the ground under it. Null for a row that is not a drawable strike.
+ */
+export function strikeDrawnHeightAt(row: MissileFlightFields, t: number, basePointAt: PointAt, endY = 0): number | null {
+  if (row.kind !== 'strike') return null;
+  const flight = missileFlight(row, basePointAt, 0, 0, endY);
+  return flight ? missileArcAt(flight, t).position[1] : null;
 }

@@ -58,7 +58,7 @@ function makeQuery(table: string) {
   const failure = { data: null, error: { message: `${table} is unavailable` } };
   const result = failTables.has(table) ? failure : { data: rows, error: null };
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'or', 'order', 'limit', 'lt', 'update', 'insert']) {
+  for (const m of ['select', 'eq', 'or', 'order', 'limit', 'lt', 'gte', 'update', 'insert']) {
     q[m] = (...args: unknown[]) => {
       calls.push({ table, method: m, args });
       return q;
@@ -250,6 +250,31 @@ describe('static lookup tables', () => {
     expect(readsOf('facility_types')).toBe(1);
     expect(readsOf('unit_types')).toBe(1);
     expect(readsOf('event_types')).toBe(1);
+  });
+
+  it('reads hosting_compat — the military rider rules — once, with the other lookup tables', async () => {
+    await mountAndSettle();
+    expect(readsOf('hosting_compat')).toBe(1);
+    await fireAndSettle(() => handlers[0](), 400);
+    // Written only by migrations: a refetch must not pay for it again.
+    expect(readsOf('hosting_compat')).toBe(1);
+    expect(subscribedTables).not.toContain('hosting_compat');
+  });
+
+  it('hands hosting_compat rows to consumers as hostingCompat', async () => {
+    const row = { rider_type: 'ICBM', host_type: 'Launcher', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' };
+    tableRows = { ...tableRows, hosting_compat: [row] };
+    function Reader() {
+      return <output data-testid="compat">{JSON.stringify(useGameData().hostingCompat)}</output>;
+    }
+    await act(async () => {
+      render(
+        <GameProvider>
+          <Reader />
+        </GameProvider>,
+      );
+    });
+    await vi.waitFor(() => expect(JSON.parse(screen.getByTestId('compat').textContent ?? '[]')).toEqual([row]));
   });
 
   it('does not subscribe to event_types, which has no writer', async () => {
@@ -620,6 +645,8 @@ describe('demand-gated reads', () => {
     expect(reads).not.toContain('game_feed');
     expect(reads).not.toContain('board_pieces');
     expect(reads).not.toContain('world_shipments');
+    expect(reads).not.toContain('missile_strikes');
+    expect(reads).not.toContain('board_hits');
   });
 
   it('reads them when a mounted surface declares it is showing them', async () => {
@@ -628,6 +655,8 @@ describe('demand-gated reads', () => {
     expect(reads).toContain('game_feed');
     expect(reads).toContain('board_pieces');
     expect(reads).toContain('world_shipments');
+    expect(reads).toContain('missile_strikes');
+    expect(reads).toContain('board_hits');
   });
 
   it('keeps skipping them on a later refetch, not just the first', async () => {
@@ -643,6 +672,8 @@ describe('demand-gated reads', () => {
     expect(fullFetches()).toBe(1);
     expect(reads).not.toContain('game_feed');
     expect(reads).not.toContain('board_pieces');
+    expect(reads).not.toContain('missile_strikes');
+    expect(reads).not.toContain('board_hits');
   });
 
   // A skipped read must leave the held rows ALONE. Applying an empty page instead would blank a

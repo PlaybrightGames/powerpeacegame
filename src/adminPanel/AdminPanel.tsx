@@ -7,12 +7,15 @@ import { clockStalledBy } from '../lib/interval';
 import { chosenColorsFrom } from '../lib/nationPalette';
 import type { HostChange } from '../lib/adminAdjust';
 import { GameStatus } from '../dashboard/standings/GameStatus';
-import { fetchChangeLog, fetchNationOverview, type NationOverview } from './adminApi';
+import { fetchChangeLog, fetchNationOverview, type AdminPiece, type NationOverview } from './adminApi';
 import { StatusLine, type AdminStatus } from './adminUi';
+import type { PieceRef } from './disputes';
+import { useDisputes } from './useDisputes';
 import { useMeasuredWidth } from './useMeasuredWidth';
+import { DisputedAttacks } from './sections/DisputedAttacks';
 import { GameSection } from './sections/GameSection';
 import { MakeChange } from './sections/MakeChange';
-import { NationWindow } from './sections/NationWindow';
+import { NationWindow, type NationWindowTab } from './sections/NationWindow';
 import { NationsPanel } from './sections/NationsPanel';
 import { RunSheet } from './sections/RunSheet';
 import './adminPanel.css';
@@ -26,7 +29,7 @@ import './adminPanel.css';
  * tiles (the GameStatus component itself), the economy page's cards, inputs and pop-ups.
  *
  *   Game      — the game's run state (green playing / red paused), Advance, the clock, Make a change,
- *               alerts, what changed; nations on the right
+ *               alerts, what changed, disputed attacks; nations on the right
  *   Settings  — interval length, planet spin, restart
  *   a nation  — click its row: a window with everything about it (incl. switching it on/off)
  *
@@ -39,8 +42,18 @@ type Tab = 'interval' | 'nations' | 'game';
 /** Below this, the nations column becomes its own tab instead of a squeezed column. */
 const TWO_COLUMN_MIN_PX = 960;
 
+/** Before the disputes are read: no nation's pieces. */
+const NO_PIECES: ReadonlyMap<string, readonly AdminPiece[]> = new Map();
+
+/** The nation window that is open: which nation, and where it opens (a dispute opens the piece hit). */
+interface OpenNation {
+  id: string;
+  tab?: NationWindowTab;
+  piece?: PieceRef | null;
+}
+
 function AdminPanelContent() {
-  const { gameState, notifications, unitTypes, facilityTypes, planets, refresh } = useGameData();
+  const { gameState, notifications, unitTypes, facilityTypes, hostingCompat, planets, refresh } = useGameData();
   const navigate = useNavigate();
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [tab, setTab] = useState<Tab>('interval');
@@ -49,7 +62,7 @@ function AdminPanelContent() {
   const [nations, setNations] = useState<NationOverview[] | null>(null);
   const [changes, setChanges] = useState<HostChange[] | null>(null);
   const [changesError, setChangesError] = useState<string | null>(null);
-  const [openNation, setOpenNation] = useState<string | null>(null);
+  const [openNation, setOpenNation] = useState<OpenNation | null>(null);
   // Where focus was when the nation window opened, so closing it puts the host back there.
   const openerRef = useRef<HTMLElement | null>(null);
   const [width, rootRef] = useMeasuredWidth();
@@ -124,10 +137,32 @@ function AdminPanelContent() {
     };
   }, [isAdmin, cycle, interval, applyChanges]);
 
-  /** After any change: nations (treasury, points, playing, colour), the log, and the game's data. */
+  // ── Disputed attacks (founder, Q2: damage lands at once; the victim may dispute it) ──
+  // Re-read when a host alert arrives (a dispute alerts the host) — keyed on the alerts' ids, so a
+  // refetch that brings nothing new does not re-read them.
+  const alertKey = useMemo(
+    () =>
+      notifications
+        .filter((n) => n.is_admin === true)
+        .map((n) => n.id)
+        .join(','),
+    [notifications],
+  );
+  const { view: disputes, error: disputesError, reload: reloadDisputes } = useDisputes(isAdmin === true, alertKey);
+
+  /**
+   * After any change: nations (treasury, points, playing, colour), the log, the game's data, and the
+   * disputes (a piece hit may just have had its health put back).
+   */
   const afterChange = useCallback(async () => {
-    await Promise.all([reloadNations(), reloadChanges(), refresh()]);
-  }, [reloadNations, reloadChanges, refresh]);
+    await Promise.all([reloadNations(), reloadChanges(), refresh(), reloadDisputes()]);
+  }, [reloadNations, reloadChanges, refresh, reloadDisputes]);
+
+  /** Open a nation's window, remembering where focus was so closing it puts the host back there. */
+  const openNationWindow = useCallback((next: OpenNation) => {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setOpenNation(next);
+  }, []);
 
   const chosen = useMemo(
     () => chosenColorsFrom((nations ?? []).map((n) => ({ id: n.id, piece_color: n.piece_color }))),
@@ -189,7 +224,7 @@ function AdminPanelContent() {
   const alerts = notifications
     .filter((n) => !n.is_resolved && n.is_admin === true)
     .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
-  const windowNation = openNation ? (nations?.find((n) => n.id === openNation) ?? null) : null;
+  const windowNation = openNation ? (nations?.find((n) => n.id === openNation.id) ?? null) : null;
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'interval', label: 'Game' },
@@ -201,10 +236,7 @@ function AdminPanelContent() {
     <NationsPanel
       nations={nations}
       chosen={chosen}
-      onOpen={(nationId) => {
-        openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-        setOpenNation(nationId);
-      }}
+      onOpen={(nationId) => openNationWindow({ id: nationId })}
     />
   );
 
@@ -272,10 +304,19 @@ function AdminPanelContent() {
                   nations={nations}
                   unitTypes={unitTypes}
                   facilityTypes={facilityTypes}
+                  hostingCompat={hostingCompat}
                   report={report}
                   onChanged={afterChange}
                 />
                 <RunSheet alerts={alerts} changes={changes} changesError={changesError} report={report} onDismissed={refresh} />
+                <DisputedAttacks
+                  disputes={disputes?.disputes ?? null}
+                  piecesByNation={disputes?.piecesByNation ?? NO_PIECES}
+                  error={disputesError}
+                  onOpenNation={(nationId, piece) =>
+                    openNationWindow(piece ? { id: nationId, tab: 'pieces', piece } : { id: nationId })
+                  }
+                />
               </>
             )}
 
@@ -293,6 +334,8 @@ function AdminPanelContent() {
       {windowNation && (
         <NationWindow
           nation={windowNation}
+          initialTab={openNation?.tab}
+          focusPiece={openNation?.piece ?? null}
           chosen={chosen}
           unitTypes={unitTypes}
           facilityTypes={facilityTypes}

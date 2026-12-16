@@ -105,6 +105,95 @@ describe('ContractPropose', () => {
   });
 });
 
+// REGRESSION (review of Phase A): the pickers listed every piece, and apply_ownership_transfer
+// refuses some of them (D12) — so a player could propose a deal that fails the moment it is
+// accepted. A unit goes only on the board or not placed yet; a base holding stored units goes nowhere.
+describe('ContractPropose — only pieces that can change hands', () => {
+  const optionTexts = (label: string) =>
+    [...(screen.getByLabelText(label) as HTMLSelectElement).options].map((o) => o.textContent);
+
+  beforeEach(() => {
+    mockUseGameData.mockReturnValue({
+      nationId: 'A',
+      facilities: [
+        { global_id: 9001, facility_type: 'Depot', type_id: 1 },
+        { global_id: 9002, facility_type: 'Military Base', type_id: 1 }, // holds Tank #3
+        { global_id: 9003, facility_type: 'Military Base', type_id: 2 }, // empty
+      ],
+      units: [
+        { global_id: 8001, unit_type: 'Truck', type_id: 1, q: 4, inactive_facility: null, hosting: null, is_active: true },
+        { global_id: 8002, unit_type: 'Truck', type_id: 2, q: null, inactive_facility: null, hosting: null, is_active: true },
+        { global_id: 8003, unit_type: 'Tank', type_id: 3, q: null, inactive_facility: 9002, hosting: null, is_active: true },
+        { global_id: 8004, unit_type: 'Tank', type_id: 4, q: null, inactive_facility: 9002, hosting: null, is_active: false },
+        { global_id: 8005, unit_type: 'Cruise Missile', type_id: 5, q: null, inactive_facility: null, hosting: 'attachment', is_active: true },
+        { global_id: 8006, unit_type: 'ICBM', type_id: 6, q: null, inactive_facility: null, hosting: 'cargo', is_active: true },
+      ],
+    });
+  });
+
+  it('gives only units on the board or not placed yet, and says how many are left out', async () => {
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    fireEvent.change(screen.getByLabelText('Piece type'), { target: { value: 'unit' } });
+    expect(optionTexts('Piece to sell or gift')).toEqual(['Select…', 'Truck #1', 'Truck #2']);
+    expect(screen.getByLabelText('Piece to sell or gift')).toHaveAccessibleDescription(
+      '4 not listed: a unit in a Military Base, attached to another piece or aboard a carrier cannot change hands on its own.',
+    );
+  });
+
+  // Founder, 2026-12-16 (R2-7): a group of Troops is one piece, named with its size.
+  it('names a group of Troops with its size', async () => {
+    mockUseGameData.mockReturnValue({
+      nationId: 'A',
+      facilities: [],
+      units: [{ global_id: 8010, unit_type: 'Troops', type_id: 3, group_size: 4, q: 2, inactive_facility: null, hosting: null, is_active: true }],
+    });
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    fireEvent.change(screen.getByLabelText('Piece type'), { target: { value: 'unit' } });
+    expect(optionTexts('Piece to sell or gift')).toEqual(['Select…', 'Troops #3 ×4']);
+  });
+
+  it('gives no base that still holds stored units', async () => {
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    expect(optionTexts('Piece to sell or gift')).toEqual(['Select…', 'Depot #1', 'Military Base #2']);
+    expect(screen.getByLabelText('Piece to sell or gift')).toHaveAccessibleDescription(
+      '1 not listed: a Military Base cannot change hands while it holds stored units.',
+    );
+  });
+
+  it('loans no base that still holds stored units', async () => {
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'loan' } });
+    expect(optionTexts('Facility to loan')).toEqual(['Select…', 'Depot #1', 'Military Base #2']);
+    expect(screen.getByLabelText('Facility to loan')).toHaveAccessibleDescription(
+      '1 not listed: a Military Base cannot be loaned while it holds stored units.',
+    );
+  });
+
+  it('says nothing when nothing is left out', async () => {
+    mockUseGameData.mockReturnValue({
+      nationId: 'A',
+      facilities: [{ global_id: 9001, facility_type: 'Depot', type_id: 1 }],
+      units: [{ global_id: 8001, unit_type: 'Truck', type_id: 1, q: 4, inactive_facility: null, hosting: null, is_active: true }],
+    });
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    expect(screen.queryByText(/not listed/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Piece to sell or gift')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('has no axe violations with pieces left out, on either picker', async () => {
+    const { container } = render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    expect(await axe(container)).toHaveNoViolations();
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'loan' } });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
 // A player cannot be offered a deal the game cannot then honour: adjacency-link trading has no UI,
 // so the template that extends it must not appear in the picker. Guards the 2026-12-12 removal
 // against someone re-adding the option without building the feature. See DEFERRED_TODO.md.

@@ -66,3 +66,21 @@ describe('unit names', () => {
     expect(unitNameWithType({ unit_type: 'Tank', type_id: 2, custom_name: null })).toBe('Tank #2');
   });
 });
+
+// Founder, 2026-12-16 (R2-7): a group of Troops or Space Fighters is one piece, and its label says
+// how many — "Troops #3 ×4" — everywhere units are listed.
+describe('unit names of a group', () => {
+  it('reads "Troops #3 ×4" for a group, and leaves a single unit as it was', () => {
+    expect(unitTypeLabel({ unit_type: 'Troops', type_id: 3, group_size: 4 })).toBe('Troops #3 ×4');
+    expect(unitName({ unit_type: 'Troops', type_id: 3, custom_name: null, group_size: 4 })).toBe('Troops #3 ×4');
+    expect(unitName({ unit_type: 'Troops', type_id: 3, custom_name: null, group_size: 1 })).toBe('Troops #3');
+    expect(unitName({ unit_type: 'Troops', type_id: 3, custom_name: null })).toBe('Troops #3');
+  });
+
+  it('keeps a named group’s size beside its name', () => {
+    expect(unitName({ unit_type: 'Troops', type_id: 3, custom_name: 'Old Guard', group_size: 4 })).toBe('Old Guard ×4');
+    expect(unitNameWithType({ unit_type: 'Troops', type_id: 3, custom_name: 'Old Guard', group_size: 4 })).toBe(
+      'Old Guard (Troops #3 ×4)',
+    );
+  });
+});

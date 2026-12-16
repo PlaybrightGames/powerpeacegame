@@ -203,6 +203,19 @@ describe('FacilityTable ordering', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 
+  it('shows each facility’s full health from facility_types.max_health', () => {
+    // Regression: the card hard-coded 300 for a base while the database gave one 50. The type row
+    // is the truth; a type with no max_health uses the facilities.health default (50).
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      facilities: [{ ...facility('Military Base', 7), health: 280 }, facility('Iron Mine', 6)],
+      facilityTypes: facilityTypes.map(t => (t.facility_type === 'Military Base' ? { ...t, max_health: 300 } : t)),
+    });
+    render(<FacilityTable />);
+    expect(screen.getByText('280 / 300 HP')).toBeInTheDocument();
+    expect(screen.getByText('50 / 50 HP')).toBeInTheDocument();
+  });
+
   it('still lets the player search facilities', () => {
     render(<FacilityTable />);
     expect(screen.getByLabelText('Search facilities')).toBeInTheDocument();

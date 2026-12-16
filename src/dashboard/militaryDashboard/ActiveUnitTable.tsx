@@ -4,248 +4,87 @@ import { Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import { facilityNameWithType, unitName, unitNameWithType, unitTypeLabel } from '../../lib/pieceNames';
+import { UNIT_STATE_LABEL, isRiderType, unitState } from '../../lib/militaryState';
+import { groupSizeOf, groupSuffix, pooledMaxHealth, readyLabel } from '../../lib/unitGroups';
 import { RenamePieceDialog } from '../RenamePieceDialog';
 import { UnitStatList } from './UnitStatList';
-
-
-/** `toggle_unit` only accepts a facility of exactly this type as a demobilization target. */
-const MILITARY_BASE_TYPE = 'Military Base';
+import { ActionStatusLine } from './ActionStatusLine';
+import {
+  STORE_NEEDS_NEARBY_BASE,
+  activeUnitSections,
+  attachedRiders,
+  bulkStoreBaseChoices,
+  canGoToBase,
+  isShippingUnit,
+  riderSummary,
+  storeBaseChoices,
+  storeBlockedReason,
+  storeEach,
+  type ActionStatus,
+  type StoreOutcome,
+} from './militaryRoster';
 
 const TYPE_COLORS: Record<string, string> = {
   Troops: '#4caf50', 
   Tank: '#e53935'
 };
 
-// Helper to check for "High Stakes" units
-const isStrategicUnit = (type: string) => 
-  ['Cruise Missile', 'ICBM', 'Nuclear Warhead'].includes(type);
-
 const getHealthColor = (pct: number): string =>
   pct >= 70 ? '#03da3c' : pct >= 35 ? '#ffb300' : '#cf6679';
 
-/* ─────────────────────────── Corps attack (multiselect) ───────────────────────
- * Playtest: "Multiselect: group units into corps, which can all attack a target
- * at once."
- *
- * There is NO batch RPC. `attack_piece` is per aggressor:
- *   attack_piece(p_aggressor_nation, p_victim_nation, p_aggressor_type_id,
- *                p_aggressor_piece_type, p_victim_type_id, p_victim_piece_type)
- * so a corps attack is N separate calls, and PARTIAL SUCCESS IS THE NORMAL CASE:
- * a unit may be out of attacks, the target may die halfway through the volley,
- * and `attack_piece` RAISES on an authorization failure (it does not return a
- * status string) so a single call can blow up on its own.
- *
- * Consequences baked into the code below:
- *   - the volley never aborts on the first failure — every unit is attempted;
- *   - nothing is fired-and-forgotten — every unit ends with a recorded outcome;
- *   - the player is shown how many attacked and exactly which ones did not, and
- *     why, before the modal can be dismissed.
- *
- * The logic is pure / dependency-injected so it is unit-testable without
- * rendering the table or touching Supabase.
- * ───────────────────────────────────────────────────────────────────────────── */
-
-/** The only unit fields the corps logic needs — keeps it testable with plain objects. */
-export interface CorpsUnit {
-  global_id: number;
-  type_id: number;
-  unit_type: string;
-  nation_id: string;
-  is_active?: boolean;
-  attacks_remaining?: number | null;
-}
-
-export type CorpsAttackStatus =
-  /** the RPC accepted the attack */
-  | 'attacked'
-  /** never sent — the unit could not attack in the first place */
-  | 'blocked'
-  /** sent, and the server rejected it or threw */
-  | 'failed';
-
-export interface CorpsAttackOutcome {
-  globalId: number;
-  label: string;
-  status: CorpsAttackStatus;
-  reason?: string;
-}
-
-export interface CorpsAttackSummary {
-  total: number;
-  attacked: number;
-  blocked: number;
-  failed: number;
-  /** 'success' = every unit attacked; 'partial' = some did; 'none' = none did. */
-  severity: 'success' | 'partial' | 'none';
-  headline: string;
-  attackedLabels: string[];
-  /** One "<unit> — <why>" line per unit that did NOT attack. */
-  problems: string[];
-  /** Units that did not attack, so the selection can be narrowed to a retry set. */
-  retryIds: number[];
-}
-
-/** What the attack summaries call a unit: its player-given name, else "Tank #2". */
-export const unitLabel = (u: Pick<CorpsUnit, 'unit_type' | 'type_id'> & { custom_name?: string | null }): string =>
-  unitName(u);
-
-const messageOf = (err: unknown): string => {
-  if (err && typeof err === 'object' && 'message' in err) {
-    const m = (err as { message?: unknown }).message;
-    if (typeof m === 'string' && m.length > 0) return m;
-  }
-  if (typeof err === 'string' && err.length > 0) return err;
-  return 'Unknown error';
-};
-
-/**
- * Pre-flight. Splits the selected units into the ones worth sending to
- * `attack_piece` and the ones already known to be unable to attack, so the
- * player sees the blockers BEFORE firing rather than as mystery failures after.
- * Pure.
+/*
+ * No attacking from this table (founder, 2026-12-16 — R3-8: "the military page on the dashboard
+ * should not have a way to attack at all, its only for activating/deactivating/attaching.
+ * Attacking must happen from the board"). The ⚔ marks below only SHOW the attacks a unit has left
+ * this interval; attacks and missile launches are made on the board, from a piece's card.
  */
-export function planCorpsAttack(
-  units: CorpsUnit[],
-  selectedIds: Iterable<number>,
-): { attackers: CorpsUnit[]; blocked: CorpsAttackOutcome[] } {
-  const wanted = new Set(selectedIds);
-  const attackers: CorpsUnit[] = [];
-  const blocked: CorpsAttackOutcome[] = [];
 
-  for (const u of units || []) {
-    if (!wanted.has(u.global_id)) continue;
-    const entry = { globalId: u.global_id, label: unitLabel(u) };
-    if (u.is_active === false) {
-      blocked.push({ ...entry, status: 'blocked', reason: 'Unit is no longer active' });
-    } else if ((u.attacks_remaining ?? 0) <= 0) {
-      blocked.push({ ...entry, status: 'blocked', reason: 'No attacks remaining this interval' });
-    } else {
-      attackers.push(u);
-    }
-  }
-  return { attackers, blocked };
-}
-
-/**
- * Fire the volley: one `attack_piece` call per attacker, SEQUENTIALLY (the calls
- * contend for the same victim, so ordering them keeps each unit's outcome
- * attributable instead of a pile of races), continuing past every failure.
- *
- * `attack` is injected: it may resolve `{ error }` (PostgREST's shape) or throw
- * (what a RAISE surfaces as) — both are recorded as that unit's failure.
+/*
+ * Three groups (R3-10, founder 2026-12-16: "Maybe the 'active unit' section on the military dash
+ * should have a section for 'in base' and 'placed on board'"):
+ *   - In base: stored and ACTIVATED. "Deactivate" puts it to sleep (`set_unit_active`); it stays in
+ *     the base. It leaves the base only by being placed on a cell touching it.
+ *   - Placed on board: "Store in base" (`store_unit`), offered only from a cell touching one of your
+ *     bases, into that base, active or dormant ("From there, it can be stored as an active or
+ *     dormant unit").
+ *   - Not placed yet: built, never placed, not in a base. "Store in base" into any base (D2).
+ * This corrects R3-9, where "Store in base" was renamed "Deactivate" and still called store_unit.
  */
-export async function runCorpsAttack(
-  attackers: CorpsUnit[],
-  blocked: CorpsAttackOutcome[],
-  // PromiseLike, not Promise: supabase's `.rpc()` hands back a thenable query
-  // builder rather than a real Promise, and it is awaited here as-is.
-  attack: (unit: CorpsUnit) => PromiseLike<{ error?: unknown } | null | void>,
-): Promise<CorpsAttackOutcome[]> {
-  const outcomes: CorpsAttackOutcome[] = [];
 
-  for (const unit of attackers) {
-    const entry = { globalId: unit.global_id, label: unitLabel(unit) };
-    try {
-      const result = await attack(unit);
-      const rpcError = result?.error;
-      if (rpcError) {
-        outcomes.push({ ...entry, status: 'failed', reason: messageOf(rpcError) });
-      } else {
-        outcomes.push({ ...entry, status: 'attacked' });
-      }
-    } catch (err) {
-      outcomes.push({ ...entry, status: 'failed', reason: messageOf(err) });
-    }
-  }
-
-  return [...outcomes, ...blocked];
-}
-
-/** Aggregate per-unit outcomes into the message the player actually reads. Pure. */
-export function summarizeCorpsAttack(
-  outcomes: CorpsAttackOutcome[],
-  targetLabel: string,
-): CorpsAttackSummary {
-  const total = outcomes.length;
-  const attackedOutcomes = outcomes.filter(o => o.status === 'attacked');
-  const attacked = attackedOutcomes.length;
-  const blocked = outcomes.filter(o => o.status === 'blocked').length;
-  const failed = outcomes.filter(o => o.status === 'failed').length;
-  const missed = total - attacked;
-  const noun = total === 1 ? 'unit' : 'units';
-
-  const severity: CorpsAttackSummary['severity'] =
-    total > 0 && attacked === total ? 'success' : attacked > 0 ? 'partial' : 'none';
-
-  let headline: string;
-  if (total === 0) {
-    headline = 'No units were selected, so nothing was sent.';
-  } else if (severity === 'success') {
-    headline = `All ${total} ${noun} attacked ${targetLabel}.`;
-  } else if (severity === 'partial') {
-    headline = `${attacked} of ${total} units attacked ${targetLabel} — ${missed} did not.`;
-  } else {
-    headline = `No attack was made on ${targetLabel}: all ${total} ${noun} were stopped.`;
-  }
-
-  return {
-    total,
-    attacked,
-    blocked,
-    failed,
-    severity,
-    headline,
-    attackedLabels: attackedOutcomes.map(o => o.label),
-    problems: outcomes
-      .filter(o => o.status !== 'attacked')
-      .map(o => `${o.label} — ${o.reason || 'Unknown error'}`),
-    retryIds: outcomes.filter(o => o.status !== 'attacked').map(o => o.globalId),
-  };
-}
-
-/**
- * True when a unit's TYPE is a cargo carrier rather than a combat asset.
- *
- * This is the single rule that decides whether a unit belongs to the combat table or to
- * the Shipping Fleet in Economy → Shipments. It is deliberately the same
- * `is_shipment_enabled` flag those surfaces use, so a unit cannot fall between them and
- * vanish from both. An unknown type is treated as NOT shipping — a unit we cannot classify
- * is better shown among combat units than silently hidden everywhere.
- */
-export function isShippingUnit(
-  unit: { unit_type: string },
-  unitTypes: readonly { unit_type: string; is_shipment_enabled?: boolean }[],
-): boolean {
-  return !!unitTypes.find(t => t.unit_type === unit.unit_type)?.is_shipment_enabled;
-}
+type StoreRpc = (unitId: number) => PromiseLike<{ data?: unknown; error?: { message?: string } | null }>;
 
 export function ActiveUnitsTable() {
   // `refresh` is what the game data provides. These tables used to ask for `refreshData`, which
-  // never existed, so nothing re-read the data after a mobilize, demobilize or attack.
-  const { units, unitTypes, facilities, refresh } = useGameData();
+  // never existed, so nothing re-read the data after a mobilize or demobilize.
+  const { units, unitTypes, facilities, hostingCompat, refresh } = useGameData();
 
-  const [modalUnit, setModalUnit] = useState<Unit | null>(null);
-  const [baseTypeId, setBaseTypeId] = useState<string>('');
-
-  const [attackModalUnit, setAttackModalUnit] = useState<Unit | null>(null);
-  const [victimData, setVictimData] = useState({ nation: '', typeId: '', unitType: '' });
+  // "Store in base": one unit from its menu, or the selection (placed / not placed yet) in bulk.
+  const [storeUnits, setStoreUnits] = useState<Unit[] | null>(null);
+  const [storeIsBulk, setStoreIsBulk] = useState(false);
+  const [baseId, setBaseId] = useState<string>('');
+  // Default dormant (task brief, 2026-12-16): the old behaviour, and the safe one (no upkeep).
+  const [storeActive, setStoreActive] = useState<boolean>(false);
+  const [storeProblems, setStoreProblems] = useState<StoreOutcome[]>([]);
+  // What the last Deactivate did, in the server's words.
+  const [status, setStatus] = useState<ActionStatus | null>(null);
 
   const [loading, setLoading] = useState<boolean>(false);
-  const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
-  const [isBulkMode, setIsBulkMode] = useState(false);
   const [renamingUnit, setRenamingUnit] = useState<Unit | null>(null);
-
-  // Corps attack: the same `selectedIds` selection that drives bulk demobilize,
-  // pointed at one victim instead of a base.
-  const [isCorpsMode, setIsCorpsMode] = useState(false);
-  const [corpsResult, setCorpsResult] = useState<CorpsAttackSummary | null>(null);
 
   const filteredUnits = useMemo(() => {
     return (units || [])
-      .filter(u => u.is_active && u.unit_type !== 'Worker')
+      // Only active pieces: on the board, built and not placed yet, or ACTIVATED in a Military Base
+      // (R3-10). A DORMANT piece in a base is listed only under its base (BaseStorage), and a rider
+      // attached to a host or aboard a carrier goes wherever its host goes, so it is shown on the
+      // host's row instead (founder's military rules, 2026-12-15). Keyed on the shared state model.
+      .filter(u => {
+        const state = unitState(u);
+        return state === 'placed' || state === 'roster' || state === 'stored_active';
+      })
+      .filter(u => u.unit_type !== 'Worker')
       // Playtest: "Move shipping units out of the active combat units." Trucks and barges
       // are not combat assets — they cluttered this table and were hidden from where a
       // player actually manages logistics. They now live in the Shipping Fleet section of
@@ -262,26 +101,13 @@ export function ActiveUnitsTable() {
       });
   }, [units, unitTypes, searchQuery]);
 
+  const sections = useMemo(() => activeUnitSections(filteredUnits), [filteredUnits]);
+
   const typeStatsMap = useMemo(() => {
     const map: Record<string, UnitType> = {};
     (unitTypes || []).forEach(t => { map[t.unit_type] = t; });
     return map;
   }, [unitTypes]);
-
-  // Playtest feedback: "Dropdowns … for piece/facility ID numbers". Demobilizing used
-  // to make the player recall and type a Military Base's type_id; now they pick the
-  // base by name. Inactive bases are listed but disabled, because `toggle_unit`
-  // rejects them ("Cannot demobilize unit: Military Base is inactive").
-  const militaryBases = useMemo(() => {
-    return (facilities || [])
-      .filter(f => f.facility_type === MILITARY_BASE_TYPE)
-      .map(f => ({
-        type_id: Number(f.type_id),
-        is_active: !!f.is_active,
-        display_name: facilityNameWithType(f),
-      }))
-      .sort((a, b) => a.type_id - b.type_id);
-  }, [facilities]);
 
   const toggleSelection = (globalId: number) => {
     setSelectedIds(prev => {
@@ -292,208 +118,282 @@ export function ActiveUnitsTable() {
     });
   };
 
-  // Selection has to be reachable without a mouse (WCAG 2.1.1), so each row owns a
-  // labelled checkbox and the header owns a select-all; clicking the row itself is
-  // kept as a shortcut on top of that, not as the only way in.
-  const visibleIds = useMemo(() => filteredUnits.map(u => u.global_id), [filteredUnits]);
-  const selectedVisibleCount = useMemo(
-    () => visibleIds.filter(id => selectedIds.has(id)).length,
-    [visibleIds, selectedIds],
-  );
-  const allVisibleSelected = visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
-  const selectAllRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (selectAllRef.current) {
-      selectAllRef.current.indeterminate = selectedVisibleCount > 0 && !allVisibleSelected;
-    }
-  }, [selectedVisibleCount, allVisibleSelected]);
-
-  const toggleSelectAll = () => {
+  const setManySelected = (ids: readonly number[], on: boolean) => {
     setSelectedIds(prev => {
       const next = new Set(prev);
-      if (allVisibleSelected) visibleIds.forEach(id => next.delete(id));
-      else visibleIds.forEach(id => next.add(id));
+      ids.forEach(id => (on ? next.add(id) : next.delete(id)));
       return next;
     });
   };
 
-  // Pre-flight for the corps modal, so blockers are visible before firing.
-  const corpsPlan = useMemo(
-    () => planCorpsAttack((units || []) as CorpsUnit[], selectedIds),
+  // The selection, split the way the bulk buttons act on it.
+  const selectedInBase = useMemo(
+    () => (units || []).filter(u => selectedIds.has(u.global_id) && unitState(u) === 'stored_active'),
     [units, selectedIds],
   );
+  const selectedToStore = useMemo(
+    () => (units || []).filter(u => {
+      const state = unitState(u);
+      return selectedIds.has(u.global_id) && (state === 'placed' || state === 'roster');
+    }),
+    [units, selectedIds],
+  );
+  // Bulk keeps the single-unit rule: every selected unit on the board must stand next to a base.
+  const bulkStoreBlocked = selectedToStore.some(u => storeBlockedReason(u, facilities || []) != null);
 
-  const openCorpsAttack = () => {
-    setIsCorpsMode(true);
-    setCorpsResult(null);
-    setVictimData({ nation: '', typeId: '', unitType: '' });
-    setError(null);
+  // Playtest feedback: "Dropdowns … for piece/facility ID numbers". The player picks the base by
+  // name, and only bases the unit(s) can go into are offered (R3-10).
+  const baseChoices = useMemo(() => {
+    if (!storeUnits) return [];
+    return storeIsBulk
+      ? bulkStoreBaseChoices(storeUnits, facilities || [])
+      : storeBaseChoices(storeUnits[0], facilities || []);
+  }, [storeUnits, storeIsBulk, facilities]);
+  const noBaseText = storeIsBulk && storeUnits && storeUnits.length > 1
+    ? 'No one base takes every selected unit'
+    : 'No military bases available';
+
+  const openStore = (list: Unit[], bulk: boolean) => {
+    setStoreUnits(list);
+    setStoreIsBulk(bulk);
+    setBaseId('');
+    setStoreActive(false);
+    setStoreProblems([]);
   };
 
-  const closeAttackModal = () => {
-    setAttackModalUnit(null);
-    setIsCorpsMode(false);
-    setCorpsResult(null);
-    setVictimData({ nation: '', typeId: '', unitType: '' });
-    setError(null);
+  const closeStoreModal = () => {
+    setStoreUnits(null);
+    setStoreIsBulk(false);
+    setBaseId('');
+    setStoreActive(false);
+    setStoreProblems([]);
   };
 
-  const handleDemobilize = async (): Promise<void> => {
-    const unitsToProcess = isBulkMode 
-        ? (units || []).filter(u => selectedIds.has(u.global_id))
-        : modalUnit ? [modalUnit] : [];
+  /**
+   * Put the unit(s) in the picked Military Base with `store_unit`, ACTIVE or DORMANT as picked
+   * (R3-10). A unit on the board must be in a cell touching the base; one that was never placed can
+   * be stored from anywhere (default D2). The server checks that, and only military units can go in
+   * a base (default D8). Units are sent one at a time and every refusal is listed with the server's
+   * own sentence, so one unit that is refused does not hide the rest.
+   */
+  const handleStore = async (): Promise<void> => {
+    const list = storeUnits ?? [];
+    const base = Number(baseId);
+    if (list.length === 0 || !baseId || !Number.isFinite(base)) return;
 
-    if (unitsToProcess.length === 0) {
-      console.warn("Demobilize aborted: No units selected to process.");
-      return;
-    }
-    if (!baseTypeId) {
-      console.warn("Demobilize aborted: Base Type ID is missing.");
-      setError("Please enter a target Base ID.");
-      return;
-    }
-    
     setLoading(true);
-    setError(null);
-
-    console.group(`=== RPC DEBUG: Demobilizing ${unitsToProcess.length} Unit(s) ===`);
-    console.log("Target Military Base Type ID:", parseInt(baseTypeId, 10));
-
+    setStoreProblems([]);
     try {
-      // Execute RPC calls and trap individual payloads
-      const results = await Promise.all(
-        unitsToProcess.map(async (unit) => {
-          const payload = {
-            p_type_id: unit.type_id,
-            p_unit_type: unit.unit_type,
-            p_military_base_type_id: parseInt(baseTypeId, 10),
-            p_nation_id: unit.nation_id
-          };
-          
-          console.log(`Sending RPC 'toggle_unit' for Unit ID #${unit.type_id}:`, payload);
-          
-          const { data, error: rpcError } = await supabase.rpc('toggle_unit', payload);
-          
-          return { unitId: unit.type_id, data, rpcError };
-        })
-      );
-
-      // Check if any of the network operations resulted in an RPC/DB failure
-      const failedRequests = results.filter(r => r.rpcError !== null);
-
-      if (failedRequests.length > 0) {
-        console.error("RPC Errors encountered during batch process:", failedRequests);
-        
-        // Collate the errors into a readable string for your UI error state
-        const errorMessages = failedRequests
-          .map(f => `Unit #${f.unitId}: ${f.rpcError?.message || 'Unknown DB error'}`)
-          .join(' | ');
-          
-        throw new Error(`RPC Failures: ${errorMessages}`);
+      const call: StoreRpc = unitId =>
+        supabase.rpc('store_unit', { p_unit_id: unitId, p_base_id: base, p_active: storeActive });
+      const outcomes = await storeEach(list, call);
+      const failed = outcomes.filter(o => !o.ok);
+      if (outcomes.length > failed.length) await refresh();
+      const done = new Set(outcomes.filter(o => o.ok).map(o => o.unitId));
+      if (done.size > 0) setManySelected([...done], false);
+      if (failed.length === 0) {
+        closeStoreModal();
+      } else {
+        setStoreProblems(failed);
+        // Keep only what did not go in, so a retry is one click away.
+        setStoreUnits(list.filter(u => !done.has(u.global_id)));
       }
-
-      console.log("All RPC requests completed successfully:", results);
-      console.groupEnd();
-
-      // UI updates upon clean success
-      setModalUnit(null);
-      setBaseTypeId('');
-      setSelectedIds(new Set());
-      setIsBulkMode(false);
-      
-      await refresh();
-    } catch (err: any) {
-      console.error("Demobilization Exception Caught:", err);
-      console.groupEnd();
-      setError(err.message || 'Check Base ID and try again.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleAttack = async (): Promise<void> => {
-    if (!attackModalUnit || !victimData.nation || !victimData.typeId || !victimData.unitType) return;
-    if ((attackModalUnit.attacks_remaining ?? 0) <= 0) {
-        setError("Unit has no attacks remaining.");
-        return;
-    }
-
+  /** Deactivate units in a base (`set_unit_active` false): they go dormant and stay in the base. */
+  const deactivate = async (list: readonly Unit[]): Promise<void> => {
+    if (list.length === 0) return;
     setLoading(true);
-    setError(null);
-
+    setStatus(null);
     try {
-      const { error: rpcError } = await supabase.rpc('attack_piece', {
-        p_aggressor_nation: attackModalUnit.nation_id,
-        p_victim_nation: victimData.nation,
-        p_aggressor_type_id: attackModalUnit.type_id,
-        p_aggressor_piece_type: attackModalUnit.unit_type, 
-        p_victim_type_id: parseInt(victimData.typeId, 10),
-        p_victim_piece_type: victimData.unitType         
-      });
-
-      if (rpcError) throw rpcError;
-      setAttackModalUnit(null);
-      setVictimData({ nation: '', typeId: '', unitType: '' });
-      await refresh(); 
-    } catch (err: any) {
-      setError(err.message || 'Attack failed.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // One `attack_piece` call per selected unit. Deliberately does NOT bail out on
-  // the first failure and never closes itself on completion: the result panel
-  // stays up until the player dismisses it, so a partial volley can't be mistaken
-  // for a clean one (or for nothing having happened at all).
-  const handleCorpsAttack = async (): Promise<void> => {
-    if (!victimData.nation || !victimData.typeId || !victimData.unitType) return;
-
-    const victimTypeId = parseInt(victimData.typeId, 10);
-    if (Number.isNaN(victimTypeId)) {
-      setError('Enter a numeric Victim Type ID.');
-      return;
-    }
-
-    setLoading(true);
-    setError(null);
-
-    try {
-      const outcomes = await runCorpsAttack(corpsPlan.attackers, corpsPlan.blocked, unit =>
-        supabase.rpc('attack_piece', {
-          p_aggressor_nation: unit.nation_id,
-          p_victim_nation: victimData.nation,
-          p_aggressor_type_id: unit.type_id,
-          p_aggressor_piece_type: unit.unit_type,
-          p_victim_type_id: victimTypeId,
-          p_victim_piece_type: victimData.unitType,
-        }),
+      const outcomes = await storeEach(
+        list,
+        unitId => supabase.rpc('set_unit_active', { p_unit_id: unitId, p_active: false }),
+        label => `${label} is dormant in its base.`,
       );
-
-      const summary = summarizeCorpsAttack(outcomes, `${victimData.unitType} #${victimTypeId}`);
-      setCorpsResult(summary);
-      // Narrow the selection to whatever did not fire, so a retry is one click away.
-      setSelectedIds(new Set(summary.retryIds));
-
-      if (summary.attacked > 0) await refresh();
+      const failed = outcomes.filter(o => !o.ok);
+      const done = outcomes.filter(o => o.ok);
+      if (done.length > 0) {
+        await refresh();
+        setManySelected(done.map(o => o.unitId), false);
+      }
+      if (failed.length > 0) {
+        setStatus({ tone: 'error', message: failed.map(f => `${f.label}: ${f.message}`).join(' ') });
+      } else if (done.length === 1) {
+        setStatus({ tone: 'success', message: done[0].message });
+      } else {
+        setStatus({ tone: 'success', message: `${done.length} units are dormant in their bases.` });
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const baseLabel = (u: Unit): string | null => {
+    const base = (facilities || []).find(f => Number(f.global_id) === Number(u.inactive_facility));
+    return base ? facilityNameWithType(base) : null;
+  };
+
+  const menuFor = (u: Unit, group: 'inBase' | 'placed' | 'notPlaced'): MenuItem[] => {
+    const items: MenuItem[] = [];
+    if (group === 'inBase') {
+      items.push({ key: 'deactivate', icon: '☾', label: 'Deactivate', onSelect: () => { void deactivate([u]); } });
+    } else if (canGoToBase(u.unit_type, unitTypes || [])) {
+      items.push({
+        key: 'store',
+        icon: '⚑',
+        label: 'Store in base',
+        disabledReason: storeBlockedReason(u, facilities || []) ?? undefined,
+        onSelect: () => openStore([u], false),
+      });
+    }
+    items.push({ key: 'rename', icon: '✎', label: 'Rename', onSelect: () => setRenamingUnit(u) });
+    return items;
+  };
+
+  const renderRow = (u: Unit, group: 'inBase' | 'placed' | 'notPlaced') => {
+    const isSelected = selectedIds.has(u.global_id);
+    const stats = typeStatsMap[u.unit_type];
+    // A group of Troops or Space Fighters is one row, "Troops ×4", with POOLED health —
+    // size × the type's (founder, 2026-12-16, R2-7).
+    const size = groupSizeOf(u);
+    const maxHealth = pooledMaxHealth(size, stats?.max_health || u.max_health || 100);
+    const pct = Math.max(0, Math.min(100, (u.health / maxHealth) * 100));
+    const hColor = getHealthColor(pct);
+    // A missile, ICBM or radar on its own: no health to lose (any hit destroys it) and
+    // no attack of its own — it is launched or used from a host (rules 3, 9).
+    const isRider = isRiderType(hostingCompat || [], u.unit_type);
+    const riders = attachedRiders(units || [], { kind: 'unit', id: u.global_id });
+    const where = group === 'inBase' && baseLabel(u)
+      ? `${UNIT_STATE_LABEL[unitState(u)]} · ${baseLabel(u)}`
+      : UNIT_STATE_LABEL[unitState(u)];
+
+    return (
+      <tr
+        key={u.global_id}
+        className={`unit-row ${isSelected ? 'selected' : ''}`}
+        onClick={() => toggleSelection(u.global_id)}
+      >
+        <td style={s.td} onClick={(e) => e.stopPropagation()}>
+          <input
+            type="checkbox"
+            aria-label={`Select ${unitName(u)}`}
+            checked={isSelected}
+            onChange={() => toggleSelection(u.global_id)}
+            style={s.checkbox}
+          />
+        </td>
+        <td style={s.td}>
+          {u.custom_name?.trim() && <div style={s.unitName}>{u.custom_name.trim()}</div>}
+          <span style={{ ...s.badge, color: TYPE_COLORS[u.unit_type] || '#bb86fc' }}>
+            {u.unit_type}{groupSuffix(size)}
+          </span>
+          <div style={s.whereLine}>{where}</div>
+          {riders.length > 0 && (
+            <div style={s.whereLine}>Carrying: {riderSummary(riders)}</div>
+          )}
+        </td>
+        <td style={s.td}><span style={{ color: '#aaa' }}>#{u.type_id}</span></td>
+        <td style={s.td}>
+          {isRider ? (
+            <span style={{ color: '#03da3c', fontWeight: 'bold', fontSize: '0.8rem', textTransform: 'uppercase' }}>Intact</span>
+          ) : (
+            <div style={{ width: '130px' }}>
+              <div style={s.hpLabel}>
+                <span>{u.health} / {maxHealth}</span>
+                <span style={{ color: hColor, fontWeight: 'bold' }}>{pct.toFixed(0)}%</span>
+              </div>
+              <div style={s.barBg}>
+                <div style={{ ...s.barFill, width: `${pct}%`, background: hColor }} />
+              </div>
+            </div>
+          )}
+        </td>
+        <td style={s.td}>
+          {isRider ? (
+            <span style={{ color: '#aaa', fontSize: '0.75rem' }}>Needs a host</span>
+          ) : size > 1 ? (
+            // A group: one ⚔ per member-attack, lit while that member is still ready this
+            // interval, and the count in words (R3-2, founder 2026-12-16: "Count ready
+            // members"). A null count is a full one (the refill has not run yet).
+            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
+              {[...Array((stats?.num_attacks || 1) * size)].map((_, idx) => (
+                <span key={idx} aria-hidden="true" style={{ color: idx < (u.attacks_remaining ?? (stats?.num_attacks || 1) * size) ? '#e53935' : '#333', marginRight: '2px' }}>⚔</span>
+              ))}
+              <span style={{ color: '#ccc', fontSize: '0.75rem', marginLeft: '4px' }}>{readyLabel(size, u.attacks_remaining)}</span>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', alignItems: 'center' }}>
+              {[...Array(stats?.num_attacks || 1)].map((_, idx) => (
+                <span key={idx} style={{ color: idx < (u.attacks_remaining ?? 0) ? '#e53935' : '#333', marginRight: '2px' }}>⚔</span>
+              ))}
+            </div>
+          )}
+        </td>
+        <td style={s.td}>
+          <UnitStatList stats={stats} groupSize={size} />
+        </td>
+        <td style={s.td} onClick={(e) => e.stopPropagation()}>
+          <ActionMenu unit={u} items={menuFor(u, group)} />
+        </td>
+      </tr>
+    );
+  };
+
+  const renderSection = (
+    group: 'inBase' | 'placed' | 'notPlaced',
+    heading: string,
+    hint: string,
+    list: Unit[],
+    empty: string,
+  ) => {
+    const headingId = `active-units-${group}`;
+    const ids = list.map(u => u.global_id);
+    return (
+      <div style={s.sectionBlock} key={group}>
+        <h3 id={headingId} style={s.sectionTitle}>{heading} <span style={s.sectionCount}>({list.length})</span></h3>
+        <p style={s.sectionHint}>{hint}</p>
+        {list.length > 0 ? (
+          <div style={s.tableWrap}>
+            <table style={s.table} aria-labelledby={headingId}>
+              <thead>
+                <tr>
+                  <th style={s.th}>
+                    <SelectAll
+                      label={`Select all: ${heading}`}
+                      ids={ids}
+                      selectedIds={selectedIds}
+                      onChange={setManySelected}
+                    />
+                  </th>
+                  {['Unit', 'Type ID', 'Health', 'Attacks', 'Stats', 'Actions'].map(h => (
+                    <th key={h} style={s.th}>{h}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>{list.map(u => renderRow(u, group))}</tbody>
+            </table>
+          </div>
+        ) : <div style={s.emptySmall}>{empty}</div>}
+      </div>
+    );
   };
 
   return (
     <section style={s.container}>
       <style>{`
         .menu-btn:hover { background: #333 !important; }
-        .menu-item:hover:not(:disabled) { background: #3d3d3d !important; color: #fff !important; }
+        .menu-item:hover:not([aria-disabled="true"]) { background: #3d3d3d !important; color: #fff !important; }
         .menu-item:focus-visible { outline: 2px solid #bb86fc; outline-offset: -2px; }
         .search-input::placeholder { color: #555; }
         .unit-row { cursor: pointer; transition: background 0.2s; }
         .unit-row:hover { background: #1a1a1a; }
         .unit-row.selected { background: #1a237e !important; }
       `}</style>
-      
+
       <div style={s.header}>
         <div>
           <div style={s.title}>Active Combat Units</div>
@@ -506,27 +406,35 @@ export function ActiveUnitsTable() {
             )}
           </div>
         </div>
-        
-        <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
-          {selectedIds.size > 0 && (
+
+        <div style={{ display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {selectedInBase.length > 0 && (
             <button
-                type="button"
-                onClick={openCorpsAttack}
-                style={{ ...s.confirmBtn, background: '#e53935', padding: '6px 12px', fontSize: '0.75rem' }}
+              type="button"
+              onClick={() => { void deactivate(selectedInBase); }}
+              disabled={loading}
+              style={{ ...s.confirmBtn, background: '#6a4c93', padding: '6px 12px', fontSize: '0.75rem' }}
             >
-                Attack with Selected
+              Deactivate Selected
             </button>
           )}
-          {selectedIds.size > 0 && (
+          {selectedToStore.length > 0 && (
             <button
-                type="button"
-                onClick={() => { setIsBulkMode(true); setBaseTypeId(''); setError(null); }}
-                style={{ ...s.confirmBtn, background: '#cf6679', padding: '6px 12px', fontSize: '0.75rem' }}
+              type="button"
+              aria-disabled={bulkStoreBlocked || undefined}
+              aria-describedby={bulkStoreBlocked ? 'bulk-store-blocked' : undefined}
+              onClick={() => { if (!bulkStoreBlocked) openStore(selectedToStore, true); }}
+              style={{ ...s.confirmBtn, background: '#2e7d32', padding: '6px 12px', fontSize: '0.75rem', ...(bulkStoreBlocked ? s.blockedBtn : null) }}
             >
-                Demobilize Selected
+              Store Selected in Base
             </button>
           )}
-          <input 
+          {selectedToStore.length > 0 && bulkStoreBlocked && (
+            <span id="bulk-store-blocked" style={s.blockedNote}>
+              {STORE_NEEDS_NEARBY_BASE}: every selected unit on the board must touch a base.
+            </span>
+          )}
+          <input
             type="text"
             placeholder="Search name, type or ID..."
             aria-label="Search units by type or ID"
@@ -538,235 +446,106 @@ export function ActiveUnitsTable() {
         </div>
       </div>
 
-      <div style={s.tableWrap}>
-        {filteredUnits.length > 0 ? (
-          <table style={s.table}>
-            <thead>
-              <tr>
-                <th style={s.th}>
-                  <input
-                    ref={selectAllRef}
-                    type="checkbox"
-                    aria-label="Select all visible units"
-                    checked={allVisibleSelected}
-                    onChange={toggleSelectAll}
-                    style={s.checkbox}
-                  />
-                </th>
-                {['Unit', 'Type ID', 'Health', 'Attacks', 'Stats', 'Actions'].map(h => (
-                  <th key={h} style={s.th}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredUnits.map((u) => {
-                const isSelected = selectedIds.has(u.global_id);
-                const stats = typeStatsMap[u.unit_type];
-                const maxHealth = stats?.max_health || u.max_health || 100;
-                const pct = Math.max(0, Math.min(100, (u.health / maxHealth) * 100));
-                const hColor = getHealthColor(pct);
-                const isStrategic = isStrategicUnit(u.unit_type);
+      <ActionStatusLine status={status} onDismiss={() => setStatus(null)} />
 
-                return (
-                  <tr 
-                    key={u.global_id} 
-                    className={`unit-row ${isSelected ? 'selected' : ''}`}
-                    onClick={() => toggleSelection(u.global_id)}
-                  >
-                    <td style={s.td} onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        aria-label={`Select ${unitName(u)}`}
-                        checked={isSelected}
-                        onChange={() => toggleSelection(u.global_id)}
-                        style={s.checkbox}
-                      />
-                    </td>
-                    <td style={s.td}>
-                      {u.custom_name?.trim() && <div style={s.unitName}>{u.custom_name.trim()}</div>}
-                      <span style={{ ...s.badge, color: TYPE_COLORS[u.unit_type] || '#bb86fc' }}>
-                        {u.unit_type}
-                      </span>
-                    </td>
-                    <td style={s.td}><span style={{ color: '#aaa' }}>#{u.type_id}</span></td>
-                    <td style={s.td}>
-                      {isStrategic ? (
-                        <span style={{ color: '#03da3c', fontWeight: 'bold', fontSize: '0.8rem', textTransform: 'uppercase' }}>Intact</span>
-                      ) : (
-                        <div style={{ width: '130px' }}>
-                          <div style={s.hpLabel}>
-                            <span>{u.health} / {maxHealth}</span>
-                            <span style={{ color: hColor, fontWeight: 'bold' }}>{pct.toFixed(0)}%</span>
-                          </div>
-                          <div style={s.barBg}>
-                            <div style={{ ...s.barFill, width: `${pct}%`, background: hColor }} />
-                          </div>
-                        </div>
-                      )}
-                    </td>
-                    <td style={s.td}>
-                      {isStrategic ? (
-                        <span style={{ color: '#03da3c', fontWeight: 'bold', fontSize: '0.8rem', textTransform: 'uppercase' }}>Ready</span>
-                      ) : (
-                        <div style={{ display: 'flex', alignItems: 'center' }}>
-                          {[...Array(stats?.num_attacks || 1)].map((_, idx) => (
-                            <span key={idx} style={{ color: idx < (u.attacks_remaining ?? 0) ? '#e53935' : '#333', marginRight: '2px' }}>⚔</span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                    <td style={s.td}>
-                      <UnitStatList stats={stats} />
-                    </td>
-                    <td style={s.td} onClick={(e) => e.stopPropagation()}>
-                        <ActionMenu 
-                            unit={u} 
-                            onDemobilize={() => { setModalUnit(u); setIsBulkMode(false); }} 
-                            onAttack={() => setAttackModalUnit(u)}
-                            onRename={() => setRenamingUnit(u)}
-                        />
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        ) : <div style={s.empty}>No matching units found.</div>}
-      </div>
+      {filteredUnits.length > 0 ? (
+        <>
+          {renderSection(
+            'inBase',
+            'In base',
+            'Activated in a Military Base: ready to be placed on a cell touching its base. Deactivate puts one back to sleep in the same base. Combine, split and attach are in your Military Bases below.',
+            sections.inBase,
+            'No activated units in a base.',
+          )}
+          {renderSection(
+            'placed',
+            'Placed on board',
+            'Store in base works from a cell touching one of your Military Bases. Choose whether it goes in active or dormant.',
+            sections.placed,
+            'No units on the board.',
+          )}
+          {sections.notPlaced.length > 0 && renderSection(
+            'notPlaced',
+            'Not placed yet',
+            'Built, but never placed and not in a base. It can be stored in any of your Military Bases.',
+            sections.notPlaced,
+            '',
+          )}
+        </>
+      ) : <div style={s.empty}>No matching units found.</div>}
 
-      {/* Demobilize Modal */}
-      {(modalUnit || isBulkMode) && (
+      {/* Store in base (R3-10): into a base touching the unit, active or dormant. */}
+      {storeUnits && (
         <div style={s.modalOverlay}>
-          <div style={s.modalContent}>
-            <h3 style={{ marginTop: 0, fontSize: '1.1rem' }}>
-                {isBulkMode ? `Demobilize ${selectedIds.size} Units` : `Demobilize ${modalUnit ? unitName(modalUnit) : ''}`}
+          <div style={s.modalContent} role="dialog" aria-modal="true" aria-labelledby="store-modal-title">
+            <h3 id="store-modal-title" style={{ marginTop: 0, fontSize: '1.1rem' }}>
+                {storeIsBulk ? `Store ${storeUnits.length} Units in a Base` : `Store ${storeUnits[0] ? unitName(storeUnits[0]) : ''} in a Base`}
             </h3>
             <p style={{ fontSize: '0.8rem', color: '#bbb', lineHeight: '1.4' }}>
-              Assigning {isBulkMode ? 'selected units' : (modalUnit ? unitNameWithType(modalUnit) : '')} to reserve. 
+              {storeIsBulk ? 'The selected units go' : `${storeUnits[0] ? unitNameWithType(storeUnits[0]) : ''} goes`} into the
+              base, off the board. A unit on the board goes in from a cell touching the base; one that has
+              not been placed yet can go into any base.
             </p>
-            <label htmlFor="demobilize-base" style={s.fieldLabel}>Target Military Base</label>
+            <label htmlFor="store-base" style={s.fieldLabel}>Military Base</label>
             <select
-              id="demobilize-base"
-              value={baseTypeId}
-              onChange={(e) => setBaseTypeId(e.target.value)}
+              id="store-base"
+              value={baseId}
+              onChange={(e) => setBaseId(e.target.value)}
               style={s.input}
               autoFocus
             >
               <option value="">
-                {militaryBases.length > 0 ? 'Select a base…' : 'No military bases available'}
+                {baseChoices.some(b => !b.unavailable) ? 'Select a base…' : noBaseText}
               </option>
-              {militaryBases.map(base => (
-                <option key={base.type_id} value={base.type_id} disabled={!base.is_active}>
-                  {base.display_name}{base.is_active ? '' : ' (inactive)'}
+              {baseChoices.map(base => (
+                <option key={base.id} value={base.id} disabled={!!base.unavailable}>
+                  {base.label}{base.unavailable ? ` (${base.unavailable})` : ''}
                 </option>
               ))}
             </select>
-            {error && <div style={s.error}>{error}</div>}
-            <div style={s.modalActions}>
-              <button onClick={() => { setModalUnit(null); setIsBulkMode(false); setError(null); setBaseTypeId(''); }} style={s.cancelBtn}>Cancel</button>
-              <button onClick={handleDemobilize} disabled={loading || !baseTypeId} style={s.confirmBtn}>
-                {loading ? 'Processing...' : 'Confirm'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Attack Modal — one unit, or a multi-selected corps against one target */}
-      {(attackModalUnit || isCorpsMode) && (
-        <div style={s.modalOverlay}>
-          <div style={s.modalContent} role="dialog" aria-modal="true" aria-labelledby="attack-modal-title">
-            <h3 id="attack-modal-title" style={{ marginTop: 0, fontSize: '1.1rem', color: '#e53935' }}>
-              {isCorpsMode
-                ? 'Command Corps Attack'
-                : isStrategicUnit(attackModalUnit!.unit_type) ? 'Initialize Launch' : 'Command Attack'}
-            </h3>
-
-            {isCorpsMode ? (
-              <>
-                <p style={{ fontSize: '0.8rem', color: '#bbb' }}>
-                  Corps: {corpsPlan.attackers.length} of {corpsPlan.attackers.length + corpsPlan.blocked.length} selected
-                  {' '}units can attack.
-                </p>
-                {corpsPlan.attackers.length > 0 && (
-                  <p style={s.corpsList}>{corpsPlan.attackers.map(unitLabel).join(', ')}</p>
-                )}
-                {corpsPlan.blocked.length > 0 && (
-                  <p style={s.corpsWarn}>
-                    Will not fire: {corpsPlan.blocked.map(b => `${b.label} (${b.reason})`).join('; ')}
-                  </p>
-                )}
-              </>
-            ) : (
-              <p style={{ fontSize: '0.8rem', color: '#bbb' }}>
-                Aggressor: {unitNameWithType(attackModalUnit!)}
-              </p>
-            )}
-
-            {/* The volley is N independent RPCs, so the player is told per unit what
-                happened.
-                 - Mounted for the whole corps flow (empty until the volley resolves):
-                   a live region has to pre-exist its content to be announced, so this
-                   must not appear at the same moment the summary does.
-                 - The role stays `status` rather than flipping to `alert` on failure.
-                   React commits a host node's children before its own attributes, so a
-                   swapped role announces at the OLD politeness anyway — and a finished
-                   operation reporting its result is a status, not an emergency. The
-                   partial/failed cases are distinguished by the headline text (and
-                   colour as a secondary cue, never the only one). */}
-            {isCorpsMode && (
-              <div
-                role="status"
-                style={corpsResult
-                  ? (corpsResult.severity === 'success' ? s.corpsOk : s.corpsProblem)
-                  : undefined}
-              >
-                {corpsResult && (
-                  <>
-                    <div style={{ fontWeight: 'bold' }}>{corpsResult.headline}</div>
-                    {corpsResult.attackedLabels.length > 0 && (
-                      <div style={s.corpsDetail}>Attacked: {corpsResult.attackedLabels.join(', ')}</div>
-                    )}
-                    {corpsResult.problems.length > 0 && (
-                      <ul style={s.corpsProblemList}>
-                        {corpsResult.problems.map(p => <li key={p}>{p}</li>)}
-                      </ul>
-                    )}
-                  </>
-                )}
+            <fieldset style={s.fieldset}>
+              <legend style={s.fieldLabel}>Store as</legend>
+              <label style={s.radioLabel}>
+                <input
+                  type="radio"
+                  name="store-mode"
+                  value="dormant"
+                  checked={!storeActive}
+                  onChange={() => setStoreActive(false)}
+                  style={s.radio}
+                />
+                Store dormant
+                <span style={s.radioHint}>Switched off in the base.</span>
+              </label>
+              <label style={s.radioLabel}>
+                <input
+                  type="radio"
+                  name="store-mode"
+                  value="active"
+                  checked={storeActive}
+                  onChange={() => setStoreActive(true)}
+                  style={s.radio}
+                />
+                Store active
+                <span style={s.radioHint}>Ready to be placed next to the base again.</span>
+              </label>
+            </fieldset>
+            {/* Each refusal in the server's own words, per unit. */}
+            {storeProblems.length > 0 && (
+              <div role="alert" style={s.error}>
+                <div style={{ fontWeight: 'bold' }}>
+                  {storeProblems.length === 1 ? 'Not stored:' : `${storeProblems.length} units were not stored:`}
+                </div>
+                <ul style={s.problemList}>
+                  {storeProblems.map(p => <li key={p.unitId}>{p.label}: {p.message}</li>)}
+                </ul>
               </div>
             )}
-
-            {!corpsResult && (
-              <>
-                <input aria-label="Victim Nation ID" placeholder="Victim Nation ID" value={victimData.nation} onChange={(e) => setVictimData({...victimData, nation: e.target.value})} style={s.input} />
-                <input aria-label="Victim Piece Type" placeholder="Victim Piece Type" value={victimData.unitType} onChange={(e) => setVictimData({...victimData, unitType: e.target.value})} style={s.input} />
-                <input aria-label="Victim Type ID" type="number" placeholder="Victim Type ID" value={victimData.typeId} onChange={(e) => setVictimData({...victimData, typeId: e.target.value})} style={s.input} />
-              </>
-            )}
-            {error && <div style={s.error}>{error}</div>}
             <div style={s.modalActions}>
-              {corpsResult ? (
-                <button type="button" onClick={closeAttackModal} style={{ ...s.confirmBtn, background: '#444' }}>Done</button>
-              ) : (
-                <>
-                  <button type="button" onClick={closeAttackModal} style={s.cancelBtn}>Cancel</button>
-                  {isCorpsMode ? (
-                    <button
-                      type="button"
-                      onClick={handleCorpsAttack}
-                      disabled={loading || !victimData.nation || !victimData.typeId || !victimData.unitType}
-                      style={{ ...s.confirmBtn, background: '#e53935' }}
-                    >
-                      {loading ? 'Processing...' : `Execute Corps Attack (${corpsPlan.attackers.length})`}
-                    </button>
-                  ) : (
-                    <button type="button" onClick={handleAttack} disabled={loading || !victimData.nation || !victimData.typeId} style={{ ...s.confirmBtn, background: '#e53935' }}>
-                      {loading ? 'Processing...' : (isStrategicUnit(attackModalUnit!.unit_type) ? 'Confirm Launch' : 'Execute Attack')}
-                    </button>
-                  )}
-                </>
-              )}
+              <button type="button" onClick={closeStoreModal} style={s.cancelBtn}>Cancel</button>
+              <button type="button" onClick={handleStore} disabled={loading || !baseId} style={s.confirmBtn}>
+                {loading ? 'Processing...' : storeActive ? 'Store active' : 'Store dormant'}
+              </button>
             </div>
           </div>
         </div>
@@ -783,6 +562,31 @@ export function ActiveUnitsTable() {
         />
       )}
     </section>
+  );
+}
+
+/** A section's select-all box: checked when all its rows are, mixed when some are (WCAG 2.1.1). */
+function SelectAll({ label, ids, selectedIds, onChange }: {
+  label: string;
+  ids: readonly number[];
+  selectedIds: ReadonlySet<number>;
+  onChange: (ids: readonly number[], on: boolean) => void;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  const count = ids.filter(id => selectedIds.has(id)).length;
+  const all = ids.length > 0 && count === ids.length;
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = count > 0 && !all;
+  }, [count, all]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      aria-label={label}
+      checked={all}
+      onChange={() => onChange(ids, !all)}
+      style={s.checkbox}
+    />
   );
 }
 
@@ -803,13 +607,24 @@ const MENU_WIDTH = 160;
 const MENU_GAP = 4;
 const MENU_FALLBACK_HEIGHT = 120; // used only before the menu has been measured
 
-const ActionMenu = ({ unit, onDemobilize, onAttack, onRename }: { unit: Unit, onDemobilize: () => void, onAttack: () => void, onRename: () => void }) => {
+/**
+ * One item of a unit's action menu. With `disabledReason` it is shown greyed out with the reason
+ * written under it, and does nothing; it stays focusable (`aria-disabled`, not `disabled`) so a
+ * keyboard or screen-reader user can still reach the reason.
+ */
+interface MenuItem {
+  key: string;
+  icon: string;
+  label: string;
+  onSelect: () => void;
+  disabledReason?: string;
+}
+
+const ActionMenu = ({ unit, items }: { unit: Unit, items: MenuItem[] }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
-  const canAttack = (unit.attacks_remaining ?? 0) > 0;
-  const isStrategic = isStrategicUnit(unit.unit_type);
 
   // Position against the viewport, flipping above the button when the space below
   // it is too small (which is what happens to the bottom rows of a long table).
@@ -877,37 +692,27 @@ const ActionMenu = ({ unit, onDemobilize, onAttack, onRename }: { unit: Unit, on
       aria-label={`Actions for ${unitName(unit)}`}
       style={{ ...s.popover, top: coords?.top ?? 0, left: coords?.left ?? 0, visibility: coords ? 'visible' : 'hidden' }}
     >
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        disabled={!canAttack}
-        style={{ ...s.menuItem, opacity: canAttack ? 1 : 0.5, cursor: canAttack ? 'pointer' : 'not-allowed' }}
-        onClick={() => { onAttack(); setIsOpen(false); }}
-      >
-        <span aria-hidden="true" style={{ color: !canAttack ? '#444' : '#e53935', marginRight: '8px' }}>
-          {isStrategic ? '🚀' : '⚔'}
-        </span>
-        {canAttack ? (isStrategic ? 'Launch' : 'Attack Target') : 'All attacks used'}
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        style={s.menuItem}
-        onClick={() => { onDemobilize(); setIsOpen(false); }}
-      >
-        <span aria-hidden="true" style={{ color: '#aaa', marginRight: '8px' }}>⚑</span> Demobilize
-      </button>
-      <button
-        type="button"
-        role="menuitem"
-        className="menu-item"
-        style={s.menuItem}
-        onClick={() => { onRename(); setIsOpen(false); }}
-      >
-        <span aria-hidden="true" style={{ color: '#aaa', marginRight: '8px' }}>✎</span> Rename
-      </button>
+      {items.map(item => (
+        <button
+          key={item.key}
+          type="button"
+          role="menuitem"
+          className="menu-item"
+          aria-disabled={item.disabledReason ? true : undefined}
+          style={item.disabledReason ? { ...s.menuItem, ...s.menuItemDisabled } : s.menuItem}
+          onClick={() => {
+            if (item.disabledReason) return;
+            item.onSelect();
+            setIsOpen(false);
+          }}
+        >
+          <span aria-hidden="true" style={{ color: '#aaa', marginRight: '8px' }}>{item.icon}</span>
+          <span>
+            {item.label}
+            {item.disabledReason && <span style={s.menuReason}>{item.disabledReason}</span>}
+          </span>
+        </button>
+      ))}
     </div>
   );
 
@@ -952,14 +757,23 @@ const s: Record<string, React.CSSProperties> = {
   barBg: { height: '4px', background: '#222', borderRadius: '2px', overflow: 'hidden' },
   barFill: { height: '100%', transition: 'width .3s' },
   unitName: { color: '#e0e0e0', fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' },
+  whereLine: { marginTop: '6px', fontSize: '0.72rem', color: '#aaa', whiteSpace: 'nowrap' },
   checkbox: { accentColor: '#bb86fc', width: '15px', height: '15px', cursor: 'pointer', margin: 0 },
-  corpsList: { fontSize: '0.75rem', color: '#bb86fc', margin: '4px 0 0', lineHeight: 1.4 },
-  corpsWarn: { fontSize: '0.75rem', color: '#ffb300', margin: '8px 0 0', lineHeight: 1.4 },
-  corpsOk: { marginTop: '12px', padding: '10px', borderRadius: '4px', fontSize: '0.8rem', color: '#c8f7d0', background: 'rgba(3,218,60,0.12)', border: '1px solid #2e7d32' },
-  corpsProblem: { marginTop: '12px', padding: '10px', borderRadius: '4px', fontSize: '0.8rem', color: '#ffe0b2', background: 'rgba(255,179,0,0.12)', border: '1px solid #ffb300' },
-  corpsDetail: { marginTop: '6px', color: '#ddd' },
-  corpsProblemList: { margin: '6px 0 0', paddingLeft: '18px', lineHeight: 1.5 },
+  problemList: { margin: '6px 0 0', paddingLeft: '18px', lineHeight: 1.5 },
   empty: { padding: '2rem', color: '#555', textAlign: 'center' },
+  emptySmall: { padding: '0.5rem 0 1rem', color: '#999', fontSize: '0.8rem' },
+  sectionBlock: { marginBottom: '1.25rem' },
+  sectionTitle: { margin: '0 0 4px', fontSize: '0.8rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: '#ddd' },
+  sectionCount: { color: '#aaa', fontWeight: 400 },
+  sectionHint: { margin: '0 0 8px', fontSize: '0.75rem', color: '#aaa', lineHeight: 1.4 },
+  menuItemDisabled: { cursor: 'not-allowed', color: '#999' },
+  menuReason: { display: 'block', fontSize: '0.7rem', color: '#ffb74d', marginTop: '2px' },
+  blockedBtn: { background: '#444', color: '#ddd', cursor: 'not-allowed' },
+  blockedNote: { fontSize: '0.72rem', color: '#ffb74d', maxWidth: '220px' },
+  fieldset: { border: '1px solid #333', borderRadius: '4px', margin: '12px 0 0', padding: '4px 10px 10px' },
+  radioLabel: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '0.85rem', color: '#e0e0e0', cursor: 'pointer' },
+  radio: { accentColor: '#bb86fc', margin: 0 },
+  radioHint: { flexBasis: '100%', paddingLeft: '20px', fontSize: '0.72rem', color: '#aaa' },
   actionBtn: { background: '#222', border: '1px solid #444', color: '#ccc', borderRadius: '4px', cursor: 'pointer', padding: '4px 8px' },
   popover: { position: 'fixed', backgroundColor: '#1e1e1e', border: '1px solid #444', borderRadius: '4px', zIndex: 1500, width: `${MENU_WIDTH}px`, boxShadow: '0 4px 12px rgba(0,0,0,0.5)', overflow: 'hidden' },
   menuItem: { width: '100%', boxSizing: 'border-box', background: 'transparent', border: 'none', textAlign: 'left', font: 'inherit', padding: '10px', fontSize: '0.8rem', cursor: 'pointer', display: 'flex', alignItems: 'center', color: '#bbb' },

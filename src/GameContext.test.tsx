@@ -23,7 +23,7 @@ const removeChannel = vi.fn();
 function makeQuery() {
   const result = { data: null, error: null };
   const q: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'or', 'order', 'limit', 'update', 'insert']) {
+  for (const m of ['select', 'eq', 'or', 'order', 'limit', 'gte', 'update', 'insert']) {
     q[m] = () => q;
   }
   q.single = () => Promise.resolve(result);

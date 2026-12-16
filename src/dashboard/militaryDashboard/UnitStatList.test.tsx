@@ -49,4 +49,21 @@ describe('UnitStatList', () => {
     expect(container.querySelectorAll('dt')).toHaveLength(5);
     expect(await axe(container)).toHaveNoViolations();
   });
+
+  // Founder, 2026-12-16 (R2-7): "All members' damage, one attack", and pooled health.
+  it('shows a group’s damage for all its members and its pooled health', () => {
+    const troops = { unit_type: 'Troops', max_health: 15, num_attacks: 1, damage: 10, attack_range: 2, speed: 2 } as unknown as UnitType;
+    render(<UnitStatList stats={troops} health={45} groupSize={4} />);
+    expect(valueOf('Damage')).toBe('40 (4 × 10)');
+    expect(valueOf('Health')).toBe('45 / 60');
+    expect(valueOf('Attacks / interval')).toBe('1');
+    expect(valueOf('Attack range')).toBe('2');
+  });
+
+  it('has no WCAG A/AA violations for a group', async () => {
+    const troops = { unit_type: 'Troops', max_health: 15, num_attacks: 1, damage: 10, attack_range: 2, speed: 2 } as unknown as UnitType;
+    const { container } = render(<UnitStatList stats={troops} groupSize={3} />);
+    expect(valueOf('Max health')).toBe('45');
+    expect(await axe(container)).toHaveNoViolations();
+  });
 });

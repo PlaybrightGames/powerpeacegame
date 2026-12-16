@@ -70,6 +70,17 @@ describe('pieceReport — your facilities', () => {
     noCells(r);
   });
 
+  it('reads a facility’s full health from facility_types.max_health, not a hard-coded table', () => {
+    // Regression: the card said "/ 300" for a base while the database started one at 50.
+    const baseRow = { global_id: 2, type_id: 1, facility_type: 'Military Base', custom_name: null, owner_nation: 'A', is_active: true, health: 280 } as unknown as Facility;
+    const basePiece = at({ kind: 'facility', id: 2, type_key: 'Military Base', q: 0, r: 0 });
+    const r = pieceReport(input(basePiece, {
+      own: { units: [], facilities: [baseRow], settlements: [] },
+      facilityTypes: [{ facility_type: 'Military Base', max_health: 300, needs_workers: false }] as unknown as FacilityType[],
+    }));
+    expect(r.facts[0]).toEqual({ label: 'Health', value: '280 / 300' });
+  });
+
   it('says WHY a facility is idle when it has no workers, and that its cost is paused', () => {
     const idle = { ...factoryRow, is_active: false, workers_assigned: 0 } as unknown as Facility;
     const r = pieceReport(input(factoryPiece, { own: { units: [], facilities: [idle], settlements: [] } }));
@@ -195,6 +206,48 @@ describe('pieceReport — other units', () => {
   });
 });
 
+// Founder, 2026-12-16 (R2-7): Troops combine into a group of up to four — one piece, "Troops #3 ×4",
+// with pooled health (size × the type's) and one upkeep per member (process_treasury_debt).
+describe('pieceReport — a group of Troops', () => {
+  const troops = {
+    global_id: 30, type_id: 3, unit_type: 'Troops', custom_name: null, nation_id: 'A', health: 45, group_size: 4,
+    attacks_remaining: 1, is_active: true, worked_facility: null,
+  } as unknown as Unit;
+  const types = [{ unit_type: 'Troops', is_shipment_enabled: false, num_attacks: 1, max_health: 15, oc_interval: 10000 }] as unknown as UnitType[];
+  const piece = at({ id: 30, type_key: 'Troops', group_size: 4 });
+
+  it('names it with its size, and pools its health and its upkeep', () => {
+    const r = pieceReport(input(piece, { own: { units: [troops], facilities: [], settlements: [] }, unitTypes: types }));
+    expect(r.title).toBe('Troops #3 ×4');
+    expect(r.facts).toContainEqual({ label: 'Health', value: '45 / 60' });
+    expect(r.facts).toContainEqual({ label: 'Operating cost', value: '40,000 per interval (4 × 10,000)' });
+  });
+
+  it('R3-2 ("Count ready members"): shows how many members are still ready to attack', () => {
+    const r = pieceReport(input(piece, { own: { units: [troops], facilities: [], settlements: [] }, unitTypes: types }));
+    expect(r.facts).toContainEqual({ label: 'Ready to attack', value: '1 of 4 ready' });
+    expect(r.facts.some((f) => f.label === 'Attacks left')).toBe(false);
+    const fresh = { ...troops, attacks_remaining: 4 } as Unit;
+    const r2 = pieceReport(input(piece, { own: { units: [fresh], facilities: [], settlements: [] }, unitTypes: types }));
+    expect(r2.facts).toContainEqual({ label: 'Ready to attack', value: '4 of 4 ready' });
+  });
+
+  it('shows a rival’s group with its size, as the board’s badge does — and nothing more', () => {
+    const r = pieceReport(input(at({ id: 31, nation: 'B', type_key: 'Troops', group_size: 3 }), { unitTypes: types }));
+    expect(r.title).toBe('Troops ×3');
+    expect(r.facts).toEqual([]);
+  });
+
+  it('reads a single unit’s full health from its type', () => {
+    const one = { ...troops, health: 15, group_size: 1 } as Unit;
+    const r = pieceReport(input(at({ id: 30, type_key: 'Troops' }), { own: { units: [one], facilities: [], settlements: [] }, unitTypes: types }));
+    expect(r.title).toBe('Troops #3');
+    expect(r.facts).toContainEqual({ label: 'Health', value: '15 / 15' });
+    expect(r.facts).toContainEqual({ label: 'Operating cost', value: '10,000 per interval' });
+    expect(r.facts).toContainEqual({ label: 'Attacks left', value: '1 / 1' });
+  });
+});
+
 describe('pieceReport — any piece on its way says where, and when (founder, 2026-11-29)', () => {
   const movingTank = at({
     id: 3, type_key: 'Worker', // a non-carrier of yours: its route is yours to see
@@ -261,5 +314,75 @@ describe('pieceReport — a paused journey', () => {
     const r = pieceReport(input({ ...paused, nation: 'B' }));
     expect(r.status).toBeNull();
     expect(r.facts).toEqual([]);
+  });
+});
+
+// ── The founder's military rules (2026-12-15) ────────────────────────────────
+
+describe('pieceReport — riders, pieces aboard, and a missile on its own', () => {
+  const COMPAT = [
+    { rider_type: 'Cruise Missile', host_type: 'Convoy', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
+    { rider_type: 'Defense Radar', host_type: 'Military Base', relationship: 'attachment', max_count: 1, exclusive_group: null },
+  ] as const;
+  const mil = (over: Partial<Unit>): Unit =>
+    ({
+      global_id: 50, type_id: 5, unit_type: 'Cruise Missile', custom_name: null, nation_id: 'A', health: 0, max_health: 0,
+      attacks_remaining: 0, is_active: true, worked_facility: null, hosting: null, host_unit: null, host_facility: null,
+      inactive_facility: null, planet_id: null, q: null, r: null, route: null, ...over,
+    }) as unknown as Unit;
+
+  it('lists what a unit of yours has attached, by type', () => {
+    const convoy = mil({ global_id: 20, type_id: 1, unit_type: 'Convoy', planet_id: 'p1', q: 4, r: 1 });
+    const riders = [
+      mil({ global_id: 51, hosting: 'attachment', host_unit: 20 }),
+      mil({ global_id: 52, unit_type: 'Defense Radar', hosting: 'attachment', host_unit: 20 }),
+      mil({ global_id: 53, hosting: 'attachment', host_unit: 20 }),
+    ];
+    const r = pieceReport(input(at({ id: 20, type_key: 'Convoy' }), {
+      own: { units: [convoy, ...riders], facilities: [], settlements: [] },
+      unitTypes: [{ unit_type: 'Convoy', is_shipment_enabled: false, num_attacks: 0 }] as unknown as UnitType[],
+    }));
+    expect(r.facts).toContainEqual({ label: 'Attached', value: 'Cruise Missile × 2, Defense Radar' });
+  });
+
+  it('lists a radar on a Military Base of yours', () => {
+    const baseRow = { global_id: 2, type_id: 1, facility_type: 'Military Base', custom_name: null, owner_nation: 'A', is_active: true, health: 300 } as unknown as Facility;
+    const r = pieceReport(input(at({ kind: 'facility', id: 2, type_key: 'Military Base' }), {
+      own: { units: [mil({ unit_type: 'Defense Radar', hosting: 'attachment', host_facility: 2 })], facilities: [baseRow], settlements: [] },
+    }));
+    expect(r.facts).toContainEqual({ label: 'Attached', value: 'Defense Radar' });
+  });
+
+  it('names the pieces aboard a carrier, counts them as a load, and says how to unload them', () => {
+    const r = pieceReport(input(at({}), {
+      own: { units: [truckOwn, mil({ hosting: 'cargo', host_unit: 13 })], facilities: [], settlements: [] },
+    }));
+    expect(r.facts).toContainEqual({ label: 'Pieces aboard', value: 'Cruise Missile #5' });
+    expect(r.status).toEqual({ label: 'Idle — loaded', tone: 'idle' });
+    // Pieces are a fact, not stock: there are no resources to list.
+    expect(r.stockLabel).toBeNull();
+    expect(r.note).toMatch(/^Unload the pieces aboard from this card/);
+  });
+
+  it('says a missile standing on its own does nothing, and what it can do (rule 3)', () => {
+    const own = mil({ planet_id: 'p1', q: 4, r: 1 });
+    const r = pieceReport(input(at({ id: 50, type_key: 'Cruise Missile' }), {
+      own: { units: [own], facilities: [], settlements: [] },
+      hostingCompat: COMPAT.map((c) => ({ ...c })),
+    }));
+    expect(r.status).toEqual({ label: 'Not attached — no use on its own', tone: 'waiting' });
+    expect(r.note).toBe('A Cruise Missile does nothing on its own. Attach it to a host in a touching cell, or load it onto a carrier next to it.');
+  });
+
+  it('reads as before when the hosting rules are not known', () => {
+    const own = mil({ planet_id: 'p1', q: 4, r: 1 });
+    const r = pieceReport(input(at({ id: 50, type_key: 'Cruise Missile' }), { own: { units: [own], facilities: [], settlements: [] } }));
+    expect(r.status).toEqual({ label: 'Active', tone: 'active' });
+  });
+
+  it('shows a rival none of it', () => {
+    const r = pieceReport(input(at({ id: 20, nation: 'B', type_key: 'Convoy' })));
+    expect(r.facts).toEqual([]);
+    expect(r.note).toBeNull();
   });
 });

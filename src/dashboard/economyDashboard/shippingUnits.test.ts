@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { shippingUnits } from './shippingUnits';
+import { canCarryShipment, shippingUnits } from './shippingUnits';
 
 const unitTypes = [
   { unit_type: 'Truck', is_shipment_enabled: true },
@@ -8,8 +8,13 @@ const unitTypes = [
   { unit_type: 'Scout' }, // flag missing on the row: not a carrier
 ];
 
-const unit = (global_id: number, unit_type: string, type_id: number, is_active = true) =>
-  ({ global_id, unit_type, type_id, is_active });
+const unit = (
+  global_id: number,
+  unit_type: string,
+  type_id: number,
+  is_active = true,
+  where: { q?: number | null; inactive_facility?: number | null; hosting?: 'attachment' | 'cargo' | null } = {},
+) => ({ global_id, unit_type, type_id, is_active, q: null, inactive_facility: null, hosting: null, ...where });
 
 describe('shippingUnits', () => {
   it('keeps active units of shipment-enabled types, labelled "<type> #<type_id>"', () => {
@@ -22,6 +27,30 @@ describe('shippingUnits', () => {
 
   it('leaves out inactive (demobilised) carriers', () => {
     expect(shippingUnits([unit(100, 'Truck', 2, false)], unitTypes)).toEqual([]);
+  });
+
+  // REGRESSION (review of Phase A): an ACTIVATED carrier in a Military Base has is_active true, so
+  // it was offered — and a shipment on it could not move. The server now refuses it too.
+  it('leaves out a carrier in a Military Base, even an ACTIVATED one', () => {
+    expect(shippingUnits([unit(100, 'Truck', 2, true, { inactive_facility: 9 })], unitTypes)).toEqual([]);
+    expect(shippingUnits([unit(100, 'Truck', 2, false, { inactive_facility: 9 })], unitTypes)).toEqual([]);
+  });
+
+  it('leaves out a carrier riding a host or aboard another carrier', () => {
+    expect(shippingUnits([unit(100, 'Truck', 2, true, { hosting: 'cargo' })], unitTypes)).toEqual([]);
+    expect(shippingUnits([unit(103, 'Barge', 4, true, { hosting: 'attachment' })], unitTypes)).toEqual([]);
+  });
+
+  it('keeps a carrier on the board and one not placed yet', () => {
+    const units = [unit(100, 'Truck', 2, true, { q: 3 }), unit(103, 'Barge', 4)];
+    expect(shippingUnits(units, unitTypes).map(u => u.id)).toEqual([100, 103]);
+  });
+
+  it('canCarryShipment: placed or not placed yet, and switched on', () => {
+    expect(canCarryShipment(unit(1, 'Truck', 1, true, { q: 0 }))).toBe(true);
+    expect(canCarryShipment(unit(1, 'Truck', 1))).toBe(true);
+    expect(canCarryShipment(unit(1, 'Truck', 1, false, { q: 0 }))).toBe(false);
+    expect(canCarryShipment(unit(1, 'Truck', 1, true, { inactive_facility: 9 }))).toBe(false);
   });
 
   it('leaves out a unit whose type is not in the type list', () => {

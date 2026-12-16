@@ -16,7 +16,9 @@ vi.mock('../../supabaseClient', () => ({ supabase: { rpc: vi.fn().mockResolvedVa
 
 import { FactoryStore, readStoreView, writeStoreView, STORE_VIEW_STORAGE_KEY } from './Store';
 import { useGameData } from '../../GameContext';
+import { supabase } from '../../supabaseClient';
 const mockUseGameData = useGameData as unknown as Mock;
+const rpc = supabase.rpc as unknown as Mock;
 
 const factories = [
   { global_id: 10, type_id: 1, facility_type: 'Factory', is_active: true, steel: 5000, aluminum: 5000 },
@@ -44,6 +46,8 @@ function context(overrides: Record<string, unknown> = {}) {
 }
 
 beforeEach(() => {
+  vi.clearAllMocks();
+  rpc.mockResolvedValue({ data: null, error: null });
   sessionStorage.clear();
   mockUseGameData.mockReturnValue(context());
 });
@@ -134,5 +138,158 @@ describe('FactoryStore leaves tabled facilities out', () => {
     render(<FactoryStore />);
     expect(screen.getAllByText('Barn').length).toBeGreaterThan(0);
     expect(screen.queryByText('Asteroid Miner')).not.toBeInTheDocument();
+  });
+});
+
+// Founder's military rules (2026-12-15), rule 1: a military piece built in the store either goes
+// straight into a Military Base as a dormant unit, or is placed on the board like any other piece.
+// Troops are converted from Workers now (rule 10), so they are not for sale, and a tabled type
+// (Nuclear Warhead) is not in the game at all.
+describe('FactoryStore and military units', () => {
+  const militaryTypes = [
+    { unit_type: 'Tank', class: 'Army', factory_lvl: 1, build_time: 3, steel_cost: 300 },
+    { unit_type: 'Truck', class: 'Trade', factory_lvl: 1, build_time: 1, steel_cost: 50 },
+    { unit_type: 'Troops', class: 'Army', factory_lvl: 1, build_time: 1, treasury_cost: 100, is_purchasable: false },
+    { unit_type: 'Nuclear Warhead', class: 'Projectile', factory_lvl: 1, build_time: 4, treasury_cost: 100, is_available: false },
+  ];
+  const withBases = [
+    ...factories,
+    { global_id: 30, type_id: 1, facility_type: 'Military Base', custom_name: 'Fort Ada', is_active: true },
+    { global_id: 31, type_id: 2, facility_type: 'Military Base', custom_name: null, is_active: true },
+  ];
+
+  beforeEach(() => {
+    mockUseGameData.mockReturnValue(context({ unitTypes: militaryTypes, facilities: withBases }));
+  });
+
+  const openCard = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${name}\\b`) }));
+  };
+
+  it('hides unit types that are not for sale or not in this game', () => {
+    render(<FactoryStore />);
+    expect(screen.getByText('Tank')).toBeInTheDocument();
+    expect(screen.queryByText('Nuclear Warhead')).not.toBeInTheDocument();
+  });
+
+  // Founder, 2026-12-16 (R2-8): Troops are a "Store item costing 1 Worker" — their own card, in
+  // their class's row, never a factory build.
+  it('offers Troops only as the Worker card, in the Army row beside the Tank', () => {
+    render(<FactoryStore />);
+    const army = screen.getByRole('heading', { name: 'Army' }).parentElement as HTMLElement;
+    const troops = screen.getByRole('button', { name: /^Troops\b/ });
+    expect(army).toContainElement(troops);
+    expect(troops).toHaveTextContent('1 Worker → 2 Troops');
+    expect(screen.getAllByRole('button', { name: /^Troops\b/ })).toHaveLength(1);
+  });
+
+  it('shows the Troops card with no factory at all — a Worker needs none', () => {
+    mockUseGameData.mockReturnValue(context({ unitTypes: militaryTypes, facilities: [] }));
+    render(<FactoryStore />);
+    expect(screen.getByRole('button', { name: /^Troops\b/ })).toBeInTheDocument();
+  });
+
+  it('leaves the Troops card out when Troops are not in this game', () => {
+    mockUseGameData.mockReturnValue(
+      context({ unitTypes: militaryTypes.map((t) => (t.unit_type === 'Troops' ? { ...t, is_available: false } : t)), facilities: withBases }),
+    );
+    render(<FactoryStore />);
+    expect(screen.queryByRole('button', { name: /^Troops\b/ })).not.toBeInTheDocument();
+  });
+
+  it('offers "Send to base" for each own base, or placing on the board, for a military unit', async () => {
+    const user = userEvent.setup();
+    render(<FactoryStore />);
+    await openCard(user, 'Tank');
+
+    const choice = screen.getByLabelText('When it is built');
+    expect(choice).toHaveValue('');
+    expect(screen.getByRole('option', { name: 'Place on the board when built' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Send to base: Fort Ada (Military Base #1)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Send to base: Military Base #2' })).toBeInTheDocument();
+  });
+
+  it('sends the picked base to create_order', async () => {
+    const user = userEvent.setup();
+    render(<FactoryStore />);
+    await openCard(user, 'Tank');
+    await user.selectOptions(screen.getByLabelText('When it is built'), '31');
+    await user.click(screen.getByRole('button', { name: 'Authorize Production' }));
+
+    expect(rpc).toHaveBeenCalledWith('create_order', {
+      p_piece_type: 'Tank',
+      p_nation_id: 'A',
+      p_factory_global_id: 10,
+      p_base_id: 31,
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('leaves p_base_id out when the unit is to be placed on the board', async () => {
+    const user = userEvent.setup();
+    render(<FactoryStore />);
+    await openCard(user, 'Tank');
+    await user.click(screen.getByRole('button', { name: 'Authorize Production' }));
+
+    expect(rpc).toHaveBeenCalledWith('create_order', { p_piece_type: 'Tank', p_nation_id: 'A', p_factory_global_id: 10 });
+  });
+
+  it('offers no base for a non-military unit (default D8)', async () => {
+    const user = userEvent.setup();
+    render(<FactoryStore />);
+    await openCard(user, 'Truck');
+    expect(screen.getByRole('dialog', { name: 'Confirm Construction' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('When it is built')).not.toBeInTheDocument();
+  });
+
+  it('shows the server\'s refusal in the window, word for word, instead of a browser alert', async () => {
+    const user = userEvent.setup();
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    rpc.mockResolvedValue({ data: null, error: { message: 'Only your own Military Base can receive a new unit.' } });
+    render(<FactoryStore />);
+    await openCard(user, 'Tank');
+    await user.click(screen.getByRole('button', { name: 'Authorize Production' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Only your own Military Base can receive a new unit.');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(alertSpy).not.toHaveBeenCalled();
+    alertSpy.mockRestore();
+  });
+
+  it('opens a card from the keyboard', async () => {
+    const user = userEvent.setup();
+    render(<FactoryStore />);
+    screen.getByRole('button', { name: /^Tank\b/ }).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('dialog', { name: 'Confirm Construction' })).toBeInTheDocument();
+  });
+
+  it('does not open a card the nation cannot afford', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue(
+      context({ unitTypes: [{ unit_type: 'Tank', class: 'Army', factory_lvl: 1, build_time: 3, steel_cost: 999999 }], facilities: withBases }),
+    );
+    render(<FactoryStore />);
+    const card = screen.getByRole('button', { name: /^Tank\b/ });
+    expect(card).toHaveAttribute('aria-disabled', 'true');
+    await user.click(card);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('has no WCAG A/AA accessibility violations with the base choice open', async () => {
+    const user = userEvent.setup();
+    const { container } = render(<FactoryStore />);
+    await openCard(user, 'Tank');
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no WCAG A/AA accessibility violations with a refusal shown', async () => {
+    const user = userEvent.setup();
+    rpc.mockResolvedValue({ data: null, error: { message: 'Refused.' } });
+    const { container } = render(<FactoryStore />);
+    await openCard(user, 'Tank');
+    await user.click(screen.getByRole('button', { name: 'Authorize Production' }));
+    await screen.findByRole('alert');
+    expect(await axe(container)).toHaveNoViolations();
   });
 });

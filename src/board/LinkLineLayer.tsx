@@ -73,12 +73,19 @@ export function LinkHintOverlay({
   cellSize,
   atCapacity = false,
   lift = 0.03,
+  color,
 }: {
   cells: readonly { q: number; r: number }[];
   cellPos: (q: number, r: number) => [number, number, number];
   cellSize: number;
   atCapacity?: boolean;
   lift?: number;
+  /**
+   * Ring colour, for a glow that is not about links — the military pickers glow the cells and
+   * pieces a player can choose, and the one they have chosen in another colour. Absent, the ring
+   * takes the link colours above.
+   */
+  color?: string;
 }) {
   return (
     <>
@@ -92,9 +99,9 @@ export function LinkHintOverlay({
           >
             <ringGeometry args={[cellSize * 0.42, cellSize * 0.52, 24]} />
             <meshBasicMaterial
-              color={atCapacity ? '#e0b45c' : OWN_LINK}
+              color={color ?? (atCapacity ? '#e0b45c' : OWN_LINK)}
               transparent
-              opacity={atCapacity ? 0.75 : 0.6}
+              opacity={atCapacity || color ? 0.75 : 0.6}
             />
           </mesh>
         );

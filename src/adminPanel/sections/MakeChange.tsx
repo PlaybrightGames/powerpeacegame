@@ -5,15 +5,17 @@ import {
   RESOURCE_RULE,
   TREASURY_RULE,
   formatChange,
+  groupAfterHealth,
   heldResources,
   hostNationOrder,
   pieceLabel,
   previewChange,
   type ChangeRule,
 } from '../../lib/adminAdjust';
-import type { FacilityType, UnitType } from '../../types';
+import type { FacilityType, HostingCompat, UnitType } from '../../types';
 import { typesInPlay } from '../../lib/tabledTypes';
 import {
+  addCombo,
   addPieces,
   changeHealth,
   changePoints,
@@ -24,6 +26,8 @@ import {
   type NationOverview,
 } from '../adminApi';
 import type { AdminStatus } from '../adminUi';
+import { comboChoices, militaryBases, ridersText, type ComboChoice } from '../comboChoices';
+import { useLoadoutManifest } from '../useLoadoutManifest';
 import { useMeasuredWidth } from '../useMeasuredWidth';
 import { pieceKey, usePieces } from '../usePieces';
 
@@ -35,6 +39,12 @@ import { pieceKey, usePieces } from '../usePieces';
  * did not want pill buttons). Pick the kind, then the nation (and piece), type an amount, see the
  * result, Apply. When the box is too narrow for two columns the list becomes a dropdown. The server
  * records each change in the host's change log.
+ *
+ * Add pieces also offers the PRE-ATTACHED combinations the art pack draws (a Battleship with two
+ * Cruise Missiles, a Military Base with a Defense Radar…) — founder's rule 1, 2026-12-15: the host
+ * may start a nation with combinations; the store can never build one. A combination with a
+ * military unit as its host may go straight into one of the nation's Military Bases, stored
+ * dormant, instead of waiting unplaced.
  */
 
 /** Below this box width the kind list becomes a dropdown, rather than squeezing the form. */
@@ -59,17 +69,31 @@ const KIND_LABEL: Record<AdminPiece['kind'], string> = {
 
 const fmt = (n: number) => n.toLocaleString('en-US');
 
+/** A combination's value in the Piece type list — prefixed, so it can never read as a type key. */
+const COMBO_PREFIX = 'combo:';
+const comboValue = (c: ComboChoice) => `${COMBO_PREFIX}${c.key}`;
+
 export interface MakeChangeProps {
   nations: NationOverview[] | null;
   unitTypes: readonly UnitType[];
   facilityTypes: readonly FacilityType[];
+  /** Which host carries which rider (`hosting_compat`) — narrows the combinations offered. */
+  hostingCompat: readonly HostingCompat[];
   report: (status: AdminStatus) => void;
   /** After a change: re-read the nations and the change log. */
   onChanged: () => Promise<void> | void;
 }
 
-export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes, report, onChanged }: MakeChangeProps) {
+export function MakeChange({
+  nations,
+  unitTypes: allUnitTypes,
+  facilityTypes: allFacilityTypes,
+  hostingCompat,
+  report,
+  onChanged,
+}: MakeChangeProps) {
   // Tabled types are not part of this game; the server would refuse to build one anyway.
+  const unitTypes = typesInPlay(allUnitTypes);
   const facilityTypes = typesInPlay(allFacilityTypes);
   const id = useId();
   const [boxWidth, boxRef] = useMeasuredWidth();
@@ -81,6 +105,7 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
   const [reason, setReason] = useState('');
   const [pieceType, setPieceType] = useState('');
   const [count, setCount] = useState('1');
+  const [pickedBase, setPickedBase] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -90,8 +115,18 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
   const nationId = pickedNation ?? playing[0]?.id ?? list[0]?.id ?? null;
   const nation = list.find((n) => n.id === nationId) ?? null;
 
+  // Pre-attached combinations: the art pack's loadouts, narrowed to what the server accepts.
+  const { manifest, error: manifestError } = useLoadoutManifest(kind === 'add');
+  const combos = comboChoices(manifest, allUnitTypes, allFacilityTypes, hostingCompat);
+  const combo = pieceType.startsWith(COMBO_PREFIX) ? (combos.find((c) => comboValue(c) === pieceType) ?? null) : null;
+  // A combination with a military unit host may be stored in one of the nation's bases.
+  const offerBase = kind === 'add' && !!combo?.storable;
+
   const needsPiece = kind === 'storage' || kind === 'health' || kind === 'remove';
-  const { pieces, reload: reloadPieces } = usePieces(nationId, needsPiece, report);
+  const wantPieces = needsPiece || offerBase;
+  const { pieces, reload: reloadPieces } = usePieces(nationId, wantPieces, report);
+  const bases = offerBase ? militaryBases(pieces) : [];
+  const base = bases.find((b) => String(b.global_id) === pickedBase) ?? null;
   // Storage only lists pieces that hold resources (settlements and facilities).
   const eligible = (pieces ?? []).filter((p) => (kind === 'storage' ? p.resources !== null : true));
   const piece = eligible.find((p) => pieceKey(p) === pickedPiece) ?? eligible[0] ?? null;
@@ -99,7 +134,7 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
   const resource = held.find((r) => r.column === pickedResource) ?? held.find((r) => r.amount > 0) ?? held[0] ?? null;
 
   const typeOptions = [...unitTypes.map((u) => u.unit_type), ...facilityTypes.map((f) => f.facility_type)];
-  const chosenType = pieceType || typeOptions[0] || '';
+  const chosenType = combo ? '' : (pieceType && !pieceType.startsWith(COMBO_PREFIX) ? pieceType : typeOptions[0] || '');
 
   const pickKind = (next: ChangeKind) => {
     setKind(next);
@@ -129,6 +164,9 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
     what = 'Health';
   }
   const preview = current === null ? null : previewChange(current, amount, rule);
+  // A group keeps only the members its health holds (admin_change_health, 20261216103000).
+  const afterGroup = kind === 'health' && piece && preview?.kind === 'ok' ? groupAfterHealth(piece, preview.result) : null;
+  const groupLoss = afterGroup && afterGroup.left < afterGroup.size ? afterGroup : null;
   const reasonMissing = kind === 'points' && reason.trim() === '';
 
   const finish = async (ok: boolean, error: string | undefined, success: string) => {
@@ -140,13 +178,25 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
     setAmount('');
     setReason('');
     setConfirmRemove(false);
-    await Promise.all([onChanged(), needsPiece ? reloadPieces() : undefined]);
+    // Re-read the pieces whenever they are listed — a combination adds units to them too.
+    await Promise.all([onChanged(), wantPieces ? reloadPieces() : undefined]);
   };
 
   const apply = async () => {
     if (!nationId || busy) return;
     setBusy(true);
     try {
+      if (kind === 'add' && combo) {
+        const r = await addCombo(nationId, combo.host, combo.riders, base?.global_id ?? null);
+        await finish(
+          r.ok,
+          r.ok ? undefined : r.error,
+          base
+            ? `Gave Nation ${nationId} ${combo.label}, stored dormant in ${pieceLabel(base)}.`
+            : `Gave Nation ${nationId} ${combo.label}. It is not on the board until placed.`,
+        );
+        return;
+      }
       if (kind === 'add') {
         const n = Number(count);
         if (!Number.isInteger(n) || n < 1 || !chosenType) {
@@ -194,7 +244,7 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
   const canApply =
     !busy &&
     !!nationId &&
-    (kind === 'add' ? !!chosenType : kind === 'remove' ? !!piece : preview?.kind === 'ok' && !reasonMissing);
+    (kind === 'add' ? !!combo || !!chosenType : kind === 'remove' ? !!piece : preview?.kind === 'ok' && !reasonMissing);
 
   const piecesLoading = needsPiece && pieces === null;
   const wide = boxWidth === 0 || boxWidth >= KIND_LIST_MIN_PX;
@@ -243,6 +293,7 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
                   setPickedNation(e.target.value);
                   setPickedPiece(null);
                   setPickedResource(null);
+                  setPickedBase('');
                   setConfirmRemove(false);
                 }}
               >
@@ -323,7 +374,11 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
               <>
                 <label className="ap-field">
                   <span className="ap-label">Piece type</span>
-                  <select className="ap-select" value={chosenType} onChange={(e) => setPieceType(e.target.value)}>
+                  <select
+                    className="ap-select"
+                    value={combo ? comboValue(combo) : chosenType}
+                    onChange={(e) => setPieceType(e.target.value)}
+                  >
                     <optgroup label="Units">
                       {unitTypes.map((u) => (
                         <option key={u.unit_type} value={u.unit_type}>
@@ -338,19 +393,55 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
                         </option>
                       ))}
                     </optgroup>
+                    {combos.length > 0 && (
+                      <optgroup label="Pre-attached combinations">
+                        {combos.map((c) => (
+                          <option key={c.key} value={comboValue(c)}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
-                <label className="ap-field">
-                  <span className="ap-label">How many</span>
-                  <input
-                    className="ap-input"
-                    style={{ width: 80 }}
-                    type="number"
-                    min={1}
-                    value={count}
-                    onChange={(e) => setCount(e.target.value)}
-                  />
-                </label>
+                {!combo && (
+                  <label className="ap-field">
+                    <span className="ap-label">How many</span>
+                    <input
+                      className="ap-input"
+                      style={{ width: 80 }}
+                      type="number"
+                      min={1}
+                      value={count}
+                      onChange={(e) => setCount(e.target.value)}
+                    />
+                  </label>
+                )}
+                {offerBase && (
+                  <label className="ap-field">
+                    <span className="ap-label">Where it goes</span>
+                    <select className="ap-select" value={base ? String(base.global_id) : ''} onChange={(e) => setPickedBase(e.target.value)}>
+                      <option value="">Not placed — the nation places it</option>
+                      {pieces === null && (
+                        <option value="loading" disabled>
+                          Loading bases…
+                        </option>
+                      )}
+                      {pieces !== null && bases.length === 0 && (
+                        <option value="none" disabled>
+                          No Military Base yet
+                        </option>
+                      )}
+                      {bases.map((b) => (
+                        <option key={b.global_id} value={String(b.global_id)}>
+                          Stored in {pieceLabel(b)}
+                          {b.custom_name ? ` “${b.custom_name}”` : ''}
+                          {b.planet_id ? '' : ' (not placed)'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </>
             )}
 
@@ -407,13 +498,22 @@ export function MakeChange({ nations, unitTypes, facilityTypes: allFacilityTypes
               <>
                 {what} {fmt(current)} {formatChange(preview.delta)} → <strong>{fmt(preview.result)}</strong>
                 {kind === 'health' && piece?.max_health ? ` of ${piece.max_health}` : ''}
+                {groupLoss ? ` · ${groupLoss.size - groupLoss.left} of its ${groupLoss.size} members go` : ''}
                 {reasonMissing ? ' · add a reason' : ''}
               </>
             )}
             {preview?.kind === 'invalid' && preview.message}
             {kind === 'add' &&
               nationId &&
+              !combo &&
               `Adds ${count || 0} × ${chosenType} to Nation ${nationId}. They are not on the board until placed.`}
+            {kind === 'add' &&
+              nationId &&
+              combo &&
+              `Adds 1 × ${combo.host} with ${ridersText(combo.riders)} attached to Nation ${nationId}${
+                base ? `, stored dormant in ${pieceLabel(base)}. It is not on the board.` : '. It is not on the board until placed.'
+              }`}
+            {kind === 'add' && manifestError && ` ${manifestError}`}
             {kind === 'remove' &&
               piece &&
               `Removes ${pieceLabel(piece)} from Nation ${nationId}, with its workers and shipments. This cannot be undone.`}

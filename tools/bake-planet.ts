@@ -9,6 +9,12 @@
  *                              makeRaycastSampler → bakePlanetMap
  *                                        │
  *                                 mapData.json  ◄── the terrain contract the engine reads
+ *                                        │
+ *                     heights step (tools/heightsStep.ts) → supabase/migrations/<ts>_planet_heights_<key>.sql
+ *
+ * The heights step runs at the end of every bake (founder, 2026-12-16: "as soon as new planet art
+ * is given, this should be a step in processing it" … "Yes, chain them"), so new art always comes
+ * with the cell heights line of sight reads on the server. `npx supabase db push` ships them.
  *
  * Three things it normalises before sampling, because hand-authored art rarely arrives to
  * `ART_SPEC.md` §2 and a bake that silently disagrees with the render is worse than one that fails:
@@ -41,6 +47,7 @@ import { fieldPlanet } from '../src/lib/planetField';
 import { uprightRotationX } from '../src/lib/planetOrientation';
 import { normalizeBlockName } from '../src/lib/blockDictionary';
 import { planetLayout, PLANET_LAYER_SIZE, PLANET_WORLD_RADIUS } from '../src/lib/planetPresets';
+import { isInMapsDir, MAPS_DIR, runHeightsStep } from './heightsStep';
 
 // Accelerate raycasts with a BVH. three.js tests every triangle in a mesh whose bounding box the
 // ray crosses, and these planets are 9–24M triangles spread over meshes that each span the whole
@@ -252,6 +259,16 @@ async function main(): Promise<void> {
       Object.fromEntries(unknown),
     );
   }
+
+  // The heights step (chained, not a second command). It reads the board's maps folder, so a field
+  // written anywhere else cannot get heights until it is moved there.
+  if (!isInMapsDir(fieldPath)) {
+    console.warn(
+      `heights: ⚠ ${fieldPath} is not in ${MAPS_DIR}, so the board will not use it and no heights were made ` +
+        'for it. Move it there (and add its key to BAKED_SLOTS), then run npx vite-node tools/bake-heights.ts.',
+    );
+  }
+  runHeightsStep();
 }
 
 main().catch((e) => {

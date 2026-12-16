@@ -26,15 +26,18 @@ function sourceFiles(dir: string): string[] {
 /**
  * RULE 1 — a component that DISPLAYS the feed or the board must DECLARE it.
  *
- * The provider does not fetch `gameFeed`/`adminFeed` or `boardPieces`/`worldShipments` unless a
- * mounted component has registered demand via `useLiveFeed()` / `useLiveBoard()`. A new component
- * that reads them without declaring gets whatever was last held — on a fresh load, nothing — and
- * raises no error at all. See `feedDemand` in GameContext for why the reads are gated.
+ * The provider does not fetch `gameFeed`/`adminFeed` or `boardPieces`/`worldShipments`/
+ * `missileStrikes`/`boardHits` unless a mounted component has registered demand via `useLiveFeed()` /
+ * `useLiveBoard()`. A new component that reads them without declaring gets whatever was last held
+ * — on a fresh load, nothing — and raises no error at all. See `feedDemand` in GameContext for why
+ * the reads are gated.
  */
 describe('demand-gated reads: displaying implies declaring', () => {
   const CONTRACTS = [
     { fields: ['gameFeed', 'adminFeed'], hook: 'useLiveFeed' },
-    { fields: ['boardPieces', 'worldShipments'], hook: 'useLiveBoard' },
+    // Missiles in the air are board data (MILITARY_DESIGN.md §5.2 E0): read with the board, on
+    // the board's demand, and re-read on its broadcast. So are the cells just hit (§8.1 R2-9).
+    { fields: ['boardPieces', 'worldShipments', 'missileStrikes', 'boardHits'], hook: 'useLiveBoard' },
   ];
 
   it('every component reading the gated data also registers demand for it', () => {
@@ -64,6 +67,61 @@ describe('demand-gated reads: displaying implies declaring', () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+
+  it('reads only the attacks on the nation, newest first and bounded', () => {
+    // Every hit is a `combat_exchanges` row and a war keeps adding them; the full refetch re-runs on
+    // every tick for every player. Its one reader (AttackNotices) shows the victim's own records, so
+    // the read is victim-only and capped (review 2026-12-15, F8). Unbounded, it grew without limit.
+    const CONTEXT = readFileSync(join(SRC, 'GameContext.tsx'), 'utf8');
+    const reads = [...CONTEXT.matchAll(/from\('combat_exchanges'\)[^;]*?(?=,\n\s*notificationQuery)/g)].map((m) => m[0]);
+    expect(reads.length, 'GameContext should read combat_exchanges once, in the full refetch').toBe(1);
+    expect(reads[0]).toContain(".eq('victim_nation', id)");
+    expect(reads[0]).toContain(".order('id', { ascending: false })");
+    expect(reads[0]).toContain('.limit(ATTACK_RECORDS_READ)');
+    expect(reads[0]).not.toContain('aggressor_nation');
+    expect([...CONTEXT.matchAll(/from\('combat_exchanges'\)/g)].length).toBe(1);
+  });
+
+  it('reads missiles only while the board is shown, and only the ones in the air', () => {
+    // The two halves of what keeps `missile_strikes` off the free tier's egress bill: nothing is
+    // read until a board surface asks, and what is read is the handful flying now — never the
+    // whole history of a war, which grows every interval it goes on.
+    const CONTEXT = readFileSync(join(SRC, 'GameContext.tsx'), 'utf8');
+    const reads = [...CONTEXT.matchAll(/from\('missile_strikes'\)[^\n;]*/g)].map((m) => m[0]);
+    expect(reads.length, 'GameContext should read missile_strikes').toBeGreaterThan(0);
+    for (const read of reads) expect(read).toContain(".eq('status', 'flying')");
+    // The full refetch asks for them only under board demand, as it does the other board reads.
+    expect(CONTEXT).toContain('wantBoard ? flyingStrikes() : null');
+    // Every other call is the narrow board refetch, which only ever runs for a board surface.
+    const calls = [...CONTEXT.matchAll(/flyingStrikes\(\)/g)].length;
+    expect(calls).toBe(2);
+    const fetchBoard = CONTEXT.slice(CONTEXT.indexOf('const fetchBoard = useCallback'));
+    expect(fetchBoard.slice(0, fetchBoard.indexOf('}, []);'))).toContain('flyingStrikes()');
+  });
+
+  it('reads hit cells only while the board is shown, and only the last few seconds of them', () => {
+    // The same two halves for `board_hits` (MILITARY_DESIGN.md §8.1 R2-9): nothing until a board
+    // surface asks, and only a recent, capped window — a flash lasts seconds, while the table keeps
+    // ten minutes of every hit of every nation.
+    const CONTEXT = readFileSync(join(SRC, 'GameContext.tsx'), 'utf8');
+    const reads = [...CONTEXT.matchAll(/from\('board_hits'\)[\s\S]*?;/g)].map((m) => m[0]);
+    expect(reads.length, 'GameContext should read board_hits in one place').toBe(1);
+    expect(reads[0]).toMatch(/\.gte\('created_at', /);
+    expect(reads[0]).toContain(".order('created_at', { ascending: false })");
+    expect(reads[0]).toMatch(/\.limit\(BOARD_HITS_READ\)/);
+    expect(reads[0]).not.toContain("select('*')");
+    expect(CONTEXT).toContain('wantBoard ? recentHits() : null');
+    expect([...CONTEXT.matchAll(/recentHits\(\)/g)].length).toBe(2);
+    const fetchBoard = CONTEXT.slice(CONTEXT.indexOf('const fetchBoard = useCallback'));
+    expect(fetchBoard.slice(0, fetchBoard.indexOf('}, []);'))).toContain('recentHits()');
+    // Bounded: a window of seconds, not minutes, and a cap of tens of rows.
+    const windowMs = Number(CONTEXT.match(/const BOARD_HITS_WINDOW_MS = ([\d_]+);/)?.[1].replace(/_/g, ''));
+    const cap = Number(CONTEXT.match(/const BOARD_HITS_READ = (\d+);/)?.[1]);
+    expect(windowMs).toBeGreaterThan(0);
+    expect(windowMs).toBeLessThanOrEqual(60_000);
+    expect(cap).toBeGreaterThan(0);
+    expect(cap).toBeLessThanOrEqual(100);
   });
 });
 

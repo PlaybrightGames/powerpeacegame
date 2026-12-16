@@ -32,7 +32,10 @@ const from = vi.fn(() => ({
     };
   },
 }));
-vi.mock('../supabaseClient', () => ({ supabase: { from: (...a: unknown[]) => from(...(a as [])) } }));
+const rpc = vi.fn();
+vi.mock('../supabaseClient', () => ({
+  supabase: { from: (...a: unknown[]) => from(...(a as [])), rpc: (...a: unknown[]) => rpc(...a) },
+}));
 
 import { NotificationWindow } from './NotificationWindow';
 import { useGameData } from '../GameContext';
@@ -176,6 +179,55 @@ describe('NotificationWindow', () => {
   });
 
   it('has no WCAG A/AA accessibility violations', async () => {
+    const { container } = render(<NotificationWindow onClose={vi.fn()} />);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// Founder, 2026-12-15 (Q2): an attack's damage lands at once, "but in the victims notification it can
+// still show a dispute option". The full-screen Accept/Dispute gate is gone; the attacks on the
+// player's pieces are listed here, first, each with Dispute.
+describe('NotificationWindow attacks on your pieces', () => {
+  const attacked = () =>
+    mockUseGameData.mockReturnValue({
+      notifications: [notification({ header: 'Your Tank #3 was attacked', body: 'Nation B hit it for 25.' })],
+      profile: { role: 'Player' },
+      nationId: 'A',
+      combat: [
+        {
+          id: 9, aggressor_nation: 'B', victim_nation: 'A', aggressor_piece: 70, victim_unit: 3,
+          victim_facility: null, victim_settlement: null, is_resolved: true, is_disputed: false,
+          aggressor_label: 'Bomber #2', damage: 25,
+        },
+      ],
+      units: [{ global_id: 3, unit_type: 'Tank', type_id: 3, custom_name: null }],
+      facilities: [],
+      settlements: [],
+      refresh: vi.fn(),
+    });
+
+  it('lists the attacks above the messages, each with Dispute', async () => {
+    attacked();
+    rpc.mockResolvedValue({ data: 'SUCCESS: Disputed.', error: null });
+    const user = userEvent.setup();
+    render(<NotificationWindow onClose={vi.fn()} />);
+
+    const heading = screen.getByRole('heading', { name: 'Attacks on your pieces' });
+    const message = screen.getByText('Your Tank #3 was attacked');
+    expect(heading.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: /^Dispute: Nation B's Bomber #2 hit your Tank #3/ }));
+    await user.click(screen.getByRole('button', { name: 'Send dispute' }));
+    expect(rpc).toHaveBeenCalledWith('dispute_attack', { p_exchange_id: 9, p_reason: null });
+  });
+
+  it('shows no attack section when nothing has been attacked', () => {
+    render(<NotificationWindow onClose={vi.fn()} />);
+    expect(screen.queryByRole('heading', { name: 'Attacks on your pieces' })).not.toBeInTheDocument();
+  });
+
+  it('has no WCAG A/AA accessibility violations with attacks listed', async () => {
+    attacked();
     const { container } = render(<NotificationWindow onClose={vi.fn()} />);
     expect(await axe(container)).toHaveNoViolations();
   });

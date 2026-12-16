@@ -49,6 +49,22 @@ describe('gameTime — the interval counter, not the time of day', () => {
   it('survives a clock that has not loaded yet', () => {
     expect(gameTime({ interval: null, nextIntervalTime: null, intervalMs: 60_000, isActive: null, pausedRemainingMs: null }, T)).toBe(0);
     expect(intervalFraction(running({ intervalMs: 0 }), T)).toBe(0);
+    // A null counter is 0 whatever else the row says — game_time() sums to null and coalesces to 0.
+    expect(gameTime(running({ interval: null }), T)).toBe(0);
+  });
+
+  // MILITARY_GEOMETRY.md C6: the board and the server's geometry must agree on where the game is,
+  // or a piece is hit somewhere other than where it is drawn.
+  it('stops the clock whenever is_active is not true — null included, as game_time() reads it', () => {
+    const nullActive = running({ isActive: null, pausedRemainingMs: 30_000 });
+    expect(gameTime(nullActive, T)).toBeCloseTo(12.5);
+    expect(gameTime(nullActive, T + 60 * 60 * 1000)).toBeCloseTo(12.5); // frozen, like a pause
+  });
+
+  it('reads a pause with no remaining time recorded as the END of the interval, as game_time() does', () => {
+    // coalesce(paused_remaining_ms, 0): nothing left, so the fraction is 1.
+    expect(gameTime(running({ isActive: false, pausedRemainingMs: null }), T)).toBe(13);
+    expect(gameTime(running({ isActive: null, pausedRemainingMs: null }), T)).toBe(13);
   });
 });
 

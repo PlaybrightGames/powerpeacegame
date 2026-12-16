@@ -143,8 +143,9 @@ describe('routeOffer', () => {
     expect(offer.ok).toBe(true);
     if (!offer.ok) return;
     const steps = offer.choices[0].steps!;
-    expect(steps[0]).toEqual({ p: 'p0', q: -3, r: 0 });
-    expect(steps.at(-1)).toEqual({ p: 'p1', q: 1, r: 0 });
+    // Each step carries its cost so far: none spent at the start, the whole flight at the end.
+    expect(steps[0]).toEqual({ p: 'p0', q: -3, r: 0, c: 0 });
+    expect(steps.at(-1)).toEqual({ p: 'p1', q: 1, r: 0, c: offer.choices[0].cost });
     expect(steps.some((s) => s.p === null)).toBe(true); // it crossed the space between
     expect(offer.destination).toEqual({ planetId: 'p1', q: 1, r: 0 });
     // and the RPC carries the frame-tagged steps, not a one-planet stamp
@@ -176,12 +177,13 @@ describe('routeOffer — open space, between the planets (founder, 2026-09-11)',
     if (!offer.ok) return;
     expect(offer.destination).toEqual({ planetId: null, q: spot.q, r: spot.r });
     const steps = offer.choices[0].steps!;
-    expect(steps[0]).toEqual({ p: 'p0', q: -3, r: 0 });
-    expect(steps.at(-1)).toEqual({ p: null, q: spot.q, r: spot.r });
+    const cost = offer.choices[0].cost;
+    expect(steps[0]).toEqual({ p: 'p0', q: -3, r: 0, c: 0 });
+    expect(steps.at(-1)).toEqual({ p: null, q: spot.q, r: spot.r, c: cost });
     // and the RPC ends the route on no planet
     const args = routeShipmentArgs(7, offer.origin, offer.destination, offer.choices[0], null);
     expect(args.p_dest_planet_id).toBeNull();
-    expect(args.p_route.at(-1)).toEqual({ p: null, q: spot.q, r: spot.r });
+    expect(args.p_route.at(-1)).toEqual({ p: null, q: spot.q, r: spot.r, c: cost });
   });
 
   it('flies down again from where it is parked', () => {
@@ -191,7 +193,7 @@ describe('routeOffer — open space, between the planets (founder, 2026-09-11)',
     });
     expect(offer.ok).toBe(true);
     if (!offer.ok) return;
-    expect(offer.choices[0].steps![0]).toEqual({ p: null, q: spot.q, r: spot.r });
+    expect(offer.choices[0].steps![0]).toEqual({ p: null, q: spot.q, r: spot.r, c: 0 });
     expect(offer.destination).toEqual({ planetId: 'p1', q: 1, r: 0 });
   });
 
@@ -360,9 +362,17 @@ describe('routeShipmentArgs', () => {
     expect(args.p_intervals).toBe(offer.choices[0].intervals);
     expect(args.p_intervals).toBeGreaterThan(0);
     // The endpoints the SQL validates must line up, or route_shipment refuses the call.
-    expect(args.p_route[0]).toEqual({ p: 'p0', q: -3, r: 0 });
-    expect(args.p_route.at(-1)).toEqual({ p: 'p0', q: 3, r: 0 });
+    expect(args.p_route[0]).toEqual({ p: 'p0', q: -3, r: 0, c: 0 });
+    expect(args.p_route.at(-1)).toEqual({ p: 'p0', q: 3, r: 0, c: offer.choices[0].cost });
     for (const step of args.p_route) expect(step.p).toBe('p0');
+  });
+
+  it('a choice built without steps still sends a cost on every step — evenly spaced cells', () => {
+    const args = routeShipmentArgs(
+      1, { planetId: 'p0', q: 0, r: 0 }, { planetId: 'p0', q: 2, r: 0 },
+      { cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], cost: 2, intervals: 0.2 },
+    );
+    expect(args.p_route.map((s) => s.c)).toEqual([0, 1, 2]);
   });
 
   it('defaults to no receiving nation — a bare cell needs none', () => {
@@ -692,7 +702,7 @@ describe('a flyer goes DIRECT (founder, 2026-11-30)', () => {
     expect(offer.ok).toBe(true);
     if (!offer.ok) return;
     const steps = offer.choices[0].steps!;
-    expect(steps[0]).toEqual({ p: 'p0', q: -3, r: 0 });
+    expect(steps[0]).toEqual({ p: 'p0', q: -3, r: 0, c: 0 });
     expect(steps.at(-1)).toMatchObject({ p: 'p1', q: 1, r: 0 });
     // The old route reached the RIM of the destination planet and then travelled its surface cell
     // by cell to the clicked one — about nine steps of taxiing, 60% of a whole trip spent on the
@@ -734,5 +744,71 @@ describe('a flyer goes DIRECT (founder, 2026-11-30)', () => {
     if (!offer.ok) return;
     expect(offer.choices.length).toBeGreaterThan(1);
     expect(offer.choices[0].steps!.every((x) => !x.a)).toBe(true);
+  });
+});
+
+describe('every route step carries its cost so far, c (MILITARY_GEOMETRY.md C3)', () => {
+  // Q4, founder 2026-12-15: routes record per-step timing, so the server can find a moving piece
+  // exactly where the board draws it — and the board stops recomputing costs from the map.
+  const mixed: PlanetMap = loadPlanetMap({
+    planetId: 'p0',
+    tiles: hexesInRange(5).map(({ q, r }) => ({
+      q, r, height: 0, layer: 0, type: (q === 0 ? 'forest' : 'plain') as TerrainType,
+    })),
+  });
+  const base = {
+    nationId: 'A', slot: 0, planets, tuning: T, speed: SPEED, intervalMs: INTERVAL,
+    origin: { planetId: 'p0', q: -3, r: 0 },
+  };
+  const rising = (cs: (number | undefined)[]) => {
+    expect(cs.every((c) => typeof c === 'number' && Number.isFinite(c))).toBe(true);
+    for (let j = 1; j < cs.length; j += 1) expect(cs[j]!).toBeGreaterThan(cs[j - 1]!);
+  };
+
+  it('a road: 0 at the start, the route’s price at the end, terrain cost in between', () => {
+    const offer = routeOffer({ ...base, map: mixed, domain: 'surface', shipment: held(), q: 3, r: 0, count: 3 });
+    expect(offer.ok).toBe(true);
+    if (!offer.ok) return;
+    for (const choice of offer.choices) {
+      const cs = choice.steps!.map((s) => s.c);
+      expect(cs).toHaveLength(choice.cells.length);
+      expect(cs[0]).toBe(0);
+      expect(cs.at(-1)).toBeCloseTo(choice.cost, 12);
+      rising(cs);
+    }
+    // The forest column costs more to enter than the plain around it, so the steps are NOT even:
+    // that is the whole point of storing them.
+    const best = offer.choices[0];
+    const gaps = best.steps!.slice(1).map((s, j) => s.c! - best.steps![j].c!);
+    expect(new Set(gaps).size).toBeGreaterThan(1);
+  });
+
+  it('a flyer across its own planet: one per cell of its straight line', () => {
+    const offer = routeOffer({ ...base, map, domain: 'air', shipment: held(), q: 3, r: 0 });
+    expect(offer.ok).toBe(true);
+    if (!offer.ok) return;
+    expect(offer.choices[0].steps!.map((s) => s.c)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+  });
+
+  it('a flight between planets: its cost spread along the line where each waypoint lies', () => {
+    const geometry = { boxSize: 60, planetRadius: 9 };
+    const layout = { orientation: 'flat' as const, size: 1, origin: { x: 0, z: 0 } };
+    const cross = {
+      canLeavePlanet: true,
+      ctx: {
+        planets: { p0: { map, slot: 0, angle: 0 }, p1: { map, slot: 1, angle: 0 } },
+        planetLayout: layout,
+        travelGrid: buildTravelGrid(geometry, layout),
+        geometry,
+      },
+    };
+    const offer = routeOffer({ ...base, map, domain: 'air', shipment: held(), slot: 1, q: 1, r: 0, cross });
+    expect(offer.ok).toBe(true);
+    if (!offer.ok) return;
+    const { steps, cost } = offer.choices[0];
+    const cs = steps!.map((s) => s.c);
+    expect(cs[0]).toBe(0);
+    expect(cs.at(-1)).toBe(cost);
+    rising(cs);
   });
 });

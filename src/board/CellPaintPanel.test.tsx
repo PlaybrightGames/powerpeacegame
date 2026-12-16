@@ -158,4 +158,22 @@ describe('CellPaintPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop painting cells' }));
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('lists each planet’s cell heights read-only, accessibly, with no button to write them', async () => {
+    const heights = [
+      { tone: 'success' as const, message: 'Heights: saved for this art (Planet Acra, acra_test).' },
+      { tone: 'error' as const, message: 'Heights: missing for this art (Planet Zy, zy_test) — run npx vite-node tools/bake-heights.ts and push its migration.' },
+    ];
+    const { container } = render(<CellPaintPanel {...props({ heights })} />);
+    const list = screen.getByRole('region', { name: 'Cell heights' });
+    expect(list).toHaveTextContent('Heights: saved for this art (Planet Acra, acra_test).');
+    expect(list).toHaveTextContent('tools/bake-heights.ts');
+    expect(screen.queryByRole('button', { name: /heights/i })).toBeNull();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('shows no heights section when there is nothing to report', () => {
+    render(<CellPaintPanel {...props()} />);
+    expect(screen.queryByRole('region', { name: 'Cell heights' })).toBeNull();
+  });
 });

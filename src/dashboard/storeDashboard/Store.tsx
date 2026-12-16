@@ -1,10 +1,16 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useId, type CSSProperties } from 'react';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import '../../styles/storeStyles.css';
 import { resourceColors } from '../../styleConstants';
 import { InfoTooltip } from '../InfoTooltip';
 import { isTabled } from '../../lib/tabledTypes';
+import { canGoToBase, deliveryBaseOptions } from '../militaryDashboard/militaryRoster';
+import { TroopsCard } from './TroopsCard';
+import type { FacilityType, UnitType } from '../../types';
+
+/** The unit type a Worker turns into (R2-8): it has its own card, not a factory build. */
+const TROOPS_TYPE = 'Troops';
 
 const COST_KEYS = [
   'treasury_cost', 'steel_cost', 'aluminum_cost', 'copper_cost', 
@@ -23,6 +29,13 @@ const RESOURCE_MAP: Record<string, string> = {
   diamond_cost: 'Diamond', 
   uranium_cost: 'Uranium'
 };
+
+// Styles for the confirm window's "when it is built" choice. Inline because storeStyles.css is
+// shared; text colours are at least 4.5:1 on the window's #1e1e1e (WCAG 1.4.3).
+const DELIVER_STYLE: CSSProperties = { display: 'flex', flexDirection: 'column', gap: '6px', margin: '12px 0 0' };
+const DELIVER_LABEL_STYLE: CSSProperties = { fontSize: '0.75rem', color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.05em' };
+const DELIVER_HELP_STYLE: CSSProperties = { margin: 0, fontSize: '0.8rem', color: '#bbb', lineHeight: 1.4 };
+const ERROR_STYLE: CSSProperties = { color: '#ffcdd2', fontSize: '0.85rem', margin: '12px 0 0', background: 'rgba(198,40,40,0.15)', padding: '8px', borderRadius: '4px' };
 
 // --- View persistence -------------------------------------------------------
 // The Store is unmounted whenever the player switches game tabs (Dashboard.tsx
@@ -84,6 +97,12 @@ export function FactoryStore() {
   const [selectedType, setSelectedType] = useState<'unit' | 'facility'>(() => readStoreView().selectedType);
   const [selectedFactoryId, setSelectedFactoryId] = useState<number | null>(() => readStoreView().selectedFactoryId);
   const [confirmItem, setConfirmItem] = useState<any>(null);
+  // Where a military unit goes when it is built: '' = unplaced, to put on the board; otherwise the
+  // global_id of one of the nation's Military Bases, where it arrives dormant (founder's rule 1).
+  const [deliverTo, setDeliverTo] = useState<string>('');
+  const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [purchasing, setPurchasing] = useState(false);
+  const dialogId = useId();
 
   useEffect(() => {
     writeStoreView({ selectedType, selectedFactoryId });
@@ -123,10 +142,15 @@ export function FactoryStore() {
 
     return source.filter(item => {
       const meetLevel = item.factory_lvl <= activeFactoryType.mfg_level;
-      const canBePurchased = isUnit || (item.is_purchasable !== false && !isTabled(item));
+      // Units too, since the founder's military rules (2026-12-15): a tabled type
+      // (`is_available = false`, e.g. the Nuclear Warhead) is not in this game, and a type that is
+      // not for sale (`is_purchasable = false`: Troops, which come from converting Workers and have
+      // their own card below, and the Worker itself) is never offered. A missing flag means it is
+      // on sale.
+      const canBePurchased = item.is_purchasable !== false && !isTabled(item);
       const isNationAuthorized = !item.proprietary_nation || String(item.proprietary_nation) === String(nation.id);
 
-      return meetLevel && canBePurchased && isNationAuthorized && item.unit_type !== 'Worker';
+      return meetLevel && canBePurchased && isNationAuthorized && item.unit_type !== 'Worker' && item.unit_type !== TROOPS_TYPE;
     });
   }, [selectedType, activeFactoryType, unitTypes, facilityTypes, nation]);
 
@@ -141,6 +165,27 @@ export function FactoryStore() {
     });
     return groups;
   }, [purchasableItems, selectedType]);
+
+  // The Troops card (founder, 2026-12-16 — R2-8: "Store item costing 1 Worker"). Troops are made
+  // from a Worker, not in a factory, so the card stands in its class's row whichever factory is
+  // picked — or even with none. Left out only when the type is not in this game or not this
+  // nation's to make.
+  const troopsGroup = useMemo(() => {
+    if (selectedType !== 'unit' || !nation) return null;
+    const troops = unitTypes.find(t => t.unit_type === TROOPS_TYPE);
+    if (!troops || isTabled(troops)) return null;
+    if (troops.proprietary_nation && String(troops.proprietary_nation) !== String(nation.id)) return null;
+    return troops.class || 'Other';
+  }, [selectedType, unitTypes, nation]);
+
+  // The rows to draw: the factory's builds by class, plus a row of its own for the Troops card when
+  // no build shares its class (no factory picked, or none that makes anything in it).
+  const rows = useMemo(() => {
+    const entries = Object.entries(groupedItems);
+    if (!troopsGroup || troopsGroup in groupedItems) return entries;
+    const troopsRow: (typeof entries)[number] = [troopsGroup, []];
+    return [troopsRow, ...entries];
+  }, [groupedItems, troopsGroup]);
 
   const checkAffordability = (item: any) => {
     if (!activeFactory || !nation) return false;
@@ -160,20 +205,45 @@ export function FactoryStore() {
     return true;
   };
 
+  // A military unit (any class but Trade and Labor, default D8) can be built straight into a base.
+  const offersBase = !!confirmItem && selectedType === 'unit' && canGoToBase(confirmItem.unit_type, unitTypes);
+  const baseOptions = useMemo(() => deliveryBaseOptions(facilities), [facilities]);
+  // A base that has since gone is not sent; the order falls back to "place on the board".
+  const deliverBase = offersBase ? baseOptions.find(b => String(b.id) === deliverTo) ?? null : null;
+
+  const openConfirm = (item: UnitType | FacilityType) => {
+    setConfirmItem(item);
+    setDeliverTo('');
+    setPurchaseError(null);
+  };
+
+  const closeConfirm = () => {
+    setConfirmItem(null);
+    setPurchaseError(null);
+  };
+
   const handlePurchase = async () => {
     if (!confirmItem || !activeFactory || !nation) return;
     const pieceType = selectedType === 'unit' ? confirmItem.unit_type : confirmItem.facility_type;
-    
-    const { error } = await supabase.rpc('create_order', {
-      p_piece_type: pieceType,
-      p_nation_id: nation.id,
-      p_factory_global_id: activeFactory.global_id
-    });
 
-    if (error) {
-      alert(`Purchase failed: ${error.message}`);
-    } else {
-      setConfirmItem(null);
+    setPurchasing(true);
+    setPurchaseError(null);
+    try {
+      // `p_base_id` is optional on the server (default null = arrives unplaced), so it is sent only
+      // when the player picked a base.
+      const { error } = await supabase.rpc('create_order', {
+        p_piece_type: pieceType,
+        p_nation_id: nation.id,
+        p_factory_global_id: activeFactory.global_id,
+        ...(deliverBase ? { p_base_id: deliverBase.id } : {}),
+      });
+      // The server's refusal is shown as it is, inside the window, not in a browser alert.
+      if (error) setPurchaseError(error.message);
+      else closeConfirm();
+    } catch (err) {
+      setPurchaseError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPurchasing(false);
     }
   };
 
@@ -229,20 +299,32 @@ export function FactoryStore() {
           <p className="no-items">No items available for this factory level.</p>
         )}
         
-        {Object.entries(groupedItems).map(([groupName, items]) => (
+        {rows.map(([groupName, items]) => (
           <div key={groupName} className="store-row-group">
             <h4 className="row-title">{groupName}</h4>
             <div className="card-grid">
+              {groupName === troopsGroup && <TroopsCard />}
               {items.map((item, idx) => {
                 const canAfford = checkAffordability(item);
                 const name = selectedType === 'unit' ? item.unit_type : item.facility_type;
                 
                 return (
+                  // Operable from the keyboard as well as the mouse (WCAG 2.1.1): it was a plain
+                  // clickable <div>, which Tab never reached. An unaffordable card stays reachable,
+                  // marked aria-disabled, so its costs can still be read.
                   <div 
                     key={`${name}-${idx}`} 
                     className={`purchase-card ${!canAfford ? 'disabled' : ''}`}
                     style={{backgroundColor: canAfford ? '#042415'  : '#240404' }}
-                    onClick={() => canAfford && setConfirmItem(item)}
+                    role="button"
+                    tabIndex={0}
+                    aria-disabled={!canAfford}
+                    onClick={() => canAfford && openConfirm(item)}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault();
+                      if (canAfford) openConfirm(item);
+                    }}
                   >
                     <span className="card-name" style={{display: 'flex', justifyContent: 'space-between'}}>
                       <div> {name} </div>
@@ -285,12 +367,40 @@ export function FactoryStore() {
 
       {confirmItem && (
         <div className="modal-overlay">
-          <div className="modal-content">
-            <h3>Confirm Construction</h3>
+          <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby={`${dialogId}-title`}>
+            <h3 id={`${dialogId}-title`}>Confirm Construction</h3>
             <p>Order 1x <strong>{selectedType === 'unit' ? confirmItem.unit_type : confirmItem.facility_type}</strong>?</p>
+            {offersBase && (
+              // Founder's rule 1: a military piece from the store either goes straight into a
+              // Military Base as a dormant unit (off the board), or is placed on the board like any
+              // other piece. Once placed, it cannot be picked up and placed somewhere else.
+              <div style={DELIVER_STYLE}>
+                <label htmlFor={`${dialogId}-deliver`} style={DELIVER_LABEL_STYLE}>When it is built</label>
+                <select
+                  id={`${dialogId}-deliver`}
+                  className="store-select"
+                  style={{ width: '100%' }}
+                  value={deliverBase ? String(deliverBase.id) : ''}
+                  onChange={(e) => setDeliverTo(e.target.value)}
+                >
+                  <option value="">Place on the board when built</option>
+                  {baseOptions.map(b => (
+                    <option key={b.id} value={b.id}>Send to base: {b.label}</option>
+                  ))}
+                </select>
+                <p style={DELIVER_HELP_STYLE}>
+                  {deliverBase
+                    ? 'It arrives dormant in the base, off the board. Activate it there to place it next to the base.'
+                    : 'It waits, unplaced, for you to put it on the board. Once placed it stays where it is.'}
+                </p>
+              </div>
+            )}
+            {purchaseError && <p role="alert" style={ERROR_STYLE}>{purchaseError}</p>}
             <div className="modal-actions">
-              <button className="btn-cancel" onClick={() => setConfirmItem(null)}>Cancel</button>
-              <button className="btn-confirm" onClick={handlePurchase}>Authorize Production</button>
+              <button type="button" className="btn-cancel" onClick={closeConfirm}>Cancel</button>
+              <button type="button" className="btn-confirm" onClick={handlePurchase} disabled={purchasing}>
+                {purchasing ? 'Ordering…' : 'Authorize Production'}
+              </button>
             </div>
           </div>
         </div>

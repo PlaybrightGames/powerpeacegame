@@ -8,6 +8,7 @@ import {
   heldResources,
   parseChange,
   describeHostChange,
+  groupAfterHealth,
   pieceLabel,
   timeAgo,
   type HostChange,
@@ -88,6 +89,10 @@ describe('the host change log', () => {
     [row({ kind: 'treasury', delta: -200, result: 1340 }), 'Nation G treasury −200 → $1,340'],
     [row({ kind: 'points', delta: 5 }), 'Nation G points +5'],
     [row({ kind: 'health', subject: 'Truck #9', delta: 3, result: 7 }), 'Nation G · Truck #9 health +3 → 7'],
+    [
+      row({ kind: 'health', subject: 'Troops #1 ×4', delta: -50, result: 10, detail: '3 of its 4 members gone, 1 left' }),
+      'Nation G · Troops #1 ×4 health −50 → 10 (3 of its 4 members gone, 1 left)',
+    ],
     [row({ kind: 'resource', subject: 'Steel Mill #3', resource: 'iron_ore', delta: -15, result: 25 }), 'Nation G · Steel Mill #3 Iron Ore −15 → 25'],
     [row({ kind: 'playing', detail: 'on' }), 'Nation G switched on'],
     [row({ kind: 'playing', detail: 'off' }), 'Nation G switched off'],
@@ -101,6 +106,23 @@ describe('the host change log', () => {
 
   it('labels a piece by the number players see', () => {
     expect(pieceLabel({ piece_type: 'Steel Mill', type_id: 3 })).toBe('Steel Mill #3');
+  });
+
+  it('labels a group with its size, as the server logs it (R2-7)', () => {
+    expect(pieceLabel({ piece_type: 'Troops', type_id: 1, group_size: 4 })).toBe('Troops #1 ×4');
+    expect(pieceLabel({ piece_type: 'Troops', type_id: 2, group_size: 1 })).toBe('Troops #2');
+    expect(pieceLabel({ piece_type: 'Troops', type_id: 2, group_size: null })).toBe('Troops #2');
+  });
+
+  it('REGRESSION (review, 2026-12-16): knows a group keeps only the members its health holds', () => {
+    // 4 Troops (60 of 60, 15 each) cut to 10: one member left.
+    expect(groupAfterHealth({ group_size: 4, max_health: 60 }, 10)).toEqual({ size: 4, left: 1 });
+    expect(groupAfterHealth({ group_size: 4, max_health: 60 }, 46)).toEqual({ size: 4, left: 4 });
+    expect(groupAfterHealth({ group_size: 3, max_health: 45 }, 30)).toEqual({ size: 3, left: 2 });
+    // A raise never adds members.
+    expect(groupAfterHealth({ group_size: 2, max_health: 30 }, 100)).toEqual({ size: 2, left: 2 });
+    expect(groupAfterHealth({ group_size: 1, max_health: 15 }, 5)).toBeNull();
+    expect(groupAfterHealth({ group_size: 4, max_health: null }, 5)).toBeNull();
   });
 
   it('says how long ago', () => {

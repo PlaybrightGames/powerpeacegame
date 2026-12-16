@@ -47,6 +47,14 @@ export interface RouteContext {
 export interface CrossRoute {
   path: BoardPosition[];
   cost: number;
+  /**
+   * How far along the straight line each step of `path` lies, 0 to 1: 0 for the start, `i / legs`
+   * for a waypoint sampled at leg `i`, 1 for the destination. Strictly rising, one per step.
+   *
+   * What the route's stored step costs are made from (`c = cost × at`, MILITARY_GEOMETRY.md §3.2),
+   * so the server can time a flight's waypoints the way the board draws them.
+   */
+  at: number[];
 }
 
 const keyOf = (pos: BoardPosition) =>
@@ -85,8 +93,13 @@ export function flightCost(from: BoardPosition, to: BoardPosition, ctx: RouteCon
 /**
  * The cell a world point is over: a planet's local cell where it is above a disc, an open-space cell
  * where it is not. Null where it is over neither (off the board, or over a hole in a planet's map).
+ *
+ * The disc that holds the point decides, hole or not: a point over a planet is never reported as
+ * open space. The server's `board_cell_under` is this function, and the two are held together by
+ * `boardGeometry.parity.test.ts` — it is what decides which cell a flying piece or a missile is
+ * over when it is hit (founder, 2026-12-15: a piece is hit "where it's drawn at that moment").
  */
-function cellUnder(p: PlanePoint, ctx: RouteContext): BoardPosition | null {
+export function cellUnder(p: PlanePoint, ctx: RouteContext): BoardPosition | null {
   for (const [id, planet] of Object.entries(ctx.planets)) {
     const c = planetCenter(planet.slot, ctx.geometry);
     if (Math.hypot(p.x - c.x, p.z - c.z) > ctx.geometry.planetRadius) continue;
@@ -114,6 +127,7 @@ export function directFlight(from: BoardPosition, to: BoardPosition, ctx: RouteC
   const legs = Math.max(1, Math.round(span / hexSpan(ctx)));
 
   const path: BoardPosition[] = [from];
+  const at: number[] = [0];
   const seen = new Set([keyOf(from), keyOf(to)]);
   for (let i = 1; i < legs; i += 1) {
     const t = i / legs;
@@ -123,7 +137,9 @@ export function directFlight(from: BoardPosition, to: BoardPosition, ctx: RouteC
     if (seen.has(key)) continue;
     seen.add(key);
     path.push(cell);
+    at.push(t);
   }
   path.push(to);
-  return { path, cost: flightCost(from, to, ctx) };
+  at.push(1);
+  return { path, cost: flightCost(from, to, ctx), at };
 }

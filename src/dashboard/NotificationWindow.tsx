@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useGameData } from '../GameContext';
 import { supabase } from '../supabaseClient';
+import { AttackNotices } from './AttackNotices';
 
 // The table is `public.notifications` (lowercase) — see schema.sql. PostgREST is
 // case-sensitive, so `from('Notifications')` resolved to a non-existent table and
@@ -159,7 +160,10 @@ export function NotificationWindow({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
+      {/* One scroll area for everything, so the attacks and the messages never fight for room.
+          The attacks come first: they are where a player can still act (Dispute). */}
       <div style={{ overflowY: 'auto', padding: '10px' }}>
+        <AttackNotices />
         {filtered.length === 0 ? (
           <div style={{ textAlign: 'center', color: '#888', padding: '20px' }}>No new notifications</div>
         ) : (

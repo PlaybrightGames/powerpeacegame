@@ -3,13 +3,15 @@
  *
  * Each returns `{ ok: true, … }` or `{ ok: false, error }` and never throws, so the panel has one
  * way to report a result. All of them reach HOST-ONLY functions that check is_admin() themselves
- * (migrations 20261212220000, 20261213200000 and 20261213220000) — hiding a button hides nothing
- * from the API. Every change also writes the host's change log (`host_changes`) on the server, in
- * the same transaction, so the panel never has to remember to.
+ * (migrations 20261212220000, 20261213200000, 20261213220000 and, for `admin_add_combo`,
+ * 20261215204000) — hiding a button hides nothing from the API. Every change also writes the host's
+ * change log (`host_changes`) on the server, in the same transaction, so the panel never has to
+ * remember to.
  */
 import { supabase } from '../supabaseClient';
 import { classifyRpcMessage } from '../lib/rpcStatus';
 import type { HostChange } from '../lib/adminAdjust';
+import type { LoadoutRider } from '../lib/loadouts';
 
 export type Result<T = void> = ({ ok: true } & (T extends void ? unknown : { value: T })) | { ok: false; error: string };
 
@@ -36,6 +38,11 @@ export interface AdminPiece {
   planet_id: string | null;
   /** Resource column → amount, for settlements and facilities. Null for units. */
   resources: Record<string, number | null> | null;
+  /**
+   * How many members a unit is — a group of Troops or Space Fighters is 2..4 (R2-7); 1 for anything
+   * else. Absent from a database without 20261216103000.
+   */
+  group_size?: number | null;
 }
 
 function failure(err: unknown, fallback: string): { ok: false; error: string } {
@@ -111,6 +118,30 @@ export async function addPieces(pieceType: string, nationId: string, count: numb
   );
 }
 
+/**
+ * Give a nation one pre-attached combination: `hostType` carrying `riders` (founder's rule 1 — only
+ * the host can make one; the store never can). The server creates the host and its riders attached
+ * to it, and its trigger checks the combination. `baseId` puts a unit host straight into that
+ * Military Base, stored dormant; null leaves it unplaced, for the nation to place.
+ */
+export async function addCombo(
+  nationId: string,
+  hostType: string,
+  riders: readonly LoadoutRider[],
+  baseId: number | null,
+): Promise<Result<string>> {
+  return call<string>(
+    'admin_add_combo',
+    {
+      p_nation_id: nationId,
+      p_host_type: hostType,
+      p_riders: riders.map((r) => ({ type: r.type, count: r.count })),
+      p_base_id: baseId,
+    },
+    'The combination could not be added.',
+  );
+}
+
 /** Remove one piece, picked by its id. The server does the clean-up (workers, shipments). */
 export async function removePiece(piece: AdminPiece): Promise<Result> {
   return call('admin_remove_piece', { p_kind: piece.kind, p_global_id: piece.global_id }, 'The piece could not be removed.');
@@ -137,6 +168,59 @@ export async function fetchChangeLog(cycle: number, interval: number): Promise<R
     return { ok: true, value: (data ?? []) as HostChange[] };
   } catch (err) {
     return failure(err, 'Could not load the change log.');
+  }
+}
+
+/**
+ * One attack the nation that was hit has disputed: a `combat_exchanges` row with `is_disputed`, set
+ * by `dispute_attack` (MILITARY_DESIGN.md §5.1 B4). The damage has already landed (founder, Q2,
+ * 2026-12-15: "damage is done at once, but in the victims notification it can still show a dispute
+ * option") — a dispute only flags the attack for the host, who remedies it with the tools in the
+ * nation window (default D25: nothing reverses by itself).
+ */
+export interface DisputedAttack {
+  id: number;
+  /** When the attack landed. */
+  created_at: string;
+  aggressor_nation: string | null;
+  victim_nation: string | null;
+  /** The attacking piece, as the server named it when the attack was made. */
+  aggressor_label: string | null;
+  damage: number | null;
+  /** The piece hit: at most one is set. The server clears it when that piece is destroyed. */
+  victim_unit: number | null;
+  victim_facility: number | null;
+  victim_settlement: number | null;
+  /**
+   * The victim's reason (`dispute_attack`'s `p_reason`). Absent — not null — when the row does
+   * not carry the column, so the panel never says "no reason given" about a reason it cannot see.
+   */
+  dispute_reason?: string | null;
+  /** What was hit, as the server named it at the time; outlives the piece. Absent when not recorded. */
+  victim_label?: string | null;
+}
+
+/** The newest disputes shown; older ones have been ruled on long since. */
+export const DISPUTES_SHOWN = 50;
+
+/**
+ * The disputed attacks, newest first. Host-only in effect: `combat_exchanges` RLS shows a player
+ * only the attacks their own nation made or took, and the host every one. Every column is read
+ * (the row is a dozen small fields, nearly all drawn) so the reason and the label of what was hit
+ * show whenever the server records them.
+ */
+export async function fetchDisputedAttacks(): Promise<Result<DisputedAttack[]>> {
+  try {
+    const { data, error } = await supabase
+      .from('combat_exchanges')
+      .select('*')
+      .eq('is_disputed', true)
+      .order('id', { ascending: false })
+      .limit(DISPUTES_SHOWN);
+    if (error) return failure(error, 'Could not load the disputed attacks.');
+    return { ok: true, value: (data ?? []) as DisputedAttack[] };
+  } catch (err) {
+    return failure(err, 'Could not load the disputed attacks.');
   }
 }
 

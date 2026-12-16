@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { listPieces, type AdminPiece } from './adminApi';
+import { listPieces, type AdminPiece, type AdminPieceKind } from './adminApi';
 import type { AdminStatus } from './adminUi';
 
 /**
@@ -36,4 +36,5 @@ export function usePieces(nationId: string | null, enabled: boolean, report: (s:
   return { pieces, reload };
 }
 
-export const pieceKey = (p: AdminPiece) => `${p.kind}:${p.global_id}`;
+/** One piece's key in a list — from a listed piece, or a reference to one (a disputed attack's). */
+export const pieceKey = (p: { kind: AdminPieceKind; global_id: number }) => `${p.kind}:${p.global_id}`;

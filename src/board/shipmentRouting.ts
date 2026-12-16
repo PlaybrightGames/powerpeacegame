@@ -36,7 +36,7 @@ import type { MovementTuning } from '../lib/tuning';
 import type { Domain } from '../lib/terrain';
 import type { Planet } from '../types';
 import type { Axial } from '../lib/hex';
-import type { PathResult } from '../lib/pathfinding';
+import { pathCumulativeCosts } from '../lib/pathfinding';
 
 /** A cell on a specific planet. `planetId` null means the between-planets travel grid. */
 export interface RouteCell {
@@ -345,14 +345,13 @@ export interface RouteShipmentArgs {
   p_route: RouteStep[];
   p_destination_nation: string | null;
   /**
-   * How many INTERVALS the journey takes.
+   * How many INTERVALS the journey takes, as the client priced it.
    *
-   * Computed HERE because only the client knows what the terrain costs — the database cannot route
-   * and therefore cannot price a journey. The server turns it into a position on the interval
-   * counter (`game_time() + p_intervals`); `advance_journeys()` does nothing until the counter
-   * reaches it and then commits the whole move at once. Intervals rather than a wall-clock moment
-   * so a pause freezes the trip and a change of pace does not silently lengthen or shorten it
-   * (founder, 2026-11-29).
+   * Intervals rather than a wall-clock moment so a pause freezes the trip and a change of pace does
+   * not silently lengthen or shorten it (founder, 2026-11-29). Once the route-timing migration (B2)
+   * is in, the server times a carrier's journey itself from the step costs `c` on `p_route` and its
+   * own clock (`MILITARY_GEOMETRY.md` §3.4, E1), and this is kept only for the signature — and for a
+   * shipment with no carrier, which has no speed for the server to divide by (E13).
    */
   p_intervals: number;
 }
@@ -378,10 +377,21 @@ export interface RouteChoice {
   /** How many INTERVALS the trip takes — game time, so a pause or a pace change cannot distort it. */
   intervals: number;
   /**
-   * The route with each step's frame, for a FLIGHT between planets (`p` null out in space). Absent
-   * for a route that stays on one planet, whose steps are all on the destination planet.
+   * The route as it is stored: each step's frame (`p` null out in space), its marks, and its cost so
+   * far `c` (0 on the first step, `cost` on the last — `MILITARY_GEOMETRY.md` §3.2). Every choice
+   * this module offers carries them; optional only for a choice built elsewhere, which
+   * {@link routeShipmentArgs} prices as evenly spaced cells.
    */
   steps?: RouteStep[];
+}
+
+/**
+ * Stamp each step with its cost so far, `c` (Q4, founder 2026-12-15: routes record per-step
+ * timing). `costs[j]` belongs to step `j`; it is what the server times the journey by and what the
+ * board draws the unit along (`routeSpacing`), so the two always agree where it is.
+ */
+function withCosts(steps: readonly RouteStep[], costs: readonly number[]): RouteStep[] {
+  return steps.map((step, j) => ({ ...step, c: costs[j] }));
 }
 
 export interface RouteOfferInput {
@@ -545,9 +555,13 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
   if (domain === 'air') {
     const line = axialLine({ q: origin.q, r: origin.r }, goal);
     if (line.every((c) => map.tileAt(c.q, c.r))) {
-      const steps = tagAirborne(
-        tagNoRest(line.map((c) => ({ p: planet.planet_id, q: c.q, r: c.r })), () => map, domain, tuning),
-        input.airborne,
+      // Every step of a flyer's line costs one cell (it flies above the terrain), so `c` counts them.
+      const steps = withCosts(
+        tagAirborne(
+          tagNoRest(line.map((c) => ({ p: planet.planet_id, q: c.q, r: c.r })), () => map, domain, tuning),
+          input.airborne,
+        ),
+        line.map((_, j) => j),
       );
       const cost = line.length - 1;
       return {
@@ -572,19 +586,33 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
     );
   }
 
+  // Each step's cost so far is what this route was priced at — the same `pathCumulativeCosts` that
+  // `pathCost` totals into `f.cost`. A route it cannot price is not offered: the server would have
+  // nothing to time it by.
+  const choices: RouteChoice[] = [];
+  for (const f of found) {
+    const costs = pathCumulativeCosts(map, f.cells, domain, tuning);
+    if (!costs) continue;
+    choices.push({
+      cells: f.cells,
+      // Steps, not just cells, so the water flag reaches the server (`routeShipmentArgs` used to
+      // stamp a bare planet id over the cells and lose it), and so does each step's cost.
+      steps: withCosts(
+        tagNoRest(f.cells.map((c) => ({ p: planet.planet_id, q: c.q, r: c.r })), () => map, domain, tuning),
+        costs,
+      ),
+      cost: f.cost,
+      intervals: f.cost / input.speed,
+    });
+  }
+  if (choices.length === 0) return notice('No route reaches that cell for this carrier.');
+
   return {
     ok: true,
     origin,
     destination,
     beside,
-    choices: found.map((f: PathResult) => ({
-      cells: f.cells,
-      // Steps, not just cells, so the water flag reaches the server (`routeShipmentArgs` used to
-      // stamp a bare planet id over the cells and lose it).
-      steps: tagNoRest(f.cells.map((c) => ({ p: planet.planet_id, q: c.q, r: c.r })), () => map, domain, tuning),
-      cost: f.cost,
-      intervals: f.cost / input.speed,
-    })),
+    choices,
   };
 }
 
@@ -674,18 +702,25 @@ function tagAirborne(steps: readonly RouteStep[], startsInAir = false): RouteSte
   );
 }
 
-/** A flight as the route on offer — every step names its frame (space steps have p = null). */
+/**
+ * A flight as the route on offer — every step names its frame (space steps have p = null), and its
+ * cost so far: the flight's cost times how far along the straight line the step lies (`at`), so a
+ * waypoint is timed where the craft is drawn passing over it.
+ */
 function flightChoice(input: RouteOfferInput, route: CrossRoute): RouteChoice {
-  const steps: RouteStep[] = tagAirborne(
-    tagNoRest(
-      route.path.map((pos) =>
-        pos.frame === 'planet' ? { p: pos.planetId, q: pos.q, r: pos.r } : { p: null, q: pos.q, r: pos.r },
+  const steps: RouteStep[] = withCosts(
+    tagAirborne(
+      tagNoRest(
+        route.path.map((pos) =>
+          pos.frame === 'planet' ? { p: pos.planetId, q: pos.q, r: pos.r } : { p: null, q: pos.q, r: pos.r },
+        ),
+        (planetId) => input.cross?.ctx.planets[planetId]?.map ?? null,
+        input.domain,
+        input.tuning,
       ),
-      (planetId) => input.cross?.ctx.planets[planetId]?.map ?? null,
-      input.domain,
-      input.tuning,
+      input.airborne,
     ),
-    input.airborne,
+    route.at.map((f) => route.cost * f),
   );
   return {
     cells: steps.map((s) => ({ q: s.q, r: s.r })),
@@ -779,8 +814,10 @@ export function routeShipmentArgs(
     p_dest_q: destination.q,
     p_dest_r: destination.r,
     // Every step names its frame: a flight's own steps (space steps have p = null); a one-planet
-    // route's steps are all on the destination planet.
-    p_route: chosen.steps ?? chosen.cells.map((c) => ({ p: destination.planetId, q: c.q, r: c.r })),
+    // route's steps are all on the destination planet. Every step carries its cost so far `c`; a
+    // choice that came without steps is priced as evenly spaced cells, which is how the server and
+    // the board read a route without costs anyway.
+    p_route: chosen.steps ?? chosen.cells.map((c, j) => ({ p: destination.planetId, q: c.q, r: c.r, c: j })),
     p_destination_nation: destinationNation,
     p_intervals: chosen.intervals,
   };

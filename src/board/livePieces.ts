@@ -23,10 +23,15 @@
  *     rows whose planet is unknown or whose slot is outside the 2×2 layout are dropped
  *     rather than guessed at;
  *   - the owning nation comes from the row's own owner column (`nation_id` on units,
- *     `owner_nation` on facilities and settlements) and drives the piece colour.
+ *     `owner_nation` on facilities and settlements) and drives the piece colour;
+ *   - a unit that is stored in a Military Base, attached to a host or carried as cargo is NOT on
+ *     the board (rule 12) — it is drawn as part of its host, whose `riders` say what it carries.
  */
 import type { Facility, Planet, Settlement, Unit } from '../types';
 import type { AssetCategory } from '../lib/assetResolver';
+import type { LoadoutRider } from '../lib/loadouts';
+import { ridersOn, unitState } from '../lib/militaryState';
+import { groupSizeOf } from '../lib/unitGroups';
 import { SLOT_COUNT } from '../lib/boardGeometry';
 import { PLACEHOLDER_TILE_COLOR } from '../lib/boardLayout';
 import { nationColors } from '../styleConstants';
@@ -95,6 +100,31 @@ export interface LivePiece {
    * 0, because a travelling unit's heading comes from its route, not from a stored value.
    */
   facing: number;
+  /**
+   * What this host carries as ATTACHMENTS (missiles, an ICBM, a radar), one entry per type ordered
+   * by type — the input to `findLoadout`, which picks the combination's art. ABSENT, not empty,
+   * when it carries nothing, so a plain piece is exactly the shape it always was.
+   */
+  riders?: LoadoutRider[];
+  /**
+   * Just HIT: drawn red for a few seconds (founder, 2026-12-16 — R2-9: "the piece/cell should turn
+   * red for a few seconds"). Set by the board at draw time from the hits it has read
+   * (`hitFlash.ts`); ABSENT on every piece that was not hit.
+   */
+  hit?: boolean;
+  /**
+   * How many members this unit is — a group of Troops or Space Fighters (founder, 2026-12-16 —
+   * R2-7), drawn as ONE piece with a "×N" badge. ABSENT for a single unit and for every structure,
+   * so a plain piece is exactly the shape it always was.
+   */
+  groupSize?: number;
+  /**
+   * A DESTROYED piece drawn as its red ghost (R2-9), held at the game time it was hit, so it stays
+   * where it was drawn when it went — at a flyer's height, part-way down its road, hovering — rather
+   * than dropped onto its cell (review, 2026-12-16; `hitFlash.ts` `rememberDestroyed`). ABSENT on
+   * every piece still standing.
+   */
+  frozenAt?: number;
 }
 
 /**
@@ -136,6 +166,18 @@ export interface BoardPieceRow {
    * `20261211100000_structure_facing.sql` has not been applied yet — those rows simply draw at 0.
    */
   facing?: number | string | null;
+  /**
+   * The attachments on this host (a unit or facility row), as `[{ type, count }]` ordered by type;
+   * `[]` for no riders and for settlements. Read through {@link ridersOf}. Optional so rows read
+   * before the column existed (the A1 military migration) still type-check — they draw no riders.
+   */
+  riders?: LoadoutRider[] | null;
+  /**
+   * How many members a unit row is (R2-7): 2..4 for a group of Troops or Space Fighters, 1 for
+   * everything else (facilities and settlements included). Read through `groupSizeOf`. Optional so
+   * rows read before the column existed still type-check — they draw as single pieces.
+   */
+  group_size?: number | null;
 }
 
 /** One step of a stored route. `p` is the planet it is on, or null for the between-planets grid. */
@@ -246,6 +288,30 @@ function typeKeyOf(key: unknown): string | null {
 }
 
 /**
+ * Read a row's `riders` defensively: one entry per type with a whole, positive count, ordered by
+ * type. Anything else — a row from before the column existed, a malformed entry — contributes
+ * nothing, so the worst case is a host drawn with its own art rather than a board that fails.
+ */
+export function ridersOf(value: unknown): LoadoutRider[] {
+  if (!Array.isArray(value)) return [];
+  const counts = new Map<string, number>();
+  for (const raw of value) {
+    const type = (raw as { type?: unknown } | null)?.type;
+    const count = Number((raw as { count?: unknown } | null)?.count);
+    if (typeof type !== 'string' || type.length === 0 || !Number.isInteger(count) || count < 1) continue;
+    counts.set(type, (counts.get(type) ?? 0) + count);
+  }
+  return [...counts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([type, count]) => ({ type, count }));
+}
+
+/** A unit is on the board only in the `placed` state — not stored, attached or carried. */
+function isOnBoard(u: Unit): boolean {
+  return unitState(u) === 'placed';
+}
+
+/**
  * Every placed piece across the three tables, in a single draw list.
  *
  * Ordering is stable and deterministic: settlements, then facilities, then units, each in
@@ -289,8 +355,10 @@ export function livePieces(input: LivePieceInput): LivePiece[] {
   }
 
   for (const u of input.units ?? []) {
+    if (!isOnBoard(u)) continue;
     const at = placedAt(u, slots);
     if (!at) continue;
+    const size = groupSizeOf(u);
     pieces.push({
       key: `unit:${u.global_id}`,
       kind: 'unit',
@@ -301,6 +369,7 @@ export function livePieces(input: LivePieceInput): LivePiece[] {
       // Units carry no stored facing: a travelling unit's heading comes from its route.
       facing: 0,
       typeKey: typeKeyOf(u.unit_type),
+      ...(size > 1 ? { groupSize: size } : {}),
     });
   }
 
@@ -314,17 +383,24 @@ export function livePieces(input: LivePieceInput): LivePiece[] {
  * been applied. It restores exactly the old behaviour (you see your own nation and nobody else's)
  * rather than emptying the board, so a missing view is a smaller board, never a broken one.
  * Everything else downstream is identical, which is the point: one draw path, two sources.
+ *
+ * It follows the view's rules for units: a unit stored in a base, attached to a host or carried
+ * as cargo is left out (rule 12 — off the board), each unit or facility host lists its
+ * attachments in `riders`, counted from the same rows (a rider is always its host's nation's), and
+ * `group_size` is the unit's own (1 for structures, as the view gives them — R2-7).
  */
 export function boardRowsFromOwnTables(input: LivePieceInput): BoardPieceRow[] {
+  const units = input.units ?? [];
   const rows: BoardPieceRow[] = [];
   for (const f of input.facilities ?? []) {
-    rows.push({ kind: 'facility', id: f.global_id, nation: f.owner_nation ?? null, type_key: f.facility_type ?? null, planet_id: f.planet_id ?? null, q: f.q ?? null, r: f.r ?? null, layer: f.layer ?? null });
+    rows.push({ kind: 'facility', id: f.global_id, nation: f.owner_nation ?? null, type_key: f.facility_type ?? null, planet_id: f.planet_id ?? null, q: f.q ?? null, r: f.r ?? null, layer: f.layer ?? null, riders: ridersOn(units, { kind: 'facility', id: f.global_id }), group_size: 1 });
   }
   for (const s of input.settlements ?? []) {
-    rows.push({ kind: 'settlement', id: s.global_id, nation: s.owner_nation ?? null, type_key: s.settlement_type ?? null, planet_id: s.planet_id ?? null, q: s.q ?? null, r: s.r ?? null, layer: s.layer ?? null });
+    rows.push({ kind: 'settlement', id: s.global_id, nation: s.owner_nation ?? null, type_key: s.settlement_type ?? null, planet_id: s.planet_id ?? null, q: s.q ?? null, r: s.r ?? null, layer: s.layer ?? null, riders: [], group_size: 1 });
   }
-  for (const u of input.units ?? []) {
-    rows.push({ kind: 'unit', id: u.global_id, nation: u.nation_id ?? null, type_key: u.unit_type ?? null, planet_id: u.planet_id ?? null, q: u.q ?? null, r: u.r ?? null, layer: u.layer ?? null });
+  for (const u of units) {
+    if (!isOnBoard(u)) continue;
+    rows.push({ kind: 'unit', id: u.global_id, nation: u.nation_id ?? null, type_key: u.unit_type ?? null, planet_id: u.planet_id ?? null, q: u.q ?? null, r: u.r ?? null, layer: u.layer ?? null, riders: ridersOn(units, { kind: 'unit', id: u.global_id }), group_size: groupSizeOf(u) });
   }
   return rows;
 }
@@ -336,18 +412,6 @@ const ROW_KINDS: Readonly<Record<string, PieceKind>> = {
   unit: 'unit',
 };
 
-/**
- * Every placed piece from the shared `board_pieces` view, in one draw list.
- *
- * The same selection rules as {@link livePieces} — a piece needs a known planet and integer
- * `q`/`r`, and its planet's `slot` decides which tile it lands on — applied to the all-nations
- * projection rather than to the signed-in nation's own rows. Ordering follows the view, which
- * lists facilities, then settlements, then units, so keys and draw order stay stable across
- * refetches the same way {@link livePieces} does.
- *
- * Kept beside `livePieces` rather than replacing it: the per-nation path is still what the board
- * falls back to when the view is missing, and both must agree about what "placed" means.
- */
 /**
  * Which manifest category holds a kind's art.
  *
@@ -373,6 +437,20 @@ export function facingOf(value: number | string | null | undefined): number {
   return typeof n === 'number' && (FACINGS as readonly number[]).includes(n) ? n : 0;
 }
 
+/**
+ * Every placed piece from the shared `board_pieces` view, in one draw list.
+ *
+ * The same selection rules as {@link livePieces} — a piece needs a known planet and integer
+ * `q`/`r`, and its planet's `slot` decides which tile it lands on — applied to the all-nations
+ * projection rather than to the signed-in nation's own rows. Ordering follows the view, which
+ * lists facilities, then settlements, then units, so keys and draw order stay stable across
+ * refetches the same way {@link livePieces} does.
+ *
+ * This is the board's ONE draw path. When the view is missing, the provider feeds it the
+ * nation's own rows in the same shape ({@link boardRowsFromOwnTables}), so both sources agree
+ * about what "placed" means: stored, attached and carried units are never drawn (the view's
+ * `hosting is null and inactive_facility is null`), and a host's `riders` pick its loadout art.
+ */
 export function boardPieces(
   rows: readonly BoardPieceRow[] | null | undefined,
   planets: readonly Planet[],
@@ -394,6 +472,9 @@ export function boardPieces(
     // at the cruise of the trip it is holding — its own planet's, or the deeper one between planets.
     const held = kind === 'unit' && !journey && !crossJourney ? heldRoute(row) : null;
     const hover = held && startsAirborne(held) ? (leavesPlanet(held) ? FLIGHT_ALTITUDE : AIR_CRUISE_ALTITUDE) : 0;
+    const riders = kind === 'settlement' ? [] : ridersOf(row.riders);
+    // A group of Troops or Space Fighters is one piece with a "×N" badge (R2-7).
+    const size = kind === 'unit' ? groupSizeOf(row) : 1;
     pieces.push({
       key: `${kind}:${row.id}`,
       kind,
@@ -406,6 +487,8 @@ export function boardPieces(
       ...(journey ? { journey } : {}),
       ...(crossJourney ? { crossJourney } : {}),
       ...(hover > 0 ? { hover } : {}),
+      ...(riders.length > 0 ? { riders } : {}),
+      ...(size > 1 ? { groupSize: size } : {}),
     });
   }
   return pieces;

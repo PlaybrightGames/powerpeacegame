@@ -159,8 +159,6 @@ export function orderFacilities<T>(items: T[], keyOf: (item: T) => FacilityOrder
   return [...items].sort((a, b) => compareFacilityOrder(keyOf(a), keyOf(b)));
 }
 
-const getMaxHealth = (facilityType: string): number => facilityMaxHealth(facilityType);
-
 const containsResource = (facilityGID: number, facilities: Facility[], queryRes: string): boolean => {
   const facility = facilities.find(f => f.global_id === facilityGID);
   if (!facility) return false;
@@ -385,7 +383,9 @@ export function FacilityTable() {
             });
 
             const currentHealth = Number(facility.health) || 0;
-            const maxHealth = getMaxHealth(facility.facility_type || '');
+            // The type's own full health (facility_types.max_health) — a base is 300 because the
+            // database says so, not because this screen does.
+            const maxHealth = facilityMaxHealth(facility.facility_type, facilityTypes);
             const healthPercentage = Math.min(Math.max((currentHealth / maxHealth) * 100, 0), 100);
 
             return (

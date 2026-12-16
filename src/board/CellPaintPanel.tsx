@@ -64,6 +64,12 @@ export interface CellPaintPanelProps {
   onClose: () => void;
   /** The host's nation colours, so the owner swatches match the board. */
   chosenColors?: Readonly<Record<string, string>>;
+  /**
+   * Read-only: whether the server holds each planet's cell heights for the art on screen (line of
+   * sight, R3-5). Heights ship as migrations from the art step (`tools/bake-heights.ts`), never from
+   * here — so this only reports.
+   */
+  heights?: readonly PaintStatus[];
 }
 
 
@@ -92,6 +98,7 @@ export function CellPaintPanel(props: CellPaintPanelProps) {
     tool,
     radius,
     status,
+    heights = [],
   } = props;
   const fileRef = useRef<HTMLInputElement>(null);
   const editing = planetName !== null;
@@ -257,6 +264,19 @@ export function CellPaintPanel(props: CellPaintPanelProps) {
             }}
           />
         </div>
+
+        {heights.length > 0 && (
+          <section aria-label="Cell heights" style={{ display: 'grid', gap: 2 }}>
+            <p style={{ ...DIM, margin: 0 }}>Cell heights (line of sight) — set by the art step, not painted:</p>
+            <ul style={{ margin: 0, paddingLeft: 16, display: 'grid', gap: 2 }}>
+              {heights.map((h, i) => (
+                <li key={i} style={{ ...statusStyle(h), fontSize: 12 }}>
+                  {h.message}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         <p role="status" aria-live="polite" style={statusStyle(status)}>
           {status?.message ?? ''}

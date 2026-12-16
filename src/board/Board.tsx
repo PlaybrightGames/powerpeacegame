@@ -37,7 +37,9 @@ import {
   type PendingPlacement,
 } from './pendingPlacement';
 import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, type AdminVerb } from './adminActions';
-import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE } from './pieceScale';
+import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
+import { groupBadge } from '../lib/unitGroups';
+import { GroupBadge } from './GroupBadge';
 import { BAKED_SLOTS, useBakedPlanets } from './bakedPlanets';
 import {
   stressRows,
@@ -47,14 +49,12 @@ import {
   STRESS_MIX_HEAVY,
 } from './stressRows';
 import { planetCenter, planetLocalToWorld, DEFAULT_GEOMETRY, type BoardGeometry } from '../lib/boardGeometry';
-import { PLANET_WORLD_RADIUS, DEFAULT_HEX_CELL_SIZE, planetParams, planetLayout } from '../lib/planetPresets';
-import { generatePlanet, type GeneratedPlanet } from '../lib/generatePlanet';
+import { PLANET_WORLD_RADIUS, DEFAULT_HEX_CELL_SIZE, planetLayout } from '../lib/planetPresets';
+import { type GeneratedPlanet } from '../lib/generatePlanet';
 import { axialToWorld, worldToAxial, type Axial } from '../lib/hex';
-import { pathCumulativeCosts } from '../lib/pathfinding';
-import { locateOnPath } from '../lib/travel';
 import { buildTravelGrid } from '../lib/travelGrid';
 import { flightCost, stepPosition, type RoutePlanet } from '../lib/crossFrame';
-import { isFlying, type Domain } from '../lib/terrain';
+import { isFlying, isWater, type Domain } from '../lib/terrain';
 import { DEFAULT_TUNING } from '../lib/tuning';
 import type { PlanetMap } from '../lib/mapData';
 import { usePackManifest } from './AssetModel';
@@ -65,6 +65,7 @@ import {
   pieceColor,
   type BoardPieceRow,
   type LivePiece,
+  type PieceKind,
   PIECE_CATEGORY,
   facingOf,
 } from './livePieces';
@@ -129,7 +130,12 @@ import {
   heldRoute,
   journeyOf,
   journeyPlacement,
+  journeyStepsReached,
   leavesPlanet,
+  nearestAllowedStep,
+  localDrawnAt,
+  restingCell,
+  routeSpacing,
   SWEEP_GRACE_INTERVALS,
   type CrossJourney,
   type FlightStep,
@@ -138,7 +144,9 @@ import {
   type PointAt,
 } from './journey';
 import type { RouteStep } from './livePieces';
+import type { BoardHit } from '../types';
 import {
+  baseCellsFor,
   placementIntent,
   statusFromRpc,
   unplacedPieces,
@@ -146,11 +154,76 @@ import {
   planetForSlot,
   layerAt,
 } from './placementModel';
+import { MilitaryPickerPanel } from './MilitaryPickerPanel';
+import {
+  canMoveOnItsOwn,
+  cardAfterPick,
+  chosenOption,
+  isMilitaryVerb,
+  militaryCardVerbs,
+  militaryPicker,
+  optionAt,
+  pickerGlow,
+  pickerGroups,
+  pieceArtRef,
+  unitName,
+  type BoardSpot,
+  type MilitaryCall,
+  type MilitaryContext,
+  type PickerSubject,
+} from './militaryBoard';
+import { boardFrames } from '../lib/boardFrames';
+import {
+  attackView,
+  combatCardVerbs,
+  combatGlow,
+  drawnPiece,
+  interceptPairCall,
+  launchPartner,
+  pairBusyKey,
+  launchSuggestions,
+  launchView,
+  salvoLaunchView,
+  spotKey,
+  targetMark,
+  type CombatCall,
+  type CombatContext,
+  type CombatTarget,
+  type CombatSubject,
+  type LaunchMode,
+} from './combatBoard';
+import { LaunchPanel } from './LaunchPanel';
+import { AttackPanel } from './AttackPanel';
+import { IncomingMissilesLive } from './IncomingMissilesLive';
+import { MissilesInFlight } from './MissilesInFlight';
+import { HitFlash } from './HitFlashLayer';
+import { TargetHighlight } from './TargetHighlight';
+import type { AttackLevel } from '../lib/attackLevels';
+import { HitAnnouncer } from './HitAnnouncer';
+import {
+  HIT_RED,
+  destroyedAt,
+  flashIn,
+  ghostsAsDrawn,
+  hitFlashPlan,
+  rememberDestroyed,
+  withHits,
+  type FlashCell,
+  type HitGhost,
+} from './hitFlash';
+import { useHitFlash, usePrefersReducedMotion } from './useHitFlash';
+import { BOARD_FIELD_OPTIONS, BOARD_SLOTS, MOON_SLOT, proceduralBoardPlanet } from '../lib/boardPlanets';
+import { usePlanetHeights } from './usePlanetHeights';
+import { boardLineOfSight } from './boardLineOfSight';
+import { serverHasHeights } from '../lib/planetHeights';
 
 
 const CELL = DEFAULT_HEX_CELL_SIZE;
 /** Stable empty array so tiles without a preview do not re-render on every frame. */
 const EMPTY_ROUTES: readonly { cells: Axial[] }[] = [];
+/** Stable empty list of hits, for a provider (or a test double) that has none to give. */
+const EMPTY_HITS: readonly BoardHit[] = [];
+const NO_GHOST_PIECES: ReadonlyMap<string, LivePiece> = new Map();
 
 /**
  * How far above the sampled ground a moving cargo rides, in world units.
@@ -186,6 +259,12 @@ function cellPos(planet: GeneratedPlanet, q: number, r: number): [number, number
  */
 // Moved to ./livePieces so the placement preview can resolve art without importing Board
 // (Board imports PlacementBar, so the other direction would be a cycle).
+
+/**
+ * How high above its cell a group's "×N" badge floats (R2-7): about a Tier IV factory's height,
+ * clear of a soldier or a fighter. The badge keeps one size on screen at any zoom.
+ */
+const GROUP_BADGE_LIFT = TALLEST_PIECE_WORLD_HEIGHT * 0.4;
 
 /**
  * One REAL piece from the database, drawn as the pack's art at its planet-local hex cell.
@@ -228,11 +307,12 @@ function LivePieceMarker({
   /** Called with the click count, so a double-click can mean something else. */
   onPick?: (clicks: number) => void;
 }) {
-  const artRef = manifest
-    ? assetRefForKey(manifest, PIECE_CATEGORY[piece.kind], piece.typeKey ?? '')
-    : null;
+  // A host carrying riders draws the artist's COMBINATION art for exactly that load (a Battleship
+  // with two Cruise Missiles); one with no riders, or a load nobody has drawn, draws its own art.
+  const artRef = manifest ? pieceArtRef(manifest, piece) : null;
   if (!artRef) return null;
 
+  const badge = groupBadge(piece.groupSize ?? 1);
   const color = piece.color ?? pieceColor(piece.nationId);
   // Mines share one file per shape; the TYPE says which resource colour its marker takes.
   const resourceColor = manifest
@@ -262,15 +342,28 @@ function LivePieceMarker({
       {/* Facing is applied on a wrapper rather than passed into `FittedModel`, which drives its
           own groups' rotation imperatively from the fit loop (the upright correction). A parent
           yaw composes with that instead of racing it. */}
+      {/* JUST HIT, the one exception (founder, 2026-12-16 — R2-9: "the piece/cell should turn red
+          for a few seconds"): the whole piece is drawn red until its flash ends (`hitFlash.ts`).
+          Keyed on it, so the red copy is dropped and the art drawn afresh when the flash ends — a
+          tint recolours a CLONE of the materials and cannot be taken back off in place. */}
       <group rotation={[0, facingRotationY(piece.facing), 0]}>
-        <FittedModel
-          assetRef={artRef}
-          manifest={manifest}
-          scale={PIECE_WORLD_SCALE}
-          teamColor={color}
-          resourceColor={resourceColor}
-        />
+        {piece.hit ? (
+          <FittedModel key="hit" assetRef={artRef} manifest={manifest} scale={PIECE_WORLD_SCALE} tint={HIT_RED} />
+        ) : (
+          <FittedModel
+            key="art"
+            assetRef={artRef}
+            manifest={manifest}
+            scale={PIECE_WORLD_SCALE}
+            teamColor={color}
+            resourceColor={resourceColor}
+          />
+        )}
       </group>
+      {/* A GROUP of Troops or Space Fighters is one piece with a "×N" badge (founder, 2026-12-16 —
+          R2-7). Drawn in the scene, not as DOM over the canvas, and it takes no clicks: the piece's
+          card and every list already name it "Troops #3 ×4". */}
+      {badge && <GroupBadge text={badge} lift={GROUP_BADGE_LIFT} />}
     </group>
   );
 }
@@ -346,11 +439,12 @@ function RoutePreview({
 /**
  * A unit on its way — drawn DRIVING its route, not parked at the start and teleported on arrival.
  *
- * The journey comes from `board_pieces` (route, departed_at, arrives_at — carriers only), so every
- * nation sees the same truck on the same road. Where it is at any moment is `journeyPlacement`'s
- * call: the fraction of the trip elapsed, spent along the route by terrain cost — the same
- * `pathCumulativeCosts` the router priced the trip with — so a truck crawls up a ridge, hurries
- * across a plain, and reaches the end exactly when the server commits it.
+ * The journey comes from `board_pieces` (route, departed_interval, arrives_interval), so every
+ * nation sees the same truck on the same road. Where it is at any moment is `localDrawnAt`'s call
+ * (journey.ts): the fraction of the trip elapsed, spent along the route by the cost each step was
+ * priced at when the route was planned (its stored `c`) — so a truck crawls up a ridge, hurries
+ * across a plain, reaches the end exactly when the server commits it, and is drawn exactly where
+ * the server's `journey_drawn_at` finds it when it is attacked (founder, 2026-12-15).
  *
  * It is the unit's OWN marker that moves. There used to be a separate
  * tinted truck drawn from the shipment while the real carrier stayed parked at the warehouse; the
@@ -360,7 +454,6 @@ function MovingPiece({
   piece,
   journey,
   planet,
-  map,
   manifest,
   domain,
   onPick,
@@ -369,9 +462,8 @@ function MovingPiece({
   piece: LivePiece;
   journey: Journey;
   planet: GeneratedPlanet;
-  map: PlanetMap;
   manifest: PackManifest | null;
-  /** The unit's movement domain — the same one its route was priced in, so time keeps step. */
+  /** The unit's movement domain — a flyer rides above the ground it crosses. */
   domain: Domain;
   /** Picked by a click on the model: it reports the cell it is DRAWN on, part-way down its road. */
   onPick?: (cell: Axial, clicks: number) => void;
@@ -380,26 +472,20 @@ function MovingPiece({
 }) {
   const ref = useRef<Group>(null);
   const pts = useMemo(() => journey.cells.map((c) => cellPos(planet, c.q, c.r)), [planet, journey.cells]);
-  const cumulative = useMemo(
-    () => pathCumulativeCosts(map, journey.cells, domain, DEFAULT_TUNING),
-    [map, journey.cells, domain],
-  );
 
   useFrame(() => {
     const g = ref.current;
     if (!g) return;
-    const place = journeyPlacement(journey, { q: piece.q, r: piece.r }, gameNow());
-    if (!place.moving || !cumulative || pts.length < 2) {
-      const cell = place.moving ? journey.cells[0] : place.cell;
-      const p = cellPos(planet, cell.q, cell.r);
+    const drawn = localDrawnAt(journey, { q: piece.q, r: piece.r }, gameNow());
+    if (!drawn.segment || pts.length < 2) {
+      const p = cellPos(planet, drawn.cell.q, drawn.cell.r);
       g.position.set(p[0], p[1], p[2]);
       return;
     }
-    const at = locateOnPath(cumulative, cumulative[cumulative.length - 1] * place.progress);
-    const a = pts[Math.min(at.index, pts.length - 1)];
-    const b = pts[Math.min(at.index + 1, pts.length - 1)];
-    const x = a[0] + (b[0] - a[0]) * at.fraction;
-    const z = a[2] + (b[2] - a[2]) * at.fraction;
+    const a = pts[Math.min(drawn.segment.index, pts.length - 1)];
+    const b = pts[Math.min(drawn.segment.index + 1, pts.length - 1)];
+    const x = a[0] + (b[0] - a[0]) * drawn.segment.fraction;
+    const z = a[2] + (b[2] - a[2]) * drawn.segment.fraction;
     // On the sampled ground, not a chord between cell heights — see CARGO_CLEARANCE. A FLYER rides
     // above it: it climbs away at the start, cruises, and comes back down at the end, so a trip
     // across its own planet reads as a flight and not a very fast drive (founder, 2026-11-29).
@@ -407,7 +493,7 @@ function MovingPiece({
     // A flight RESUMED after a pause sets off already in the air, so it must not climb away from
     // the ground again — it was never on it (founder, 2026-11-30).
     const lift = isFlying(domain)
-      ? cruiseLift(place.progress, AIR_CRUISE_ALTITUDE, undefined, {
+      ? cruiseLift(drawn.progress, AIR_CRUISE_ALTITUDE, undefined, {
           climb: !journey.fromAir,
           descend: !journey.toAir,
         })
@@ -422,7 +508,7 @@ function MovingPiece({
         piece={piece}
         pos={[0, 0, 0]}
         manifest={manifest}
-        onPick={onPick && ((clicks: number) => onPick(drawnCell(journey, { q: piece.q, r: piece.r }, gameNow(), cumulative), clicks))}
+        onPick={onPick && ((clicks: number) => onPick(drawnCell(journey, { q: piece.q, r: piece.r }, gameNow()), clicks))}
       />
     </group>
   );
@@ -451,7 +537,8 @@ const hovering = (p: [number, number, number], h = 0): [number, number, number] 
  * live, so it tracks that cell round as its planet turns and touches down exactly on it
  * (`flightPosition`). It climbs away at the start and comes down at the end — unless it set off
  * already in the air, carrying on from a pause. Arrived, it waits on its last cell until the arrival
- * sweep takes over; if the sweep stopped it short, it is drawn where it was put.
+ * sweep takes over; if the sweep stopped it short, it is drawn where it was put — the same rule as a
+ * trip across one planet (`restingCell`), and the one the server's `journey_drawn_at` uses.
  */
 function FlightPiece({
   piece,
@@ -476,9 +563,14 @@ function FlightPiece({
     if (!g) return;
     const now = gameNow();
     const at = flightPosition(flight, now, pointAt, FLIGHT_ALTITUDE);
-    // Stopped short by the arrival sweep: drawn where it was put, not where it was going.
-    const stuck = at.arrived && now - flight.arrivesInterval > SWEEP_GRACE_INTERVALS;
-    const p = stuck ? pointAt({ p: piece.planetId, q: piece.q, r: piece.r }, now) : at.position;
+    // Arrived: on its destination while the sweep has yet to commit it; otherwise — stopped short,
+    // or fully blocked once the grace is gone — drawn where the server put it.
+    const rest = at.arrived
+      ? restingCell(flight.steps, { planetId: piece.planetId, q: piece.q, r: piece.r }, flight.arrivesInterval, now)
+      : null;
+    const end = flight.steps[flight.steps.length - 1];
+    const stuck = !!rest && !(rest.planetId === (end.p ?? null) && rest.q === end.q && rest.r === end.r);
+    const p = rest && stuck ? pointAt({ p: rest.planetId, q: rest.q, r: rest.r }, now) : at.position;
     g.position.set(p[0], p[1], p[2]);
     if (at.heading !== null) g.rotation.y = at.heading;
   });
@@ -556,7 +648,6 @@ function FlightPreview({
 const BOX_SIZE = DEFAULT_GEOMETRY.boxSize; // 150
 const PLANET_R = PLANET_WORLD_RADIUS; // 25 (locked)
 const BODY_DEPTH = PLANET_R * 0.24; // token side-wall thickness, proportional to the datum radius
-const MOON_SLOT = 3;
 
 // The renderer and the engine's mapData both come from generatePlanet (src/lib), so what's drawn
 // equals what's played. Slot 3 is the barren moon (matches board_positions.sql: p3 = is_frontier).
@@ -583,8 +674,12 @@ interface TileInteract {
   spinDirection: SpinDirection;
   /** Movement domain by unit type, for drawing each unit's journey in the terms it was priced in. */
   domainFor: (unitType: string | null) => Domain;
-  /** A click on this tile. `clicks` is 2 for the second click of a double-click. */
-  onCellClick: (slot: number, q: number, r: number, clicks: number) => void;
+  /**
+   * A click on this tile. `clicks` is 2 for the second click of a double-click. `piece` is the
+   * piece whose model was clicked (absent for the ground itself) — an attack or a launch aims at
+   * the LEVEL that piece is drawn at (R3-6: a flyer in the air means the air above the cell).
+   */
+  onCellClick: (slot: number, q: number, r: number, clicks: number, piece?: { kind: PieceKind; id: number }) => void;
   manifest: PackManifest | null;
   /**
    * Asset key of the authored art for this slot, or `null` for a procedural planet.
@@ -614,12 +709,46 @@ interface TileInteract {
   links?: readonly StoredLink[];
   /** Cells to glow while a piece is being positioned: what it could link to. */
   linkHint?: { cells: { q: number; r: number }[]; atCapacity: boolean } | null;
+  /**
+   * Cells to glow while the player is CHOOSING a spot on this planet — the cells touching a
+   * Military Base a piece from it may go on (rule 2), or what a military picker offers (rules 3-5)
+   * — and the one chosen, which glows in its own colour.
+   */
+  pickHint?: { cells: readonly Axial[]; selected: Axial | null } | null;
+  /**
+   * The cells on THIS planet just hit, and red ghosts of the pieces destroyed there (R2-9) — drawn
+   * on the spinning tile so they turn with it. Null when nothing here is flashing.
+   */
+  hitFlash?: { cells: readonly FlashCell[]; ghosts: readonly HitGhost[]; reducedMotion: boolean } | null;
+  /**
+   * Pieces on THIS planet just destroyed, drawn red where they were drawn when they were hit — at a
+   * flyer's height, part-way down a road, hovering (`hitFlash.ts` `rememberDestroyed`). Never clicked.
+   */
+  hitGhosts?: readonly LivePiece[];
+  /**
+   * The cell LEVELS an attack or a launch is aimed at on THIS planet, marked before firing (R3-6) —
+   * the ground, or the air above the cell at sky height (a pair may aim at two). Local state only:
+   * never written anywhere.
+   */
+  targets?: readonly { q: number; r: number; level: AttackLevel }[];
+  reducedMotion?: boolean;
 }
+
+/** A clock held still: a destroyed piece's ghost stays where it was drawn when it was hit. */
+const heldAt = (gameTimeValue: number) => () => gameTimeValue;
+
+/** The glow on what a player may choose, and on what they have chosen. */
+const PICK_GLOW = '#8fb8ff';
+const PICK_CHOSEN = '#f2d16b';
 
 /** A single spinning tile: the planet + its live pieces (moving ones driving their routes), all clickable. */
 function Tile({
   links,
   linkHint,
+  pickHint,
+  hitFlash,
+  targets,
+  reducedMotion = false,
   tile,
   position,
   interval,
@@ -643,6 +772,7 @@ function Tile({
   routePreviewCruise,
   gameNow,
   paintOverlay,
+  hitGhosts,
 }: ClockProps & { tile: PlanetTile; position: [number, number, number] } & TileInteract) {
   const groupRef = useRef<Group>(null);
   const profile = tile.slot === MOON_SLOT ? 'lunar' : 'terran';
@@ -708,10 +838,9 @@ function Tile({
                 piece={piece}
                 journey={piece.journey}
                 planet={planet}
-                map={map}
                 manifest={manifest}
                 domain={domainFor(piece.typeKey)}
-                onPick={(cell, clicks) => onCellClick(tile.slot, cell.q, cell.r, clicks)}
+                onPick={(cell, clicks) => onCellClick(tile.slot, cell.q, cell.r, clicks, { kind: piece.kind, id: piece.globalId })}
                 gameNow={gameNow}
               />
             ) : (
@@ -720,7 +849,31 @@ function Tile({
                 piece={piece}
                 pos={hovering(cellPos(planet, piece.q, piece.r), piece.hover)}
                 manifest={manifest}
-                onPick={(clicks) => onCellClick(tile.slot, piece.q, piece.r, clicks)}
+                onPick={(clicks) => onCellClick(tile.slot, piece.q, piece.r, clicks, { kind: piece.kind, id: piece.globalId })}
+              />
+            )
+          ) : null,
+        )}
+        {/* Just destroyed (R2-9): red, where each was drawn when it was hit — the same drawing as a
+            live piece, its clock held at that moment. Not clickable: the piece is gone. */}
+        {(hitGhosts ?? []).map((piece) =>
+          !piece.crossJourney && map.tileAt(piece.q, piece.r) ? (
+            piece.journey ? (
+              <MovingPiece
+                key={`ghost:${piece.key}`}
+                piece={piece}
+                journey={piece.journey}
+                planet={planet}
+                manifest={manifest}
+                domain={domainFor(piece.typeKey)}
+                gameNow={heldAt(piece.frozenAt ?? 0)}
+              />
+            ) : (
+              <LivePieceMarker
+                key={`ghost:${piece.key}`}
+                piece={piece}
+                pos={hovering(cellPos(planet, piece.q, piece.r), piece.hover)}
+                manifest={manifest}
               />
             )
           ) : null,
@@ -742,6 +895,33 @@ function Tile({
             atCapacity={linkHint.atCapacity}
           />
         )}
+        {pickHint && pickHint.cells.length > 0 && (
+          <LinkHintOverlay
+            cells={pickHint.cells}
+            cellPos={(q: number, r: number) => cellPos(planet, q, r)}
+            cellSize={CELL}
+            color={PICK_GLOW}
+          />
+        )}
+        {pickHint?.selected && (
+          <LinkHintOverlay
+            cells={[pickHint.selected]}
+            cellPos={(q: number, r: number) => cellPos(planet, q, r)}
+            cellSize={CELL}
+            color={PICK_CHOSEN}
+            lift={0.05}
+          />
+        )}
+        {(targets ?? []).map((t) => (
+          <TargetHighlight
+            key={`target:${t.q}:${t.r}:${t.level}`}
+            pos={cellPos(planet, t.q, t.r)}
+            cellSize={CELL}
+            level={t.level}
+            airLift={AIR_CRUISE_ALTITUDE}
+            reducedMotion={reducedMotion}
+          />
+        ))}
         {links && links.length > 0 && (
           <LinkLineLayer
             links={links}
@@ -756,6 +936,17 @@ function Tile({
             chosenColors={paintOverlay.colors}
             planet={planet}
             cellSize={CELL}
+          />
+        )}
+        {hitFlash && (
+          <HitFlash
+            cells={hitFlash.cells}
+            ghosts={hitFlash.ghosts}
+            cellPos={(q: number, r: number) => cellPos(planet, q, r)}
+            cellSize={CELL}
+            manifest={manifest}
+            reducedMotion={hitFlash.reducedMotion}
+            airLift={AIR_CRUISE_ALTITUDE}
           />
         )}
       </group>
@@ -1037,6 +1228,10 @@ function BoardScene() {
     // What the board DRAWS: the shared, all-nations projection.
     boardPieces: boardRows,
     worldShipments,
+    // Every nation's missiles in the air (rule 12) — drawn, and listed when your radar sees them.
+    missileStrikes,
+    // Every nation's cells just hit (rule 12, R2-9) — each flashes red for a few seconds.
+    boardHits,
     // What the board lets you PLACE: your own nation's rows, and only those. The two are
     // deliberately different reads — you can see everybody's pieces and move none but your own.
     units,
@@ -1045,6 +1240,9 @@ function BoardScene() {
     // Which unit types can haul cargo — DB-owned game data, not a list of names in the client.
     unitTypes,
     facilityTypes,
+    // Which rider may go on which host, and how many — what decides a piece is a missile, ICBM or
+    // radar (no move of its own, rule 3) and which attach/unload targets to offer.
+    hostingCompat,
     // Open contract debts, so a delivery into another nation can offer to settle one.
     contractDues,
     refresh,
@@ -1086,6 +1284,14 @@ function BoardScene() {
   );
   const liveBySlot = useMemo(() => piecesBySlot(live), [live]);
 
+  // ── Hits: the red flash (founder, 2026-12-16 — R2-9) ─────────────────────────────────────────
+  // Every new hit flashes its cell red for a few seconds, tints the pieces it landed on, and leaves
+  // a red ghost of each piece it destroyed. Which, and for how long, is `hitFlash.ts`; the hook
+  // re-renders only as a flash starts or ends. Draw-time only: the rules read `live` untouched.
+  const flashing = useHitFlash(boardHits ?? EMPTY_HITS);
+  const reducedMotion = usePrefersReducedMotion();
+  const flashPlan = useMemo(() => hitFlashPlan(flashing), [flashing]);
+
   // Active art pack + the pieces we render, resolved from the DB type keys via
   // assetRefForKey (Title-Case keys mirror the live unit_types/settlement_types).
   const manifest = usePackManifest('base');
@@ -1114,16 +1320,15 @@ function BoardScene() {
   // Generate the four planets ONCE (shared by render, placement and routing).
   const generated = useMemo(
     () =>
-      Array.from({ length: 4 }, (_, slot) =>
-        generatePlanet(planetParams(slot + 1, slot === MOON_SLOT ? 'lunar' : 'terran', CELL)),
-      ),
+      // One definition with the heights step of art processing (src/lib/boardPlanets.ts).
+      BOARD_SLOTS.map((slot) => proceduralBoardPlanet(slot)),
     [],
   );
 
   // Slots backed by authored art (BAKED_SLOTS) swap in a baked field once it loads; the rest stay
   // procedural. Baked planets are built at the board's radius, not the art's own diameter — every
   // slot is a locked r=25 datum here — so the field's normalised heights scale to fit.
-  const baked = useBakedPlanets({ worldRadius: PLANET_R, cellSize: CELL });
+  const baked = useBakedPlanets(BOARD_FIELD_OPTIONS);
 
   // Art slots draw their authored `.glb`; the baked field behind `maps` still rules them.
   const artRefs = useMemo(() => {
@@ -1167,6 +1372,10 @@ function BoardScene() {
   );
   const cellPainting = useCellPainting(paintSlots, isHost, !!profile);
   const { labelsFor } = cellPainting;
+  // Which cell heights the server holds (fingerprints only, read once). Heights ship as migrations
+  // from the art step (tools/bake-heights.ts); this feeds the line-of-sight preview and the host's
+  // read-only "Heights: saved / missing for this art" lines.
+  const planetHeights = usePlanetHeights(paintSlots, isHost, !!profile);
   /**
    * The painted owner of a cell on one planet, for the placement rules. `undefined` when the planet
    * has no painted set at all, which `buildOwnedLand` reads as "open" — the board then behaves
@@ -1246,6 +1455,41 @@ function BoardScene() {
   const [deliverUnit, setDeliverUnit] = useState<BoardPieceRow | null>(null);
   const [deliverTarget, setDeliverTarget] = useState<string | null>(null);
 
+  // ── Military pickers: attach, load, detach, unload (founder's rules 3-5) ───────────────────
+  // Started from a piece's card like Move and Deliver. Only WHICH piece and verb is kept: the
+  // options are derived from the live rows every render (`militaryBoard.ts`), so one that stops
+  // being possible — a cell taken, a carrier driven off — leaves the list instead of being confirmed.
+  const [pickSubject, setPickSubject] = useState<PickerSubject | null>(null);
+  const [pickChoice, setPickChoice] = useState<string | null>(null);
+  const [pickStatus, setPickStatus] = useState<PlacementStatus | null>(null);
+  const [pickBusy, setPickBusy] = useState(false);
+
+  // ── Combat: Launch, Attack, Shoot down (rules 7-9, 11) ────────────────────────────────────
+  // Started from a piece's card like the pickers. Only WHICH piece and choice is kept, plus the
+  // target picked; what is in range is derived from the live rows each render (`combatBoard.ts`).
+  const [combatSubject, setCombatSubject] = useState<CombatSubject | null>(null);
+  const [launchTarget, setLaunchTarget] = useState<CombatTarget | null>(null);
+  /** Launch both (R2-3): this missile only, both at one cell, or each at its own. */
+  const [launchMode, setLaunchMode] = useState<LaunchMode>('one');
+  /** Launch both, each at its own cell: the second missile's target. */
+  const [launchTarget2, setLaunchTarget2] = useState<CombatTarget | null>(null);
+  /** Launch both, each at its own cell: true while clicks aim the SECOND missile. */
+  const [aimSecond, setAimSecond] = useState(false);
+  /**
+   * The CELL the open attack is aimed at (R2-6), at the LEVEL the click chose (R3-6): the ground
+   * tile or a piece on the ground → the ground; a flyer drawn in the air → the air above its cell.
+   * Like every target here it is LOCAL state — choosing one writes nothing until Attack is pressed.
+   */
+  const [attackTarget, setAttackTarget] = useState<CombatTarget | null>(null);
+  const [combatStatus, setCombatStatus] = useState<PlacementStatus | null>(null);
+  const [combatBusy, setCombatBusy] = useState(false);
+  /** The server's answer to the last Shoot down at each incoming strike, by strike id. */
+  const [incomingStatus, setIncomingStatus] = useState<Record<number, PlacementStatus>>({});
+  /** The server's answer to the last pair fired from each host (R2-3), by host key. */
+  const [pairStatus, setPairStatus] = useState<Record<string, PlacementStatus>>({});
+  /** `${strikeId}:${missileId}` of the shot in flight, or `pair:${hostKey}` for a pair. */
+  const [incomingBusy, setIncomingBusy] = useState<string | null>(null);
+
 
   /**
    * Unit types that can carry cargo, straight from `unit_types.is_shipment_enabled`. Read from the
@@ -1307,6 +1551,34 @@ function BoardScene() {
   /** True while the game is stopped: the board may be looked at, but nothing may be changed. */
   const paused = isPaused({ isActive: clock.isActive });
 
+  // ── A destroyed piece's ghost, WHERE IT WAS DRAWN (R2-9; review, 2026-12-16) ─────────────────
+  // A ghost built from the hit alone knows only the cell, and dropped a destroyed flyer onto the
+  // ground. So the board remembers each piece it was drawing that a hit has just destroyed, and
+  // draws its ghost the way it drew the piece — at a flyer's height, part-way down its road,
+  // hovering — held at the moment of the hit. The pieces and the hits arrive in the same read, so
+  // the piece is still in the last look when its row has gone. (React's "information from the
+  // previous render": the state is set only while `live` has changed since the last look.)
+  const [lastLook, setLastLook] = useState(live);
+  const [destroyedPieces, setDestroyedPieces] = useState<ReadonlyMap<string, LivePiece>>(NO_GHOST_PIECES);
+  if (lastLook !== live) {
+    // When each was hit, as game time: the moment its ghost is held at.
+    const destroyed = destroyedAt(boardHits ?? EMPTY_HITS, (wallMs) =>
+      gameTime(
+        {
+          interval: clock.interval,
+          nextIntervalTime: clock.nextIntervalTime,
+          intervalMs: clock.intervalMs,
+          isActive: clock.isActive,
+          pausedRemainingMs: clock.pausedRemainingMs,
+        },
+        wallMs,
+      ),
+    );
+    setLastLook(live);
+    setDestroyedPieces(rememberDestroyed(destroyedPieces, lastLook, live, destroyed));
+  }
+  const ghosts = useMemo(() => ghostsAsDrawn(flashPlan, destroyedPieces), [flashPlan, destroyedPieces]);
+
   /** A planet's angle at `tMs` — now or in the future, for planning a flight's landing. */
   const angleOfSlotAt = (slot: number, tMs: number) =>
     planetAngleAt(tMs, spinClock, spinBySlot.get(slot) ?? DEFAULT_SPIN_DIRECTION);
@@ -1364,28 +1636,49 @@ function BoardScene() {
   /** World position of a route step right now — a planet step through that planet's live spin. */
   const worldPointOf = (step: FlightStep): [number, number, number] => worldPointAt(step, gameNow());
 
-  /** The cost-to-reach of a unit's own route cells, so progress is spread the way it was priced. */
-  const routeCosts = (row: BoardPieceRow, cells: readonly Axial[]): number[] | null => {
-    const slot = row.planet_id === null ? undefined : slotOfPlanet.get(row.planet_id);
-    const map = slot === undefined ? null : maps[slot] ?? null;
-    return map ? pathCumulativeCosts(map, cells, domainFor(row.type_key), DEFAULT_TUNING) : null;
+  // The frames the SERVER measures with — where a unit has got to is judged on these, never on the
+  // render's own positions (`journey_steps_reached`). Also the combat panels' frames, below.
+  const frames = useMemo(() => boardFrames(dbPlanets), [dbPlanets]);
+
+  /**
+   * The steps of its own route a unit on its way has REALLY reached — the only ones the server lets
+   * a re-route start from or a pause stop at (`journey_steps_reached`; review 2026-12-15: the step
+   * ahead of the drawn one used to be accepted, and re-routing over and over walked a unit forward
+   * for free). Null when it is not moving.
+   */
+  const reachedSteps = (row: BoardPieceRow, nowMs: number): number[] | null =>
+    row.q === null || row.r === null
+      ? null
+      : journeyStepsReached(row, { planetId: row.planet_id, q: row.q, r: row.r }, nowMs, frames);
+
+  /**
+   * The step to re-route or pause from: of the steps it has really reached, the one nearest where it
+   * is drawn. Null when it is not moving.
+   */
+  const reachedStepNearest = (row: BoardPieceRow, nowMs: number): number | null => {
+    const allowed = reachedSteps(row, nowMs);
+    if (!allowed) return null;
+    const flight = crossJourneyOf(row, row.planet_id);
+    if (flight && nowMs < flight.arrivesInterval) {
+      return nearestAllowedStep(allowed, flightStepReached(flight, nowMs, worldPointAt));
+    }
+    const journey = row.planet_id ? journeyOf(row, row.planet_id) : null;
+    const at = journey && row.q !== null && row.r !== null ? drawnIndex(journey, { q: row.q, r: row.r }, nowMs) : null;
+    return nearestAllowedStep(allowed, at ?? allowed[allowed.length - 1]);
   };
 
   /**
    * Where a unit actually IS — the step of its own route it has reached, or its committed cell when
    * it is standing still. A re-route starts here: re-routing used to begin at the cell the unit set
-   * off from, which sent a truck back down the road it had already driven.
+   * off from, which sent a truck back down the road it had already driven — and then at the step it
+   * was drawn NEAREST, which can be one it has not reached yet (the server refuses that now).
    */
   const standingAt = (row: BoardPieceRow, nowMs: number): RouteCell => {
-    const flight = crossJourneyOf(row, row.planet_id);
-    if (flight && nowMs < flight.arrivesInterval) {
-      const step = flight.steps[flightStepReached(flight, nowMs, worldPointAt)];
-      return { planetId: step.p, q: step.q, r: step.r };
-    }
-    const journey = row.planet_id ? journeyOf(row, row.planet_id) : null;
-    if (journey && row.q !== null && row.r !== null) {
-      const cell = drawnCell(journey, { q: row.q, r: row.r }, nowMs, routeCosts(row, journey.cells));
-      return { planetId: row.planet_id, q: cell.q, r: cell.r };
+    const index = reachedStepNearest(row, nowMs);
+    const route = row.route;
+    if (index !== null && Array.isArray(route) && route[index]) {
+      const step = route[index];
+      return { planetId: step.p ?? null, q: step.q, r: step.r };
     }
     return { planetId: row.planet_id, q: row.q ?? 0, r: row.r ?? 0 };
   };
@@ -1409,46 +1702,37 @@ function BoardScene() {
   };
 
   /**
-   * The nearest step to `at` that nothing else is standing on.
+   * Of the steps a unit has really reached (`allowed`), the one nearest `at` that nothing else is
+   * standing on — `at` itself when every one of them is taken (the server then says so).
    *
    * `pause_journey` refuses a cell something already occupies — one cell, one piece — and a flyer
    * goes straight over buildings now, so the cell it happens to be above when the player hits Pause
-   * is quite often a factory roof. It waits over the nearest free cell of its own route instead.
+   * is quite often a factory roof. It waits over the nearest free cell it has REACHED instead: never
+   * one ahead of it, which the server refuses (a pause anywhere along the route was a teleport).
    */
   const freeStepNear = (
-    steps: readonly { p: string | null; q: number; r: number }[],
+    steps: readonly { p?: string | null; q: number; r: number }[],
+    allowed: readonly number[],
     at: number,
     selfId: number,
   ): number => {
-    const last = steps.length - 2; // never the destination: stopping there is arriving
-    if (last < 0) return 0;
     const taken = new Set(
       boardRows
         .filter((b) => b.id !== selfId && b.q !== null && b.r !== null)
         .map((b) => `${b.planet_id}:${b.q},${b.r}`),
     );
-    const free = (i: number) => !taken.has(`${steps[i].p}:${steps[i].q},${steps[i].r}`);
-    const start = Math.min(Math.max(at, 0), last);
-    for (let d = 0; d <= last; d += 1) {
-      if (start - d >= 0 && free(start - d)) return start - d;
-      if (start + d <= last && free(start + d)) return start + d;
-    }
-    return start;
+    const free = (i: number) => !!steps[i] && !taken.has(`${steps[i].p ?? null}:${steps[i].q},${steps[i].r}`);
+    const ordered = [...allowed].sort((a, b) => Math.abs(a - at) - Math.abs(b - at) || a - b);
+    return ordered.find(free) ?? at;
   };
 
   /** The step of its own route a unit has reached — what `pause_journey` is told. Null if parked. */
   const stepReached = (row: BoardPieceRow, nowMs: number): number | null => {
-    const flight = crossJourneyOf(row, row.planet_id);
-    if (flight && nowMs < flight.arrivesInterval) {
-      // `flightStepReached` never names the destination: stopping there is arriving, not pausing.
-      return freeStepNear(flight.steps, flightStepReached(flight, nowMs, worldPointAt), row.id);
-    }
-    const journey = row.planet_id ? journeyOf(row, row.planet_id) : null;
-    if (!journey || row.q === null || row.r === null) return null;
-    const at = drawnIndex(journey, { q: row.q, r: row.r }, nowMs, routeCosts(row, journey.cells));
-    if (at === null) return null;
-    const steps = journey.cells.map((c) => ({ p: row.planet_id, q: c.q, r: c.r }));
-    return freeStepNear(steps, at, row.id);
+    const allowed = reachedSteps(row, nowMs);
+    const at = reachedStepNearest(row, nowMs);
+    if (!allowed || at === null || !Array.isArray(row.route)) return null;
+    // Never the destination: `journeyStepsReached` stops short of it — stopping there is arriving.
+    return freeStepNear(row.route, allowed, at, row.id);
   };
 
   const flights = useMemo(() => live.filter((p) => p.crossJourney), [live]);
@@ -1493,8 +1777,7 @@ function BoardScene() {
     const now = gameNow();
     const hit = (liveBySlot[slot] ?? []).find((p) => {
       if (!p.journey) return p.q === q && p.r === r;
-      const cumulative = pathCumulativeCosts(maps[slot], p.journey.cells, domainFor(p.typeKey), DEFAULT_TUNING);
-      const c = drawnCell(p.journey, { q: p.q, r: p.r }, now, cumulative);
+      const c = drawnCell(p.journey, { q: p.q, r: p.r }, now);
       return c.q === q && c.r === r;
     });
     return hit ? boardRows.find((b) => b.kind === hit.kind && b.id === hit.globalId) ?? null : null;
@@ -1525,12 +1808,27 @@ function BoardScene() {
   /** Where the offered route was aimed — kept so a flight can be planned again the moment it leaves. */
   const [shipTarget, setShipTarget] = useState<{ slot: number | null; q: number; r: number } | null>(null);
 
+  /**
+   * Drop an open launch or attack, leaving the mode alone — for a flow that sets its own. Every flow
+   * started from a card clears it: one flow at a time. A link or a transfer started while a launch
+   * was open used to leave it armed, so a click on the board meant for the link aimed the launch
+   * (review 2026-12-15, F9).
+   */
+  const clearCombat = () => {
+    setCombatSubject(null); setLaunchTarget(null); setAttackTarget(null); setCombatStatus(null);
+    setLaunchMode('one'); setLaunchTarget2(null); setAimSecond(false);
+  };
+
   const resetShip = () => {
     setShipOrigin(null); setShipCarrierId(null); setShipCargo([{ resource: '', amount: '1' }]);
     setShipTarget(null);
     setShipDest(null); setShipDestNote(null); setShipChoices([]); setShipChoice(null); setShipStatus(null);
     setMoveUnit(null);
     setDeliverUnit(null); setDeliverTarget(null);
+    // A military picker is the same kind of flow, started from a card; one flow at a time.
+    setPickSubject(null); setPickChoice(null); setPickStatus(null);
+    // So are a launch and an attack.
+    clearCombat();
     // Shipping and moving have no mode buttons — both start from a piece's card — so finishing or
     // cancelling either hands the board back to placing.
     setMode('place');
@@ -1633,6 +1931,7 @@ function BoardScene() {
   /** Start picking from a piece you own. */
   const startLinkFrom = (row: BoardPieceRow, slot: number, q: number, r: number) => {
     const seed: Pick = { kind: row.kind, id: row.id, q, r, slot };
+    clearCombat(); // one flow at a time: a launch left open would take the link's clicks
     setMode('link');
     setLinkPick([seed]);
     showPicks([seed]);
@@ -1770,6 +2069,10 @@ function BoardScene() {
     transferStock.length === 0 ? null : transferRefusal(Number(transferAmount), transferHeld);
 
   const startTransfer = (kind: string, id: number, label: string) => {
+    // One flow at a time: an open launch or attack closes (and hands the board back to placing),
+    // or the board's clicks would still aim it behind the transfer panel.
+    if (mode === 'launch' || mode === 'attack') setMode('place');
+    clearCombat();
     setTransferFrom({ kind, id, label });
     setTransferTarget(null);
     setTransferResource(null);
@@ -2052,23 +2355,29 @@ function BoardScene() {
     if (offer) showOffer(offer, { slot, q, r });
   };
 
-  /** The offer for moving the picked-up unit to a clicked place (`slot` null: open space). */
-  const moveOfferFor = (slot: number | null, q: number, r: number): RouteOffer | null => {
-    if (!moveUnit) return null;
+  /**
+   * The routes on offer for moving one of your units to a place (`slot` null: open space) — what
+   * Move offers.
+   */
+  const unitOfferFor = (unit: BoardPieceRow, slot: number | null, q: number, r: number): RouteOffer => {
     // Re-routed from where it HAS GOT TO, not from where it set off: `standingAt` reads the unit's
     // own route — which the board now carries for every unit of yours, not only carriers — so a
     // truck half-way down a road, and a craft half-way between two planets, both start from there.
-    const from = standingAt(moveUnit, gameNow());
+    const from = standingAt(unit, gameNow());
 
     return routeOffer({
-      shipment: { key: 'move', shipmentId: -1, unitId: moveUnit.id, unitType: moveUnit.type_key,
+      shipment: { key: 'move', shipmentId: -1, unitId: unit.id, unitType: unit.type_key,
                   phase: 'held', cargoLabel: '', destination: null, route: null, departedAt: null },
       nationId, origin: from, slot: slot ?? -1, q, r, inSpace: slot === null, planets: dbPlanets,
-      map: slot === null ? null : maps[slot] ?? null, domain: domainFor(moveUnit.type_key), tuning: DEFAULT_TUNING,
-      pieces: boardRows, speed: speedFor(moveUnit.type_key), intervalMs: clock.intervalMs,
-      cross: crossFor(moveUnit.type_key), airborne: airborneNow(moveUnit, gameNow()),
+      map: slot === null ? null : maps[slot] ?? null, domain: domainFor(unit.type_key), tuning: DEFAULT_TUNING,
+      pieces: boardRows, speed: speedFor(unit.type_key), intervalMs: clock.intervalMs,
+      cross: crossFor(unit.type_key), airborne: airborneNow(unit, gameNow()),
     });
   };
+
+  /** The offer for moving the picked-up unit to a clicked place (`slot` null: open space). */
+  const moveOfferFor = (slot: number | null, q: number, r: number): RouteOffer | null =>
+    moveUnit ? unitOfferFor(moveUnit, slot, q, r) : null;
 
   /**
    * The route to send: the one chosen — or, for a FLIGHT, the same trip planned again right now. The
@@ -2091,6 +2400,43 @@ function BoardScene() {
     return { chosen: fresh.choices[0], dest: fresh.destination };
   };
 
+  /**
+   * Send one of your units down a chosen route (`route_unit`) — Move. The server's sentence comes
+   * back as it is worded.
+   */
+  const routeUnitAlong = async (unit: BoardPieceRow, chosen: RouteChoice, dest: RouteCell): Promise<PlacementStatus> => {
+    const from: RouteCell = {
+      planetId: chosen.steps ? chosen.steps[0].p : unit.planet_id,
+      q: chosen.cells[0].q, r: chosen.cells[0].r,
+    };
+    const args = routeShipmentArgs(unit.id, from, dest, chosen, null);
+    const moved = await supabase.rpc('route_unit', {
+      p_unit_id: unit.id,
+      p_origin_planet_id: args.p_origin_planet_id,
+      p_origin_q: args.p_origin_q,
+      p_origin_r: args.p_origin_r,
+      p_dest_planet_id: args.p_dest_planet_id,
+      p_dest_q: args.p_dest_q,
+      p_dest_r: args.p_dest_r,
+      p_route: args.p_route,
+      p_intervals: args.p_intervals,
+    });
+    const moveStatus = statusFromRpc(moved.data, moved.error);
+    if (moveStatus.tone === 'error') return moveStatus;
+
+    // Cargo aboard follows the carrier down the same cells — one journey, not two.
+    const carried = (worldShipments ?? []).find(
+      (w) => w.unit_id === unit.id && Array.isArray(w.route) && w.departed_at,
+    );
+    if (carried) {
+      await supabase.rpc(
+        'route_shipment',
+        routeShipmentArgs(carried.shipment_id, from, dest, chosen, carried.destination_nation) as unknown as Record<string, unknown>,
+      );
+    }
+    return moveStatus;
+  };
+
   const sendMove = async () => {
     if (!moveUnit) return;
     if (paused) {
@@ -2100,38 +2446,11 @@ function BoardScene() {
     const plan = routeToSend(moveOfferFor);
     if (!plan) return;
     const { chosen, dest } = plan;
-    const from: RouteCell = {
-      planetId: chosen.steps ? chosen.steps[0].p : moveUnit.planet_id,
-      q: chosen.cells[0].q, r: chosen.cells[0].r,
-    };
-    const args = routeShipmentArgs(moveUnit.id, from, dest, chosen, null);
 
     setShipping(true);
     try {
-      const moved = await supabase.rpc('route_unit', {
-        p_unit_id: moveUnit.id,
-        p_origin_planet_id: args.p_origin_planet_id,
-        p_origin_q: args.p_origin_q,
-        p_origin_r: args.p_origin_r,
-        p_dest_planet_id: args.p_dest_planet_id,
-        p_dest_q: args.p_dest_q,
-        p_dest_r: args.p_dest_r,
-        p_route: args.p_route,
-        p_intervals: args.p_intervals,
-      });
-      const moveStatus = statusFromRpc(moved.data, moved.error);
+      const moveStatus = await routeUnitAlong(moveUnit, chosen, dest);
       if (moveStatus.tone === 'error') { setShipStatus(moveStatus); return; }
-
-      // Cargo aboard follows the carrier down the same cells — one journey, not two.
-      const carried = (worldShipments ?? []).find(
-        (w) => w.unit_id === moveUnit.id && Array.isArray(w.route) && w.departed_at,
-      );
-      if (carried) {
-        await supabase.rpc(
-          'route_shipment',
-          routeShipmentArgs(carried.shipment_id, from, dest, chosen, carried.destination_nation) as unknown as Record<string, unknown>,
-        );
-      }
 
       setShipStatus(moveStatus);
       await refresh();
@@ -2236,13 +2555,17 @@ function BoardScene() {
 
   // ── Piece card: click a piece to name it and see what it is doing ─────────────────────────
   const [inspected, setInspected] = useState<{ kind: string; id: number } | null>(null);
-  // Statuses are time-based (a truck arrives), so the open card re-reads the clock each second.
-  const [nowTick, setNowTick] = useState(() => Date.now());
+  // Statuses are time-based (a truck arrives), so the open card re-reads the clock each second; so
+  // does an open launch or attack, whose range moves as the pieces do. GAME time, like every other
+  // reader of this value (`pieceReport`'s `nowInterval`) — it used to start as a wall-clock
+  // millisecond count until the first tick.
+  const [nowTick, setNowTick] = useState(() => gameNow());
+  const ticking = inspected !== null || combatSubject !== null;
   useEffect(() => {
-    if (!inspected) return;
+    if (!ticking) return;
     const id = setInterval(() => setNowTick(gameNow()), 1000);
     return () => clearInterval(id);
-  }, [inspected]);
+  }, [ticking, gameNow]);
   const inspectedRow = inspected
     ? boardRows.find((b) => b.kind === inspected.kind && b.id === inspected.id) ?? null
     : null;
@@ -2275,9 +2598,10 @@ function BoardScene() {
             planets: dbPlanets,
             resourceNames: STORED_RESOURCES,
             nowInterval: nowTick,
+            hostingCompat: hostingCompat ?? [],
           })
         : null,
-    [inspectedRow, nationId, own, facilityTypes, unitTypes, worldShipments, boardRows, dbPlanets, nowTick, clock.interval, clock.intervalMs],
+    [inspectedRow, nationId, own, facilityTypes, unitTypes, worldShipments, boardRows, dbPlanets, nowTick, clock.interval, clock.intervalMs, hostingCompat],
   );
 
   /**
@@ -2304,7 +2628,7 @@ function BoardScene() {
       // part it has already driven — both used to be drawn as if still to come.
       const journey = journeyOf(inspectedRow, inspectedRow.planet_id);
       if (journey && inspectedRow.q !== null && inspectedRow.r !== null) {
-        const at = drawnIndex(journey, { q: inspectedRow.q, r: inspectedRow.r }, gameNow(), routeCosts(inspectedRow, journey.cells));
+        const at = drawnIndex(journey, { q: inspectedRow.q, r: inspectedRow.r }, gameNow());
         cells = at === null ? null : journey.cells.slice(at);
         if (at !== null) ends = { climb: at === 0 && !journey.fromAir, descend: !journey.toAir };
       }
@@ -2427,12 +2751,13 @@ function BoardScene() {
     if (!held) return;
     // What is left costs what it was priced at: a flight is the straight-line distance from where
     // it is being held to where it is going (its waypoints are not corners, so counting them would
-    // charge for the wrong thing), terrain cost for a trip across one planet.
+    // charge for the wrong thing); a trip across one planet is the rest of its stored step costs,
+    // as the server's `journey_route_cost` reads them.
     const first = held[0];
     const last = held[held.length - 1];
     const crossesFrames = leavesPlanet(held) || first.p === null;
     const ctx = crossFor(row.type_key)?.ctx ?? null;
-    const costs = crossesFrames ? null : routeCosts(row, held.map((x) => ({ q: x.q, r: x.r })));
+    const costs = crossesFrames ? null : routeSpacing(held);
     const cost = costs
       ? costs[costs.length - 1]
       : crossesFrames && ctx
@@ -2646,6 +2971,375 @@ function BoardScene() {
     return choice.canSettle ? choice : null;
   })();
 
+  // ── Military pickers: attach, load, detach, unload; and Store in base ───────────────────────
+  // Every rule is in `militaryBoard.ts` (and, under it, `src/lib/militaryState.ts`); this is the
+  // state that walks the player through one choice, and the I/O. The server decides every call and
+  // its sentence is shown as it is worded.
+  const militaryCtx = useMemo<MilitaryContext>(
+    () => ({
+      nationId: nationId ?? null,
+      units: own.units,
+      facilities: own.facilities,
+      unitTypes: unitTypes ?? [],
+      compat: hostingCompat ?? [],
+      boardRows,
+      mapFor: (planetId: string) => {
+        const slot = slotOfPlanet.get(planetId);
+        return slot === undefined ? null : maps[slot] ?? null;
+      },
+      // The water the SERVER knows: cells the host painted as ocean (`detach_rider` reads the same).
+      paintedWaterFor: (planetId: string) => {
+        const slot = slotOfPlanet.get(planetId);
+        const labels = slot === undefined ? null : labelsFor(slot);
+        return labels ? [...labels.cells.values()].filter((c) => isWater(c.terrain)) : [];
+      },
+      // A unit whose arrival time has passed stands where the server left it (it may have stopped short).
+      now: gameNow,
+      // Open space as the server knows it (`board_is_space_cell`): where a Space Fighter group splits.
+      isSpaceCell: frames.isSpaceCell,
+      // The interval counter: a group splits at most once per interval (R3-1).
+      interval: gameState?.interval ?? null,
+    }),
+    [nationId, own, unitTypes, hostingCompat, boardRows, slotOfPlanet, maps, labelsFor, gameNow, frames, gameState?.interval],
+  );
+  /** The open picker, rebuilt from the live rows each render — null once its mode has been left. */
+  const picker = pickSubject && mode === pickSubject.verb ? militaryPicker(pickSubject, militaryCtx) : null;
+  const pickChosen = chosenOption(picker, pickChoice);
+  const pickGlow = pickerGlow(picker, pickChosen);
+
+  /** A card's "Attach to…", "Load onto carrier…", "Detach …" or "Unload …": open its picker. */
+  const openPicker = (subject: PickerSubject) => {
+    resetShip();
+    closeTransfer();
+    setPending(null);
+    setPickSubject(subject);
+    setPickChoice(null);
+    setPickStatus(null);
+    setActionStatus(null);
+    setMode(subject.verb);
+  };
+
+  const closePicker = () => {
+    setPickSubject(null);
+    setPickChoice(null);
+    setPickStatus(null);
+    setMode('place');
+  };
+
+  /** A click on the board while a picker is open: choose what was clicked, if it is on offer. */
+  const pickOnBoard = (spot: BoardSpot, hit: { kind: string; id: number } | null) => {
+    if (!picker) return;
+    const option = optionAt(picker, spot, hit);
+    if (option) {
+      setPickChoice(option.key);
+      setPickStatus(null);
+    } else if (picker.options.length > 0) {
+      setPickStatus({ tone: 'notice', message: 'That is not one of the choices — click a glowing spot, or pick from the list.' });
+    }
+  };
+
+  /** One military call, and what came back in the server's own words. */
+  const callMilitary = async (call: MilitaryCall): Promise<PlacementStatus> => {
+    const { data, error } = await supabase.rpc(call.fn, call.args);
+    return statusFromRpc(data, error);
+  };
+
+  /** Confirm the chosen option — the one write in a picker. */
+  const confirmPick = async () => {
+    if (!picker || !pickChosen || pickBusy) return;
+    if (paused) {
+      setPickStatus({ tone: 'notice', message: PAUSED_NOTICE });
+      return;
+    }
+    const verb = picker.verb;
+    const option = pickChosen;
+    setPickBusy(true);
+    try {
+      const result = await callMilitary(option.call);
+      if (result.tone !== 'success') {
+        setPickStatus(result);
+        return;
+      }
+      // An attached or loaded rider has left the board, so its own card would close on the very
+      // message saying where it went: show the host or carrier it went onto instead.
+      const next = cardAfterPick(verb, option);
+      closePicker();
+      if (next) setInspected(next);
+      setActionStatus(result);
+      await refresh();
+    } catch (err) {
+      setPickStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setPickBusy(false);
+    }
+  };
+
+  /** A card verb that is a single call — "Store in Military Base #1 (active)" / "(dormant)" (default D2, R3-10). */
+  const runCardCall = async (call: MilitaryCall, cardAfter: { kind: string; id: number } | null) => {
+    if (paused) {
+      setActionStatus({ tone: 'notice', message: PAUSED_NOTICE });
+      return;
+    }
+    setActing(true);
+    try {
+      const result = await callMilitary(call);
+      // A stored unit leaves the board; its base's card carries the message instead.
+      if (result.tone === 'success' && cardAfter) setInspected(cardAfter);
+      setActionStatus(result);
+      if (result.tone === 'success') await refresh();
+    } catch (err) {
+      setActionStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setActing(false);
+    }
+  };
+
+  // ── Combat: Launch, Attack, Shoot down (a unit either moves or attacks — R3-3) ─────────────
+  // Every rule is in `combatBoard.ts` (over `src/lib/combat.ts`); this is the state and the I/O.
+  // Ranges are measured where each piece is DRAWN (Q4), on the frames the server measures with
+  // (`frames`, above). The server decides every call, and its sentence is shown as it is worded.
+  const combatBase = useMemo<Omit<CombatContext, 'now'>>(
+    () => ({
+      nationId: nationId ?? null,
+      units: own.units,
+      facilities: own.facilities,
+      unitTypes: unitTypes ?? [],
+      compat: hostingCompat ?? [],
+      boardRows,
+      planets: dbPlanets,
+      frames,
+      // R3-5: the attack preview's line of sight, from this board's maps and buildings, with heights
+      // only where the server holds the same ones (`serverHasHeights`) — as `attack_cell` judges it.
+      lineOfSight: boardLineOfSight({
+        slotOf: (planetId) => slotOfPlanet.get(planetId),
+        mapFor: (slot) => maps[slot],
+        heightsKnown: (slot) => {
+          const hs = planetHeights.slots.find((h) => h.slot === slot);
+          return !!hs && serverHasHeights(planetHeights.rows, hs);
+        },
+        rows: boardRows,
+      }),
+    }),
+    [nationId, own, unitTypes, hostingCompat, boardRows, dbPlanets, frames, slotOfPlanet, maps, planetHeights.slots, planetHeights.rows],
+  );
+  const combatCtx: CombatContext = { ...combatBase, now: nowTick };
+  /** The open launch, rebuilt from the live rows each render — null once its mode has been left. */
+  const launch =
+    combatSubject?.verb === 'launch' && mode === 'launch' ? launchView(combatSubject.missileId, launchTarget, combatCtx) : null;
+  const launchList = combatSubject?.verb === 'launch' && launch ? launchSuggestions(combatSubject.missileId, combatCtx) : [];
+  // Launch both (R2-3): the host's other missile, when it carries two, and the pair's view once the
+  // player chose both. A partner that has gone (launched elsewhere, lost) drops back to one missile.
+  const launchMissile = combatSubject?.verb === 'launch' && launch ? own.units.find((u) => u.global_id === combatSubject.missileId) ?? null : null;
+  const partner = launchMissile ? launchPartner(launchMissile.global_id, combatCtx) : null;
+  const salvo =
+    launchMissile && partner && launchMode !== 'one'
+      ? salvoLaunchView(launchMissile.global_id, launchTarget, launchMode, launchTarget2, combatCtx)
+      : null;
+  /** Each at its own cell, and the SECOND missile is the one being aimed. */
+  const aimingSecond = salvo !== null && launchMode === 'other' && aimSecond;
+  const aimedTarget = aimingSecond ? launchTarget2 : launchTarget;
+  /** The other missile's target, glowed too while the pair is aimed at two cells. */
+  const otherTarget = salvo !== null && launchMode === 'other' ? (aimingSecond ? launchTarget : launchTarget2) : null;
+  const launchCall: CombatCall | null = salvo ? salvo.call : launch?.call ?? null;
+  const attack =
+    combatSubject?.verb === 'attack' && mode === 'attack' ? attackView(combatSubject.attackerId, attackTarget, combatCtx) : null;
+  const combatHint = launch
+    ? combatGlow([...launchList.map((s) => s.spot), ...(otherTarget ? [otherTarget] : [])])
+    : attack
+      ? combatGlow(attack.candidates.map((c) => c.spot))
+      : null;
+  /**
+   * The targets marked before firing (founder, 2026-12-16): the one being aimed, and a pair's other
+   * missile's. Cleared with the panel (`clearCombat`), and moved when the choice changes.
+   */
+  const targetMarks = (launch ? [aimedTarget, otherTarget] : attack ? [attackTarget] : [])
+    .map(targetMark)
+    .filter((t): t is NonNullable<ReturnType<typeof targetMark>> => t !== null);
+
+  /** A card's "Launch …" or "Attack…": open its panel. */
+  const openCombat = (subject: CombatSubject) => {
+    resetShip();
+    closeTransfer();
+    setPending(null);
+    setCombatSubject(subject);
+    setLaunchTarget(null);
+    // "Launch both…" opens with the pair aimed at one cell; "Launch <missile>…" with that one alone.
+    setLaunchMode(subject.verb === 'launch' && subject.both ? 'same' : 'one');
+    setLaunchTarget2(null);
+    setAimSecond(false);
+    setAttackTarget(null);
+    setCombatStatus(null);
+    setActionStatus(null);
+    setNowTick(gameNow());
+    setMode(subject.verb);
+  };
+
+  const closeCombat = () => {
+    clearCombat();
+    setMode('place');
+  };
+
+  /**
+   * Aim the open launch at a cell — clicked on the board, or picked from the panel's list. With a
+   * pair aimed at two cells, it aims whichever missile the panel says is being aimed (R2-3).
+   */
+  const aimLaunch = (spot: CombatTarget) => {
+    if (aimingSecond) setLaunchTarget2(spot);
+    else setLaunchTarget(spot);
+    setCombatStatus(null);
+    setNowTick(gameNow());
+  };
+
+  /** One missile, or both (R2-3). Choosing each-at-its-own-cell after aiming the first aims the second next. */
+  const chooseLaunchMode = (next: LaunchMode) => {
+    setLaunchMode(next);
+    setAimSecond(next === 'other' && launchTarget !== null && launchTarget2 === null);
+    setCombatStatus(null);
+    setNowTick(gameNow());
+  };
+
+  /**
+   * Aim the open attack at a CELL (R2-6) at a LEVEL (R3-6) — clicked on the board (a piece clicked
+   * means the cell it is drawn on, at the level it is drawn at), or picked from the panel's list.
+   * Whatever is on that level there when Attack is pressed is what is hit; a piece that moves off
+   * it first is not.
+   */
+  const aimAttack = (spot: CombatTarget) => {
+    setAttackTarget(spot);
+    setCombatStatus(null);
+    setNowTick(gameNow());
+  };
+
+  /** One combat call, and what came back in the server's own words. */
+  const callCombat = async (call: CombatCall): Promise<PlacementStatus> => {
+    const { data, error } = await supabase.rpc(call.fn, call.args);
+    return statusFromRpc(data, error);
+  };
+
+  /**
+   * Launch — the one write in the launch panel: one missile (`launch_missile`) or both
+   * (`launch_missiles`, one host attack — R2-3). Range is judged by the server at this click (D29).
+   */
+  const confirmLaunch = async () => {
+    if (!launch || !launchCall || combatBusy || combatSubject?.verb !== 'launch') return;
+    if (paused) {
+      setCombatStatus({ tone: 'notice', message: PAUSED_NOTICE });
+      return;
+    }
+    const call = launchCall;
+    // The missile leaves its host, so the card it was launched from carries the message.
+    const missile = own.units.find((u) => u.global_id === combatSubject.missileId);
+    const hostCard = missile?.host_unit != null
+      ? { kind: 'unit', id: missile.host_unit }
+      : missile?.host_facility != null
+        ? { kind: 'facility', id: missile.host_facility }
+        : null;
+    setCombatBusy(true);
+    try {
+      const result = await callCombat(call);
+      if (result.tone !== 'success') {
+        setCombatStatus(result);
+        return;
+      }
+      closeCombat();
+      if (hostCard) setInspected(hostCard);
+      setActionStatus(result);
+      await refresh();
+    } catch (err) {
+      setCombatStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setCombatBusy(false);
+    }
+  };
+
+  /**
+   * Attack — it lands at once (Q2). The panel stays open: a unit may have attacks left. Once fired,
+   * the target highlight is cleared (founder, 2026-12-16): the next attack is aimed afresh.
+   */
+  const confirmAttack = async () => {
+    if (!attack?.call || combatBusy) return;
+    if (paused) {
+      setCombatStatus({ tone: 'notice', message: PAUSED_NOTICE });
+      return;
+    }
+    const call = attack.call;
+    setCombatBusy(true);
+    try {
+      const result = await callCombat(call);
+      setCombatStatus(result);
+      if (result.tone === 'success') {
+        setAttackTarget(null);
+        await refresh();
+      }
+    } catch (err) {
+      setCombatStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setCombatBusy(false);
+    }
+  };
+
+  /**
+   * Shoot down — fire one of your attached Cruise Missiles at an incoming one (rule 7, Q1). It uses
+   * one of the host's attacks for the interval (R2-2).
+   */
+  const shootDown = async (strikeId: number, missileId: number) => {
+    if (incomingBusy) return;
+    if (paused) {
+      setIncomingStatus((prev) => ({ ...prev, [strikeId]: { tone: 'notice', message: PAUSED_NOTICE } }));
+      return;
+    }
+    setIncomingBusy(`${strikeId}:${missileId}`);
+    try {
+      const result = await callCombat({ fn: 'intercept_missile', args: { p_interceptor_id: missileId, p_strike_id: strikeId } });
+      setIncomingStatus((prev) => ({ ...prev, [strikeId]: result }));
+      if (result.tone === 'success') await refresh();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setIncomingStatus((prev) => ({ ...prev, [strikeId]: { tone: 'error', message } }));
+    } finally {
+      setIncomingBusy(null);
+    }
+  };
+
+  /**
+   * Fire a pair — both of a host's Cruise Missiles at once, at two different incoming missiles, for
+   * ONE of its attacks (R2-3, `intercept_missiles`; one of yours for one of theirs since
+   * 20261216103000). All or nothing: the server's refusal names the shot.
+   */
+  const firePair = async (hostKey: string, shots: { missileId: number; strikeId: number }[]) => {
+    if (incomingBusy) return;
+    if (paused) {
+      setPairStatus((prev) => ({ ...prev, [hostKey]: { tone: 'notice', message: PAUSED_NOTICE } }));
+      return;
+    }
+    setIncomingBusy(pairBusyKey(hostKey));
+    try {
+      const result = await callCombat(interceptPairCall(shots));
+      if (result.tone === 'success') {
+        // Both missiles have left their host, so the pair's own form goes with them: the server's
+        // sentence is shown under each incoming missile they were fired at instead.
+        setPairStatus((prev) => {
+          const next = { ...prev };
+          delete next[hostKey];
+          return next;
+        });
+        setIncomingStatus((prev) => {
+          const next = { ...prev };
+          for (const shot of shots) next[shot.strikeId] = result;
+          return next;
+        });
+        await refresh();
+      } else {
+        setPairStatus((prev) => ({ ...prev, [hostKey]: result }));
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      setPairStatus((prev) => ({ ...prev, [hostKey]: { tone: 'error', message } }));
+    } finally {
+      setIncomingBusy(null);
+    }
+  };
+
   // A paused game offers NOTHING to do. The card still names the piece and reports what it holds —
   // looking is the whole point of a pause — but every verb is withheld rather than offered and
   // refused (founder, 2026-11-29). The server refuses them too, whatever the board shows.
@@ -2702,7 +3396,12 @@ function BoardScene() {
   }
   if (!paused && inspectedRow && inspectedRow.nation === nationId && inspectedRow.kind === 'unit') {
     const unit = inspectedRow;
-    inspectorActions.push({ key: 'move', label: 'Move / re-route', onClick: () => startMove(unit) });
+    // A missile, ICBM or radar never moves by itself (rule 3: shipped, or attached and carried), and
+    // a unit in a base, on a host or aboard a carrier is not on the board to be moved.
+    const ownUnitRow = own.units.find((u) => u.global_id === unit.id);
+    if (canMoveOnItsOwn(ownUnitRow, unit.type_key, hostingCompat ?? [])) {
+      inspectorActions.push({ key: 'move', label: 'Move / re-route', onClick: () => startMove(unit) });
+    }
     // Pause while it is on its way; Resume once it is being held. A journey you can stop is a
     // journey you can change your mind about (founder, 2026-11-29).
     if (stepReached(unit, nowTick) !== null) {
@@ -2713,6 +3412,22 @@ function BoardScene() {
     // Deliver appears only when there is something aboard AND someone next door to take it.
     if (cargoOf(ownCargoShipments(unit)).length > 0 && targetsFor(unit).length > 0) {
       inspectorActions.push({ key: 'deliver', label: 'Deliver', onClick: () => startDeliver(unit) });
+    }
+  }
+  // The military verbs on your own unit or facility: attach or load a standalone missile/ICBM/radar,
+  // store a military unit in the base it stands next to, unload a piece aboard, detach a rider.
+  if (!paused && inspectedRow && inspectedRow.nation === nationId && mode !== 'link') {
+    for (const verb of militaryCardVerbs(inspectedRow, militaryCtx)) {
+      inspectorActions.push(
+        'open' in verb
+          ? { key: verb.key, label: verb.label, onClick: () => openPicker(verb.open) }
+          : { key: verb.key, label: verb.label, onClick: () => void runCardCall(verb.call, verb.cardAfter) },
+      );
+    }
+    // Launch a missile it carries (rules 8, 9); Attack, for a unit that attacks (rule 11). Plain
+    // Move stays as it is, above.
+    for (const verb of combatCardVerbs(inspectedRow, combatCtx)) {
+      inspectorActions.push({ key: verb.key, label: verb.label, onClick: () => openCombat(verb.open) });
     }
   }
 
@@ -2736,7 +3451,7 @@ function BoardScene() {
     }
   }
 
-  const handleCellClick = (slot: number, q: number, r: number, clicks = 1) => {
+  const handleCellClick = (slot: number, q: number, r: number, clicks = 1, picked?: { kind: PieceKind; id: number }) => {
     // DOUBLE-CLICK A PLANET to go and look at it: frame that planet and put the orbit centre on it,
     // so one drag swings the camera overhead. Getting there by hand was the hard part — "even to
     // see the top of one planet itself is really hard" (founder, 2026-12-02).
@@ -2761,8 +3476,10 @@ function BoardScene() {
     // a click on empty ground closes the card.
     const hit = pieceAt(slot, q, r);
     // While PICKING, a click on bare ground must not close the card: it carries Confirm and Cancel,
-    // and closing it would strand a half-made selection with no way to finish or abandon it.
-    if (hit || mode !== 'link') setInspected(hit ? { kind: hit.kind, id: hit.id } : null);
+    // and closing it would strand a half-made selection with no way to finish or abandon it. A
+    // military picker keeps the card too: a bare cell is often exactly what is being chosen — and so
+    // does a launch being aimed or an attack being chosen.
+    if (hit || (mode !== 'link' && !picker && !combatSubject)) setInspected(hit ? { kind: hit.kind, id: hit.id } : null);
     setActionStatus(null);
     setNowTick(gameNow());
 
@@ -2782,6 +3499,18 @@ function BoardScene() {
 
     if (mode === 'link') {
       pickLinkAt(slot, q, r);
+      return;
+    }
+    if (isMilitaryVerb(mode)) {
+      pickOnBoard({ planetId: planetIdForSlot(slot) || null, q, r }, hit);
+      return;
+    }
+    // A launch and an attack both aim at a CELL (R2-6), at the LEVEL the click chose (R3-6): a
+    // piece's model clicked → the level it is drawn at (a flyer in the air → the air above its
+    // cell); the ground itself → the ground. Empty air cannot be clicked — there is nothing there.
+    if (mode === 'launch' || mode === 'attack') {
+      const planetId = planetIdForSlot(slot);
+      if (planetId) (mode === 'launch' ? aimLaunch : aimAttack)({ planetId, q, r, level: clickedLevel(picked) });
       return;
     }
     if (mode === 'place') {
@@ -2810,13 +3539,23 @@ function BoardScene() {
     setInspected({ kind: piece.kind, id: piece.globalId });
     setActionStatus(null);
     setNowTick(gameNow());
+    // A craft in open space can be what a picker offers: a carrier to detach a rider onto.
+    if (isMilitaryVerb(mode) && !paused) {
+      pickOnBoard({ planetId: piece.planetId, q: piece.q, r: piece.r }, { kind: piece.kind, id: piece.globalId });
+    }
+    // ...or a target: launched at, or attacked, on the cell it is drawn over right now (R2-6).
+    if ((mode === 'launch' || mode === 'attack') && !paused) {
+      const row = boardRows.find((b) => b.kind === piece.kind && b.id === piece.globalId);
+      const drawn = row ? drawnPiece(row, { frames, now: gameNow(), unitTypes }) : null;
+      if (drawn?.cell) (mode === 'launch' ? aimLaunch : aimAttack)({ ...drawn.cell, level: drawn.level });
+    }
   };
 
   const handleSpaceClick = (point: { x: number; z: number }) => {
     const cell = travelGrid.fromWorld(point);
     const open = travelGrid.isTravelCell(cell.q, cell.r);
     const hit = open ? spacePieceAt(cell.q, cell.r) : null;
-    setInspected(hit ? { kind: hit.kind, id: hit.id } : null);
+    if (hit || (!picker && !combatSubject)) setInspected(hit ? { kind: hit.kind, id: hit.id } : null);
     setActionStatus(null);
     setNowTick(gameNow());
     if (!open) return;
@@ -2826,7 +3565,73 @@ function BoardScene() {
     }
     if (mode === 'ship') handleShipClick(null, cell.q, cell.r);
     else if (mode === 'move') handleMoveClick(null, cell.q, cell.r);
+    else if (isMilitaryVerb(mode)) pickOnBoard({ planetId: null, q: cell.q, r: cell.r }, hit);
+    // Open space is all air (R3-6).
+    else if (mode === 'launch') aimLaunch({ planetId: null, q: cell.q, r: cell.r, level: 'air' });
+    else if (mode === 'attack') aimAttack({ planetId: null, q: cell.q, r: cell.r, level: 'air' });
   };
+
+  /**
+   * The cells a piece activated in a Military Base may go on — the ones touching its base that the
+   * usual rules allow (rule 2) — glowed while it is the piece chosen to place, with the cell it is
+   * pending on marked. Null for every other piece.
+   */
+  const baseGlow = (() => {
+    const base = selected?.base;
+    if (mode !== 'place' || !base?.planetId) return null;
+    const slot = slotOfPlanet.get(base.planetId);
+    if (slot === undefined || !maps[slot]) return null;
+    const cells = baseCellsFor({
+      piece: selected,
+      nationId,
+      slot,
+      planets: dbPlanets,
+      map: maps[slot],
+      pieces: liveBySlot[slot] ?? [],
+      facing,
+      cellOwner: cellOwnerFor(slot),
+    });
+    const at = pending && pending.slot === slot ? { q: pending.q, r: pending.r } : null;
+    return { slot, cells, selected: at };
+  })();
+
+  /** What to glow on one tile while the player is choosing a spot on it, if anything. */
+  const pickHintFor = (slot: number): { cells: readonly Axial[]; selected: Axial | null } | null => {
+    if (picker) return pickGlow.get(planetIdForSlot(slot)) ?? null;
+    if (combatHint) return combatHint.get(planetIdForSlot(slot)) ?? null;
+    return baseGlow && baseGlow.slot === slot ? baseGlow : null;
+  };
+
+  /** The targets marked on one tile (R3-6). */
+  const targetsOnTile = (slot: number) => {
+    const planetId = planetIdForSlot(slot);
+    return planetId ? targetMarks.filter((m) => m.planetId === planetId) : [];
+  };
+
+  /**
+   * The level a click aims at (R3-6): the level the clicked piece is drawn at — a flyer in the air
+   * means the air above its cell — or the ground when the ground itself was clicked.
+   */
+  const clickedLevel = (picked: { kind: PieceKind; id: number } | undefined): AttackLevel => {
+    if (!picked) return 'ground';
+    const row = boardRows.find((b) => b.kind === picked.kind && b.id === picked.id);
+    return (row && drawnPiece(row, { frames, now: gameNow(), unitTypes })?.level) ?? 'ground';
+  };
+
+  /** The hit flash on one tile (R2-9): its cells and ghosts, or null when nothing there is flashing. */
+  const hitFlashFor = (slot: number) => {
+    const planetId = planetIdForSlot(slot);
+    if (!planetId) return null;
+    const here = flashIn(ghosts.plan, planetId);
+    return here.cells.length + here.ghosts.length > 0 ? { ...here, reducedMotion } : null;
+  };
+  /** The hit flash in open space. */
+  const spaceFlash = flashIn(ghosts.plan, null);
+  /** Destroyed pieces drawn where they were drawn: on a tile, on a flight, or parked in open space. */
+  const ghostsOnTile = (slot: number) =>
+    ghosts.pieces.filter((p) => p.slot === slot && p.planetId !== null && !p.crossJourney);
+  const ghostFlights = ghosts.pieces.filter((p) => p.crossJourney);
+  const ghostsInSpace = ghosts.pieces.filter((p) => p.planetId === null && !p.crossJourney);
 
   // Freeze the idle spin while interacting so placement is a stationary target.
   const spinEnabled = false;
@@ -2898,7 +3703,7 @@ function BoardScene() {
               position={[c.x, 0, c.z]}
               planet={planets[tile.slot]}
               map={maps[tile.slot]}
-              live={drawnBySlot[tile.slot] ?? []}
+              live={withHits(drawnBySlot[tile.slot] ?? [], flashPlan.tinted)}
               spinEnabled={spinEnabled}
               spinDirection={spinBySlot.get(tile.slot) ?? DEFAULT_SPIN_DIRECTION}
               domainFor={domainFor}
@@ -2926,12 +3731,17 @@ function BoardScene() {
               paintOverlay={paintOverlayFor(tile.slot)}
               links={linksFor(planetIdForSlot(tile.slot))}
               linkHint={linkHint && linkHint.slot === tile.slot ? linkHint : null}
+              pickHint={pickHintFor(tile.slot)}
+              targets={targetsOnTile(tile.slot)}
+              reducedMotion={reducedMotion}
+              hitFlash={hitFlashFor(tile.slot)}
+              hitGhosts={ghostsOnTile(tile.slot)}
               {...clock}
             />
           );
         })}
         {/* Units FLYING between planets live in world space, not on any one spinning tile. */}
-        {flights.map((p) => (
+        {withHits(flights, flashPlan.tinted).map((p) => (
           <FlightPiece
             key={p.key}
             piece={p}
@@ -2942,8 +3752,19 @@ function BoardScene() {
             gameNow={gameNow}
           />
         ))}
+        {/* Just destroyed in flight (R2-9): red, held where it was flying when it was hit. */}
+        {ghostFlights.map((p) => (
+          <FlightPiece
+            key={`ghost:${p.key}`}
+            piece={p}
+            flight={p.crossJourney!}
+            pointAt={worldPointAt}
+            manifest={manifest}
+            gameNow={heldAt(p.frozenAt ?? 0)}
+          />
+        ))}
         {/* ...and so do craft PARKED out there, between the planets. */}
-        {parkedInSpace.map((p) => (
+        {withHits(parkedInSpace, flashPlan.tinted).map((p) => (
           <LivePieceMarker
             key={p.key}
             piece={p}
@@ -2952,9 +3773,49 @@ function BoardScene() {
             onPick={() => pickPiece(p)}
           />
         ))}
+        {ghostsInSpace.map((p) => (
+          <LivePieceMarker
+            key={`ghost:${p.key}`}
+            piece={p}
+            pos={hovering(worldPointOf({ p: null, q: p.q, r: p.r }), p.hover)}
+            manifest={manifest}
+          />
+        ))}
+        {/* A target aimed at in open space (R3-6: open space is all air) — drawn on the plane, where its craft are. */}
+        {targetMarks
+          .filter((t) => t.planetId === null)
+          .map((t) => (
+            <TargetHighlight
+              key={`target:${t.q}:${t.r}`}
+              pos={worldPointOf({ p: null, q: t.q, r: t.r })}
+              cellSize={CELL}
+              level={t.level}
+              airLift={0}
+              reducedMotion={reducedMotion}
+            />
+          ))}
+        {/* Cells of open space just hit (R2-9) — open space never turns, so world space is its frame. */}
+        {spaceFlash.cells.length + spaceFlash.ghosts.length > 0 && (
+          <HitFlash
+            cells={spaceFlash.cells}
+            ghosts={spaceFlash.ghosts}
+            cellPos={(q: number, r: number) => worldPointOf({ p: null, q, r })}
+            cellSize={CELL}
+            manifest={manifest}
+            reducedMotion={reducedMotion}
+          />
+        )}
         {previewFlight && (
           <FlightPreview journey={previewFlight.journey} pointAt={worldPointAt} now={previewFlight.now} />
         )}
+        {/* Every nation's missiles in the air, own included (rule 12). */}
+        <MissilesInFlight
+          strikes={missileStrikes}
+          pointAt={worldPointAt}
+          manifest={manifest}
+          gameNow={gameNow}
+          colorFor={(nation) => pieceColor(nation, chosenColors)}
+        />
         {/* Auto-orbit speed is viewer-controlled (0 = stopped) via SettingsMenu;
             the user can always drag to look around regardless. */}
         {/* Panning is ON: the board is 150 units wide with four planets in it, and without pan
@@ -3036,6 +3897,116 @@ function BoardScene() {
           onClose={closeTransfer}
         />
       )}
+      {picker && (
+        <MilitaryPickerPanel
+          title={picker.title}
+          instructions={picker.instructions}
+          groups={pickerGroups(picker)}
+          empty={picker.empty}
+          selectedKey={pickChosen?.key ?? null}
+          onSelect={(key) => {
+            setPickChoice(key);
+            setPickStatus(null);
+          }}
+          confirmLabel={pickChosen?.confirm ?? 'Confirm'}
+          onConfirm={() => void confirmPick()}
+          onCancel={closePicker}
+          status={pickStatus}
+          busy={pickBusy}
+          paused={paused}
+          pausedNotice={PAUSED_NOTICE}
+          // A split asks how many first (R2-7); the picker is rebuilt from the subject with it.
+          count={
+            picker.count
+              ? {
+                  ...picker.count,
+                  onChange: (count: number) => {
+                    setPickSubject((prev) => (prev ? { ...prev, count } : prev));
+                    setPickStatus(null);
+                  },
+                }
+              : undefined
+          }
+        />
+      )}
+      {launch && (
+        <LaunchPanel
+          title={salvo?.title ?? launch.title}
+          subtitle={launch.subtitle}
+          blocker={launch.blocker}
+          suggestions={launchList}
+          selectedKey={
+            launchList.find(
+              (s) => aimedTarget && s.spot.planetId === aimedTarget.planetId && s.spot.q === aimedTarget.q && s.spot.r === aimedTarget.r,
+            )?.key ?? null
+          }
+          onSelect={(key) => {
+            const chosen = launchList.find((s) => s.key === key);
+            if (chosen) aimLaunch(chosen.spot);
+          }}
+          target={launch.target ? { where: launch.target.where, hits: launch.target.hits } : null}
+          verdict={launch.verdict}
+          canLaunch={launchCall !== null}
+          onLaunch={() => void confirmLaunch()}
+          onCancel={closeCombat}
+          status={combatStatus}
+          busy={combatBusy}
+          paused={paused}
+          pausedNotice={PAUSED_NOTICE}
+          salvo={
+            launchMissile && partner
+              ? {
+                  firstLabel: unitName(launchMissile),
+                  partnerLabel: unitName(partner),
+                  mode: salvo ? launchMode : 'one',
+                  onMode: chooseLaunchMode,
+                  aimingSecond,
+                  onAimSecond: setAimSecond,
+                  secondTarget: salvo?.secondTarget ? { where: salvo.secondTarget.where, hits: salvo.secondTarget.hits } : null,
+                  secondVerdict: salvo?.secondVerdict ?? null,
+                  note: salvo?.note ?? null,
+                }
+              : null
+          }
+        />
+      )}
+      {attack && (
+        <AttackPanel
+          title={attack.title}
+          subtitle={attack.subtitle}
+          blocker={attack.blocker}
+          candidates={attack.candidates}
+          selectedKey={attack.target ? spotKey(attack.target.spot) : null}
+          onSelect={(key) => {
+            const chosen = attack.candidates.find((c) => c.key === key);
+            if (chosen) aimAttack(chosen.spot);
+          }}
+          target={attack.target ? { where: attack.target.where, hits: attack.target.hits } : null}
+          warning={attack.warning}
+          verdict={attack.verdict}
+          canAttack={attack.call !== null}
+          onAttack={() => void confirmAttack()}
+          onCancel={closeCombat}
+          status={combatStatus}
+          busy={combatBusy}
+          paused={paused}
+          pausedNotice={PAUSED_NOTICE}
+        />
+      )}
+      <HitAnnouncer flashing={flashing} planets={dbPlanets} nationId={nationId ?? null} />
+      <IncomingMissilesLive
+        strikes={missileStrikes}
+        ctx={combatBase}
+        gameNow={gameNow}
+        intervalMs={clock.intervalMs}
+        onShootDown={(strikeId, missileId) => void shootDown(strikeId, missileId)}
+        statusByStrike={incomingStatus}
+        onFirePair={(hostKey, shots) => void firePair(hostKey, shots)}
+        statusByPair={pairStatus}
+        busyKey={incomingBusy}
+        paused={paused}
+        pausedNotice={PAUSED_NOTICE}
+      />
       <ShipmentPanel
         variant={deliverUnit ? 'deliver' : mode === 'move' ? 'move' : 'ship'}
         origin={deliverUnit ?? (mode === 'move' ? moveUnit : shipOrigin)}
@@ -3076,7 +4047,7 @@ function BoardScene() {
         nowInterval={nowTick}
       />
       {cellPainting.painting ? (
-        <CellPaintPanel {...cellPainting.panel} chosenColors={chosenColors} />
+        <CellPaintPanel {...cellPainting.panel} chosenColors={chosenColors} heights={planetHeights.statuses} />
       ) : (
       <PlacementBar
         mode={mode}
@@ -3122,6 +4093,8 @@ function BoardScene() {
             setAdminMoveRow(null);
             setActionStatus(null);
           }
+          // The bar says a picker is open and how to stop it; closing the bar stops it too.
+          if (v && isMilitaryVerb(mode)) closePicker();
           // Same reasoning for a pending placement: the confirm button lives in this panel, so
           // closing it would leave a piece standing on the board with no way to commit or dismiss
           // it, and the next cell click would silently move it.

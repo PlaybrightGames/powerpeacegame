@@ -1,15 +1,16 @@
 /**
- * travelGrid.ts — the STATIC global hex grid of the travel space (ocean + space between planets).
+ * travelGrid.ts — the STATIC global hex grid of open space: the air between the planets.
  *
  * Planets spin, but the space between them does NOT (`ART_SPEC.md` §1, [[game-board-geometry]]), so
  * a single world-fixed hex grid is valid here — the counterpart to each planet's own spinning local
- * grid. A world hex is a *travel* cell when it's inside the board box AND outside every planet disk
- * (planet interiors are surface, reached via the launch/land handoffs, not the travel grid).
+ * grid. A world hex is an open-space cell when it's inside the board box AND outside every planet
+ * disk (planet interiors are the planets' own cells). A flyer parks on one, a flight's waypoints
+ * fall on them, and a missile can be aimed at one; the server's `board_is_space_cell` is this
+ * predicate, held to it by `boardGeometry.parity.test.ts` (2509 cells on the live board).
  *
- * The grid is defined by a PREDICATE (`isTravelCell`), not a big enumerated list: a cross-frame
- * pathfinder walks world-hex neighbours and keeps the ones that pass, so nothing has to materialise
- * ~10⁵ cells. Uses the same hex size as the planets so one step means the same thing everywhere.
- * Pure: no three.js, no React.
+ * The grid is defined by a PREDICATE (`isTravelCell`), not a big enumerated list, so nothing has
+ * to materialise every cell. Uses the same hex size as the planets so one step means the same
+ * thing everywhere. Pure: no three.js, no React.
  */
 import {
   axialToWorld,
@@ -24,11 +25,15 @@ import {
   DEFAULT_GEOMETRY,
   type BoardGeometry,
 } from './boardGeometry';
+import { DEFAULT_HEX_CELL_SIZE } from './planetPresets';
 
-/** The global travel-grid hex layout — origin at world (0,0), planet-matching cell size. */
+/**
+ * The global travel-grid hex layout — origin at world (0,0), the planets' own cell size (1.5, the
+ * server's `board_cell_size()`), so a cell of open space is the size of a cell of a planet.
+ */
 export const DEFAULT_TRAVEL_LAYOUT: Layout = {
   orientation: 'flat',
-  size: 0.5, // matches the planet hex cell size (tentative/tunable)
+  size: DEFAULT_HEX_CELL_SIZE,
   origin: { x: 0, z: 0 },
 };
 

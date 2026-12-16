@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import {
   boardPieces,
+  boardRowsFromOwnTables,
   facingOf,
   livePieces,
   piecesBySlot,
   planetSlotsById,
   pieceColor,
   countByKind,
+  ridersOf,
   SPACE_SLOT,
   type BoardPieceRow,
   type LivePiece,
@@ -322,5 +324,137 @@ describe('facing', () => {
     );
     expect(pieces).toHaveLength(1);
     expect(pieces[0].facing).toBe(180);
+  });
+});
+
+// ── Military: riders, and units that are off the board (MILITARY_DESIGN §1, rule 12) ──────────
+
+describe('riders on the board', () => {
+  const planets = [planet('p1', 1)];
+
+  it('carries a host’s riders from the board_pieces row onto the drawn piece', () => {
+    const riders = [
+      { type: 'Cruise Missile', count: 2 },
+      { type: 'Defense Radar', count: 1 },
+    ];
+    const [piece] = boardPieces(
+      [{ kind: 'unit', id: 4, nation: 'A', type_key: 'Missile Satellite', planet_id: 'p1', q: 0, r: 0, layer: 0, riders }],
+      planets,
+    );
+    expect(piece.riders).toEqual(riders);
+  });
+
+  it('carries a FACILITY host’s riders too — a radar on a Military Base', () => {
+    const [piece] = boardPieces(
+      [{ kind: 'facility', id: 2, nation: 'A', type_key: 'Military Base', planet_id: 'p1', q: 0, r: 0, layer: 0, riders: [{ type: 'Defense Radar', count: 1 }] }],
+      planets,
+    );
+    expect(piece.riders).toEqual([{ type: 'Defense Radar', count: 1 }]);
+  });
+
+  it('leaves `riders` ABSENT for a piece carrying nothing, or a row from before the column', () => {
+    const pieces = boardPieces(
+      [
+        { kind: 'unit', id: 1, nation: 'A', type_key: 'Tank', planet_id: 'p1', q: 0, r: 0, layer: 0, riders: [] },
+        { kind: 'unit', id: 2, nation: 'A', type_key: 'Tank', planet_id: 'p1', q: 1, r: 0, layer: 0 },
+        { kind: 'unit', id: 3, nation: 'A', type_key: 'Tank', planet_id: 'p1', q: 2, r: 0, layer: 0, riders: null },
+      ],
+      planets,
+    );
+    for (const p of pieces) expect(p).not.toHaveProperty('riders');
+  });
+
+  it('never gives a settlement riders', () => {
+    const [piece] = boardPieces(
+      [{ kind: 'settlement', id: 5, nation: 'A', type_key: 'Town', planet_id: 'p1', q: 0, r: 0, layer: 0, riders: [{ type: 'ICBM', count: 1 }] }],
+      planets,
+    );
+    expect(piece).not.toHaveProperty('riders');
+  });
+});
+
+describe('ridersOf — reading the riders column defensively', () => {
+  it('orders by type and keeps whole positive counts', () => {
+    expect(ridersOf([{ type: 'ICBM', count: 1 }, { type: 'Defense Radar', count: 1 }])).toEqual([
+      { type: 'Defense Radar', count: 1 },
+      { type: 'ICBM', count: 1 },
+    ]);
+  });
+
+  it('adds up a type listed twice, and reads a count sent as a string', () => {
+    expect(ridersOf([{ type: 'Cruise Missile', count: 1 }, { type: 'Cruise Missile', count: '1' }])).toEqual([
+      { type: 'Cruise Missile', count: 2 },
+    ]);
+  });
+
+  it('drops anything malformed rather than failing the board', () => {
+    expect(ridersOf(null)).toEqual([]);
+    expect(ridersOf('nonsense')).toEqual([]);
+    expect(ridersOf([null, { type: '' , count: 1 }, { type: 'ICBM', count: 0 }, { type: 'ICBM', count: 1.5 }, { count: 2 }])).toEqual([]);
+  });
+});
+
+describe('units that are not on the board', () => {
+  const planets = [planet('p1', 1)];
+  // A stored unit that still carries a position — live row #15 did, before the A1 migration.
+  const storedButPositioned = { ...unit(15, 'A', { planet_id: 'p1', q: -1, r: 0 }, 'Cruise Missile'), inactive_facility: 2, is_active: false } as Unit;
+  const rider = { ...unit(16, 'A', { planet_id: 'p1', q: 1, r: 0 }, 'ICBM'), hosting: 'attachment', host_unit: 20 } as Unit;
+  const cargo = { ...unit(17, 'A', { planet_id: 'p1', q: 2, r: 0 }, 'Defense Radar'), hosting: 'cargo', host_unit: 21 } as Unit;
+  const plain = unit(18, 'A', { planet_id: 'p1', q: 3, r: 0 }, 'Tank');
+
+  it('livePieces draws only placed units — never one stored, attached or carried', () => {
+    const pieces = livePieces({ ...EMPTY, planets, units: [storedButPositioned, rider, cargo, plain] });
+    expect(pieces.map((p) => p.globalId)).toEqual([18]);
+  });
+
+  it('the own-table fallback leaves them out too, as the view does', () => {
+    const rows = boardRowsFromOwnTables({ ...EMPTY, planets, units: [storedButPositioned, rider, cargo, plain] });
+    expect(rows.filter((r) => r.kind === 'unit').map((r) => r.id)).toEqual([18]);
+  });
+});
+
+describe('boardRowsFromOwnTables', () => {
+  const planets = [planet('p1', 1)];
+
+  it('turns each own row into a board_pieces row', () => {
+    const rows = boardRowsFromOwnTables({
+      planets,
+      units: [unit(1, 'A', { planet_id: 'p1', q: 0, r: 0, layer: 2 })],
+      facilities: [facility(2, 'A', { planet_id: 'p1', q: 1, r: 0 })],
+      settlements: [settlement(3, 'A', { planet_id: 'p1', q: 2, r: 0 })],
+    });
+    expect(rows).toEqual<BoardPieceRow[]>([
+      { kind: 'facility', id: 2, nation: 'A', type_key: 'Mine', planet_id: 'p1', q: 1, r: 0, layer: null, riders: [], group_size: 1 },
+      { kind: 'settlement', id: 3, nation: 'A', type_key: 'Town', planet_id: 'p1', q: 2, r: 0, layer: null, riders: [], group_size: 1 },
+      { kind: 'unit', id: 1, nation: 'A', type_key: 'Truck', planet_id: 'p1', q: 0, r: 0, layer: 2, riders: [], group_size: 1 },
+    ]);
+  });
+
+  // Founder, 2026-12-16 (R2-7): Troops and Space Fighters combine into one piece of up to four.
+  it('carries a group’s size, as the view does, and draws it as one piece with its size', () => {
+    const group = { ...unit(7, 'A', { planet_id: 'p1', q: 0, r: 0 }, 'Troops'), group_size: 3 } as Unit;
+    const single = unit(8, 'A', { planet_id: 'p1', q: 1, r: 0 }, 'Troops');
+    const rows = boardRowsFromOwnTables({ ...EMPTY, planets, units: [group, single] });
+    expect(rows.map((r) => r.group_size)).toEqual([3, 1]);
+    const drawn = boardPieces(rows, planets);
+    expect(drawn.find((p) => p.key === 'unit:7')?.groupSize).toBe(3);
+    // A single unit carries no size at all, so it is exactly the shape it always was.
+    expect(drawn.find((p) => p.key === 'unit:8')).not.toHaveProperty('groupSize');
+    expect(livePieces({ ...EMPTY, planets, units: [group, single] }).find((p) => p.key === 'unit:7')?.groupSize).toBe(3);
+  });
+
+  it('lists each host’s attachments, counted from the same rows — but never cargo', () => {
+    const host = unit(10, 'A', { planet_id: 'p1', q: 0, r: 0 }, 'Battleship');
+    const base = facility(2, 'A', { planet_id: 'p1', q: 4, r: 0 }, 'Military Base');
+    const m1 = { ...unit(11, 'A', { planet_id: null, q: null, r: null }, 'Cruise Missile'), hosting: 'attachment', host_unit: 10 } as Unit;
+    const m2 = { ...unit(12, 'A', { planet_id: null, q: null, r: null }, 'Cruise Missile'), hosting: 'attachment', host_unit: 10 } as Unit;
+    const radar = { ...unit(13, 'A', { planet_id: null, q: null, r: null }, 'Defense Radar'), hosting: 'attachment', host_facility: 2 } as Unit;
+    const aboard = { ...unit(14, 'A', { planet_id: null, q: null, r: null }, 'ICBM'), hosting: 'cargo', host_unit: 10 } as Unit;
+    const rows = boardRowsFromOwnTables({ ...EMPTY, planets, units: [host, m1, m2, radar, aboard], facilities: [base] });
+    expect(rows.find((r) => r.kind === 'unit' && r.id === 10)?.riders).toEqual([{ type: 'Cruise Missile', count: 2 }]);
+    expect(rows.find((r) => r.kind === 'facility' && r.id === 2)?.riders).toEqual([{ type: 'Defense Radar', count: 1 }]);
+    // …and the drawn pieces carry them through, as they would from the view.
+    const drawn = boardPieces(rows, planets);
+    expect(drawn.find((p) => p.key === 'unit:10')?.riders).toEqual([{ type: 'Cruise Missile', count: 2 }]);
   });
 });

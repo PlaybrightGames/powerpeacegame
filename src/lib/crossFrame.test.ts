@@ -8,7 +8,7 @@
  * shortest way there is.
  */
 import { describe, it, expect } from 'vitest';
-import { directFlight, flightCost, stepPosition, type RouteContext } from './crossFrame';
+import { cellUnder, directFlight, flightCost, stepPosition, type RouteContext } from './crossFrame';
 import { loadPlanetMap, type PlanetMap } from './mapData';
 import { hexesInRange, type Layout, type PlanePoint } from './hex';
 import { buildTravelGrid } from './travelGrid';
@@ -138,6 +138,49 @@ describe('directFlight — the straight line between two cells', () => {
 
   it('never prices a flight at less than one hex', () => {
     expect(flightCost(A00, planetPos('A', 1, 0, 0), ctx())).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('directFlight — where along the line each step lies (at)', () => {
+  it('one fraction per step: 0 at take-off, 1 on landing, rising in between', () => {
+    const route = directFlight(A00, B00, ctx())!;
+    expect(route.at).toHaveLength(route.path.length);
+    expect(route.at[0]).toBe(0);
+    expect(route.at[route.at.length - 1]).toBe(1);
+    for (let i = 1; i < route.at.length; i += 1) expect(route.at[i]).toBeGreaterThan(route.at[i - 1]);
+  });
+
+  it('each waypoint is the cell under the line at its fraction — what the step cost c is read from', () => {
+    const c = ctx();
+    const route = directFlight(A00, B00, c)!;
+    const a = worldOf(A00, c);
+    const b = worldOf(B00, c);
+    route.path.slice(1, -1).forEach((step, k) => {
+      const f = route.at[k + 1];
+      expect(cellUnder({ x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f }, c)).toEqual(step);
+    });
+  });
+});
+
+describe('cellUnder — the cell beneath a point of the board', () => {
+  it('a point over a planet is a cell of that planet, turned with it', () => {
+    const c = ctx();
+    expect(cellUnder(worldOf(planetPos('A', 2, -1, 0), c), c)).toEqual(planetPos('A', 2, -1, 0));
+    const turned = ctx({ A: Math.PI / 3 });
+    expect(cellUnder(worldOf(planetPos('A', 2, -1, 0), turned), turned)).toEqual(planetPos('A', 2, -1, 0));
+  });
+
+  it('a point between the planets is open space', () => {
+    const c = ctx();
+    const park = travelGrid.fromWorld({ x: 0, z: 0 });
+    expect(cellUnder({ x: 0, z: 0 }, c)).toEqual(worldPos(park.q, park.r, 0));
+  });
+
+  it('nothing over a hole in a planet, or off the board — never open space under a disc', () => {
+    const holey: RouteContext = { ...ctx(), planets: { A: { map: disc(2), slot: 0, angle: 0 } } };
+    const rim = worldOf(planetPos('A', 4, 0, 0), ctx());
+    expect(cellUnder(rim, holey)).toBeNull();
+    expect(cellUnder({ x: 1000, z: 0 }, ctx())).toBeNull();
   });
 });
 

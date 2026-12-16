@@ -53,6 +53,20 @@ export function planetRotationAngle(
   return (direction === 'clockwise' ? 1 : -1) * turns * TAU;
 }
 
+/**
+ * A planet's angle (engine convention) at GAME time `t` — the interval counter with its fraction,
+ * as `gameTime()` and the database's `game_time()` give it.
+ *
+ * The one way game time becomes an angle, shared by the board and the server's geometry
+ * (`board_spin_angle`, migration B1, which is `sign · (t/10) · 2π`). Splitting `t` into its whole
+ * interval and its fraction and adding them back is exact in floating point, so this equals the
+ * SQL to the last bit apart from `sin`/`cos` (MILITARY_GEOMETRY.md §2, G3).
+ */
+export function spinAngleAt(t: number, direction: SpinDirection): number {
+  const whole = Math.floor(t);
+  return planetRotationAngle(whole, t - whole, direction);
+}
+
 /** The value for a three.js `rotation.y` that draws a planet at the engine's `angle`. */
 export function toThreeRotationY(angle: number): number {
   return -angle;
@@ -93,7 +107,10 @@ export interface SpinClock {
   /** When the current interval ends, epoch ms (`game_state.next_interval_time`). */
   nextIntervalTimeMs: number | null;
   intervalMs: number;
-  /** `game_state.is_active`; false = paused. */
+  /**
+   * `game_state.is_active`. Anything but `true` stops the clock — null included, as the database's
+   * `game_time()` reads it (`is_active is not true`).
+   */
   isActive: boolean | null;
   /** Ms left in the interval, captured at pause (`game_state.paused_remaining_ms`). */
   pausedRemainingMs?: number | null;
@@ -107,12 +124,17 @@ export interface SpinClock {
  * board draws; past the interval's end it keeps turning at the same rate, which is where the next
  * tick will put it. Paused, the planets hold still — at the angle they were paused at, which is
  * also what a freshly loaded board should show (it used to draw a paused game at angle 0).
+ *
+ * Stopped means what the database's `game_time()` means by it, so the board and the server's
+ * geometry agree (MILITARY_GEOMETRY.md C6): `is_active` anything but true (null included), and a
+ * missing `paused_remaining_ms` counts as NOTHING left — the end of the interval. It used to count
+ * as a whole interval left, which drew a paused planet 36° from where the server's rules had it.
  */
 export function planetAngleAt(atMs: number, clock: SpinClock, direction: SpinDirection): number {
   const interval = clock.interval ?? 0;
   const len = clock.intervalMs > 0 ? clock.intervalMs : 1;
-  if (clock.isActive === false) {
-    const remaining = clock.pausedRemainingMs ?? len;
+  if (clock.isActive !== true) {
+    const remaining = clock.pausedRemainingMs ?? 0;
     return planetRotationAngle(interval, 1 - Math.min(len, Math.max(0, remaining)) / len, direction);
   }
   if (clock.nextIntervalTimeMs === null) return planetRotationAngle(interval, 0, direction);

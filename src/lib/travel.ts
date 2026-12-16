@@ -14,9 +14,13 @@
  *
  * Units: `speed` is movement-points per interval — DB-owned (`unit_types.speed`), ~15 a sensible
  * average; `intervalMs` is the interval length (8 min = 480_000). On flat ground 1 point = 1 hex,
- * so 15/interval ≈ 15 hexes/interval; real-world pace then follows from hex size. For game rules
- * that need a discrete cell (combat, occupancy) at a moment, use `{@link locateAtTime}().index` —
- * the last cell fully reached — so logic stays cell-snapped while the visual glides.
+ * so 15/interval ≈ 15 hexes/interval; real-world pace then follows from hex size.
+ *
+ * NOT the rule for which cell a moving unit is ON. That is the step NEAREST to where it is drawn
+ * (ties to the lower step), never the last one fully reached: `drawnCell` / `journeyDrawnAt` in
+ * src/board/journey.ts, which the server's `journey_drawn_at` mirrors exactly — a piece is hit
+ * "where it's drawn at that moment" (founder, 2026-12-15). Only {@link locateOnPath} is used by
+ * them, to find the segment a unit is drawn on.
  *
  * Pure: takes elapsed ms + config; no `Date.now()`, no three.js, no React.
  */

@@ -1,38 +1,22 @@
-import React from 'react'; 
-import { useGameData } from '../../GameContext'; 
-import '../../styles/economyStyles.css'; 
+import { useGameData } from '../../GameContext';
+import '../../styles/economyStyles.css';
 import { InfoTooltip } from '../InfoTooltip';
+import { operatingCosts } from '../../lib/operatingCosts';
 
-export function OperatingCostsTable() { 
-  const { facilities, units, facilityTypes, unitTypes } = useGameData(); 
+const formatCurrency = (value: number | undefined | null) => (value ?? 0).toLocaleString(undefined);
 
-  const getOperatingCost = (item: any): number => { 
-    if ('unit_type' in item) { 
-      const typeDef = unitTypes.find((t: any) => t.unit_type === item.unit_type); 
-      return Number(typeDef?.oc_interval ?? 0); 
-    } else { 
-      const typeDef = facilityTypes.find((t: any) => t.facility_type === item.facility_type); 
-      return Number(typeDef?.oc_interval ?? 0); 
-    } 
-  }; 
+export function OperatingCostsTable() {
+  const { facilities, units, facilityTypes, unitTypes } = useGameData();
 
-  // Combined total only for active items
-  const totalInterval = [...units, ...facilities]
-    .filter(item => item.is_active)
-    .reduce((acc, item) => acc + getOperatingCost(item), 0); 
-
-  const totalCycle = totalInterval * 10; 
-
-  const formatCurrency = (value: number | undefined | null) => { 
-    return (value ?? 0).toLocaleString(undefined); 
-  }; 
-
-  // Calculating sub-totals for active items
-  const activeUnits = units.filter(u => u.is_active);
-  const activeFacilities = facilities.filter(f => f.is_active);
-
-  const unitsTotal = activeUnits.reduce((acc, u) => acc + getOperatingCost(u), 0);
-  const facilitiesTotal = activeFacilities.reduce((acc, f) => acc + getOperatingCost(f), 0);
+  // What the interval update bills (process_treasury_debt): every active facility, and every active
+  // unit once per member of a group — Troops #3 ×4 pays four Troops' upkeep (R2-7; review fix
+  // 2026-12-16: this card used to charge a group once).
+  const { units: unitsTotal, facilities: facilitiesTotal, total } = operatingCosts(
+    units ?? [],
+    facilities ?? [],
+    unitTypes ?? [],
+    facilityTypes ?? [],
+  );
 
   return ( 
     <div> 
@@ -59,7 +43,7 @@ export function OperatingCostsTable() {
           <span style={{color: '#ff5252'}}>${formatCurrency(facilitiesTotal)}</span> 
           <div className="divider-v"></div> 
           <span>Total:</span> 
-          <span style={{fontWeight: 'bold', color: '#ff5252', fontSize: '1rem'}}>${formatCurrency(facilitiesTotal+unitsTotal)}</span> 
+          <span style={{fontWeight: 'bold', color: '#ff5252', fontSize: '1rem'}}>${formatCurrency(total)}</span> 
         </div> 
       </div> 
     </div> 

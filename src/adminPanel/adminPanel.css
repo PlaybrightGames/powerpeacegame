@@ -154,7 +154,10 @@
 .ap-select:focus { border-color: #8a8a8a; }
 .ap-select { cursor: pointer; }
 .ap-input-num { width: 100px; }
-.ap-field { display: flex; flex-direction: column; gap: 4px; }
+.ap-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
+/* A long option — a combination's name, "Missile Satellite + Defense Radar + 2 Cruise Missiles" —
+   would otherwise widen its select past a 375px screen. The closed select shows the start of it. */
+.ap-field > .ap-select { max-width: 100%; }
 .ap-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .ap-row-center { align-items: center; }
 .ap-preview { font-family: monospace; font-size: 0.85rem; color: #e0e0e0; margin: 6px 0 0; min-height: 1.2em; }
@@ -241,6 +244,19 @@
 .ap-item-head { display: flex; justify-content: space-between; gap: 8px; font-weight: bold; }
 .ap-item-meta { color: #b6bfc9; font-size: 12px; margin-top: 2px; }
 .ap-empty { color: #a8a8a8; font-size: 13px; padding: 6px 0 12px; }
+
+/* Disputed attacks: a plain list of run-sheet rows, each with its facts as label/value pairs. */
+.ap-disputes { list-style: none; margin: 0; padding: 0; }
+.ap-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  margin: 6px 0 8px;
+  font-size: 12px;
+}
+.ap-facts dt { color: #a0a0a0; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 0.3px; padding-top: 2px; }
+.ap-facts dd { margin: 0; color: #e7e7e7; overflow-wrap: anywhere; }
 
 /* ── Nations table: App.css table ── */
 .ap-table { width: 100%; border-collapse: collapse; }

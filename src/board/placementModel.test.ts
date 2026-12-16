@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   REFUSAL_MESSAGE,
+  baseCellsFor,
+  baseRefusal,
   checkPlacement,
   layerAt,
   occupiedStructureCells,
@@ -110,12 +112,73 @@ describe('unplacedPieces', () => {
   it('treats a half-written position as unplaced, so a broken row is still recoverable', () => {
     const pieces = unplacedPieces({
       ...EMPTY_ROWS,
-      units: [
-        unit(1, 'A', { planet_id: 'p-test', q: 3, r: null }),
-        unit(2, 'A', { planet_id: null, q: 1, r: 1 }),
-      ],
+      units: [unit(1, 'A', { planet_id: 'p-test', q: 3, r: null })],
+      // A STRUCTURE with a cell but no planet is half-written (only a unit can stand in open space).
+      settlements: [settlement(2, 'A', { planet_id: null, q: 1, r: 1 })],
     });
-    expect(pieces.map((p) => p.globalId)).toEqual([1, 2]);
+    expect(pieces.map((p) => [p.kind, p.globalId])).toEqual([
+      ['settlement', 2],
+      ['unit', 1],
+    ]);
+  });
+
+  it('does not offer a unit parked in OPEN SPACE — it is placed, and a placed piece is never re-placed (rule 1)', () => {
+    // A cell with no planet is open space between the planets (MILITARY_DESIGN.md §1). Before the
+    // military rules this row was listed as "unplaced" and placing it again would have teleported it.
+    const pieces = unplacedPieces({
+      ...EMPTY_ROWS,
+      units: [unit(1, 'A', { planet_id: null, q: 1, r: 1 }), unit(2, 'A')],
+    });
+    expect(pieces.map((p) => p.globalId)).toEqual([2]);
+  });
+
+  describe('the military unit states', () => {
+    const military = (global_id: number, extra: Partial<Unit>): Unit =>
+      ({ ...unit(global_id, 'A', UNPLACED, 'Cruise Missile'), hosting: null, host_unit: null, host_facility: null, inactive_facility: null, is_active: true, ...extra }) as Unit;
+    const BASE = { ...facility(9, 'A', { planet_id: 'p-test', q: 0, r: 0 }, 'Military Base'), type_id: 1, custom_name: null } as Facility;
+
+    it('leaves out a unit attached to a host, or aboard a carrier — it goes where its host goes', () => {
+      const pieces = unplacedPieces({
+        ...EMPTY_ROWS,
+        units: [
+          military(1, { hosting: 'attachment', host_unit: 5 }),
+          military(2, { hosting: 'cargo', host_unit: 6 }),
+          military(3, {}),
+        ],
+      });
+      expect(pieces.map((p) => p.globalId)).toEqual([3]);
+    });
+
+    it('leaves out a DORMANT unit in a base — rule 2: activate it first', () => {
+      const pieces = unplacedPieces({
+        ...EMPTY_ROWS,
+        facilities: [BASE],
+        units: [military(1, { inactive_facility: 9, is_active: false })],
+      });
+      expect(pieces.filter((p) => p.kind === 'unit')).toEqual([]);
+    });
+
+    it('offers an ACTIVATED unit in a base, carrying where its base stands', () => {
+      const pieces = unplacedPieces({
+        ...EMPTY_ROWS,
+        facilities: [BASE],
+        units: [military(1, { inactive_facility: 9, is_active: true })],
+      });
+      const piece = pieces.find((p) => p.kind === 'unit');
+      expect(piece?.base).toEqual({ globalId: 9, label: 'Military Base #1', planetId: 'p-test', q: 0, r: 0 });
+      expect(piece?.label).toBe('Cruise Missile #1 — in Military Base #1');
+    });
+
+    it('still offers an activated unit whose base it cannot see, so the refusal can say why', () => {
+      const pieces = unplacedPieces({ ...EMPTY_ROWS, units: [military(1, { inactive_facility: 9 })] });
+      expect(pieces[0].base).toEqual({ globalId: 9, label: 'Military Base', planetId: null, q: null, r: null });
+    });
+
+    it('gives a roster unit no base, so its placement rules are unchanged', () => {
+      const pieces = unplacedPieces({ ...EMPTY_ROWS, units: [military(1, {})] });
+      expect(pieces[0].base).toBeUndefined();
+      expect(pieces[0].label).toBe('Cruise Missile #1');
+    });
   });
 
   it('keeps q/r of 0 as a real position rather than a falsy blank', () => {
@@ -320,6 +383,63 @@ describe('placementIntent', () => {
         expect(intent.ok === true && intent.args.p_facing).toBe(want);
       },
     );
+  });
+
+  describe('a unit activated in a Military Base (rule 2)', () => {
+    const fromBase = (b: Partial<PlaceablePiece['base']> = {}): PlaceablePiece => ({
+      key: 'unit:4', kind: 'unit', globalId: 4, typeKey: 'Tank', label: 'Tank #4 — in Military Base #1',
+      base: { globalId: 9, label: 'Military Base #1', planetId: 'p-test', q: 0, r: 0, ...b },
+    });
+
+    it('may go on a cell touching its base', () => {
+      const intent = placementIntent({ ...base, piece: fromBase(), q: 1, r: 0 });
+      expect(intent.ok === true && intent.args).toMatchObject({ p_kind: 'unit', p_id: 4, p_q: 1, p_r: 0 });
+    });
+
+    it('may NOT go anywhere else, and says where it may', () => {
+      const intent = placementIntent({ ...base, piece: fromBase(), q: 2, r: 0 });
+      expect(intent).toEqual({
+        ok: false,
+        status: { tone: 'notice', message: 'Place it on a cell touching Military Base #1 — a piece from a base can only go right next to it.' },
+      });
+    });
+
+    it('may not go on the base’s own cell', () => {
+      expect(placementIntent({ ...base, piece: fromBase(), q: 0, r: 0 }).ok).toBe(false);
+    });
+
+    it('refuses another planet before looking at terrain', () => {
+      const intent = placementIntent({ ...base, piece: fromBase({ planetId: 'p-other' }) });
+      expect(intent.ok === false && intent.status.message).toBe(
+        'It is stored in Military Base #1, on another planet — place it on a cell touching the base.',
+      );
+    });
+
+    it('refuses when its base is not on the board', () => {
+      const intent = placementIntent({ ...base, piece: fromBase({ planetId: null, q: null, r: null }) });
+      expect(intent.ok === false && intent.status.message).toBe(
+        'Military Base #1 is not on the board, so there is no cell next to it to place this on.',
+      );
+    });
+
+    it('still obeys terrain next to the base — no missile in the sea', () => {
+      const map = discMap(3, 'plain', { '1,0': 'ocean' });
+      const intent = placementIntent({ ...base, map, piece: fromBase(), q: 1, r: 0 });
+      expect(intent.ok === false && intent.status.message).toBe(REFUSAL_MESSAGE['unbuildable-terrain']);
+    });
+
+    it('lists the cells to glow: the touching ones the usual rules allow', () => {
+      const map = discMap(3, 'plain', { '1,0': 'ocean' });
+      const cells = baseCellsFor({ ...base, map, piece: fromBase() });
+      expect(cells).toHaveLength(5);
+      expect(cells).not.toContainEqual({ q: 1, r: 0 });
+      expect(cells.every((c) => baseRefusal(fromBase().base, 'p-test', c.q, c.r) === null)).toBe(true);
+    });
+
+    it('glows nothing for a piece not from a base, or on another tile', () => {
+      expect(baseCellsFor({ ...base })).toEqual([]);
+      expect(baseCellsFor({ ...base, piece: fromBase({ planetId: 'p-other' }) })).toEqual([]);
+    });
   });
 
   it('refuses without a signed-in nation', () => {

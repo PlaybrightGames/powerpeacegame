@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { HEALTH_RULE, POINTS_RULE, RESOURCE_RULE, TREASURY_RULE, heldResources, pieceLabel } from '../../lib/adminAdjust';
+import { groupSizeOf } from '../../lib/unitGroups';
 import { nationColor, type ChosenColors } from '../../lib/nationPalette';
+import { typesInPlay } from '../../lib/tabledTypes';
 import type { FacilityType, UnitType } from '../../types';
 import {
   addPieces,
@@ -14,6 +16,7 @@ import {
   type NationOverview,
 } from '../adminApi';
 import { ChangeField, ColorPicker, Switch, type AdminStatus } from '../adminUi';
+import type { PieceRef } from '../disputes';
 import { pieceKey, usePieces } from '../usePieces';
 
 /**
@@ -25,7 +28,8 @@ import { pieceKey, usePieces } from '../usePieces';
  * piece until the host opens one.
  */
 
-type Tab = 'money' | 'pieces' | 'colour';
+export type NationWindowTab = 'money' | 'pieces' | 'colour';
+type Tab = NationWindowTab;
 type PieceFilter = 'all' | AdminPiece['kind'];
 
 const fmt = (n: number) => n.toLocaleString('en-US');
@@ -38,12 +42,29 @@ export interface NationWindowProps {
   report: (status: AdminStatus) => void;
   onChanged: () => Promise<void> | void;
   onClose: () => void;
+  /** The tab it opens on; Money & points unless asked. */
+  initialTab?: NationWindowTab;
+  /**
+   * A piece to open in the Pieces tab — the piece hit by a disputed attack, so the host can put its
+   * health right without hunting for it.
+   */
+  focusPiece?: PieceRef | null;
 }
 
-export function NationWindow({ nation, chosen, unitTypes, facilityTypes, report, onChanged, onClose }: NationWindowProps) {
+export function NationWindow({
+  nation,
+  chosen,
+  unitTypes,
+  facilityTypes,
+  report,
+  onChanged,
+  onClose,
+  initialTab = 'money',
+  focusPiece = null,
+}: NationWindowProps) {
   const id = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [tab, setTab] = useState<Tab>('money');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [saving, setSaving] = useState(false);
 
   // Move focus into the window when it opens, so keyboard and screen-reader users land in it.
@@ -175,6 +196,7 @@ export function NationWindow({ nation, chosen, unitTypes, facilityTypes, report,
               unitTypes={unitTypes}
               facilityTypes={facilityTypes}
               done={done}
+              focusPiece={focusPiece}
             />
           )}
 
@@ -210,18 +232,31 @@ function PiecesTab({
   unitTypes,
   facilityTypes,
   done,
+  focusPiece,
 }: {
   nationId: string;
   pieces: AdminPiece[] | null;
   unitTypes: readonly UnitType[];
   facilityTypes: readonly FacilityType[];
   done: Done;
+  focusPiece: PieceRef | null;
 }) {
   const [filter, setFilter] = useState<PieceFilter>('all');
-  const [open, setOpen] = useState<string | null>(null);
+  const focusKey = focusPiece ? pieceKey(focusPiece) : null;
+  const [open, setOpen] = useState<string | null>(focusKey);
+  // Bring the piece asked for into view once the list has it (it may be far down a long list).
+  const focusRowRef = useRef<HTMLButtonElement>(null);
+  const focusListed = focusKey !== null && pieces !== null && pieces.some((p) => pieceKey(p) === focusKey);
+  useEffect(() => {
+    if (focusListed) focusRowRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [focusListed]);
   const [addType, setAddType] = useState('');
   const [addCount, setAddCount] = useState('1');
-  const typeOptions = [...unitTypes.map((u) => u.unit_type), ...facilityTypes.map((f) => f.facility_type)];
+  // Tabled types are not part of this game (the server refuses them) — the same list Make a change
+  // offers. This list had been missed when facilities were tabled (2026-12-15).
+  const inPlayUnits = typesInPlay(unitTypes);
+  const inPlayFacilities = typesInPlay(facilityTypes);
+  const typeOptions = [...inPlayUnits.map((u) => u.unit_type), ...inPlayFacilities.map((f) => f.facility_type)];
   const chosenType = addType || typeOptions[0] || '';
 
   if (pieces === null) return <p className="ap-empty">Loading pieces…</p>;
@@ -229,6 +264,9 @@ function PiecesTab({
 
   return (
     <>
+      {focusKey !== null && !focusListed && (
+        <p className="ap-hint">The piece that was hit is no longer on the board, so there is no health to put back.</p>
+      )}
       <div className="ap-row ap-row-center" style={{ marginBottom: 10 }}>
         <select className="ap-select" aria-label="Show pieces" value={filter} onChange={(e) => setFilter(e.target.value as PieceFilter)}>
           <option value="all">All pieces</option>
@@ -248,9 +286,21 @@ function PiecesTab({
             const held = heldResources(p.resources).filter((r) => r.amount > 0);
             return (
               <div key={key}>
-                <button type="button" className="ap-piece-row" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : key)}>
+                <button
+                  type="button"
+                  className="ap-piece-row"
+                  aria-expanded={isOpen}
+                  ref={key === focusKey ? focusRowRef : undefined}
+                  onClick={() => setOpen(isOpen ? null : key)}
+                >
                   <span>
                     <strong>{p.piece_type}</strong> <span className="ap-num-id">#{p.type_id}</span>
+                    {groupSizeOf(p) > 1 && (
+                      <>
+                        {' '}
+                        <span className="ap-num-id">×{groupSizeOf(p)}</span>
+                      </>
+                    )}
                     {p.custom_name && <span className="ap-muted"> “{p.custom_name}”</span>}
                   </span>
                   <span className="ap-piece-meta">
@@ -283,14 +333,14 @@ function PiecesTab({
           <span className="ap-label">Add pieces</span>
           <select className="ap-select" value={chosenType} onChange={(e) => setAddType(e.target.value)} aria-label="Piece type to add">
             <optgroup label="Units">
-              {unitTypes.map((u) => (
+              {inPlayUnits.map((u) => (
                 <option key={u.unit_type} value={u.unit_type}>
                   {u.unit_type}
                 </option>
               ))}
             </optgroup>
             <optgroup label="Facilities">
-              {facilityTypes.map((f) => (
+              {inPlayFacilities.map((f) => (
                 <option key={f.facility_type} value={f.facility_type}>
                   {f.facility_type}
                 </option>
@@ -316,6 +366,8 @@ function PieceEditor({ piece, nationId, done }: { piece: AdminPiece; nationId: s
   const [confirmRemove, setConfirmRemove] = useState(false);
   const resource = held.find((r) => r.column === column) ?? held.find((r) => r.amount > 0) ?? held[0] ?? null;
   const label = pieceLabel(piece);
+  const size = groupSizeOf(piece);
+  const memberHealth = size > 1 && piece.max_health ? Math.round(piece.max_health / size) : null;
 
   return (
     <div className="ap-piece-edit" role="region" aria-label={label}>
@@ -326,6 +378,13 @@ function PieceEditor({ piece, nationId, done }: { piece: AdminPiece; nationId: s
         suffix={piece.max_health ? `of ${piece.max_health}` : undefined}
         onApply={async (delta) => done(await changeHealth(piece, delta), `${label}: health changed.`, true)}
       />
+      {size > 1 && (
+        <p className="ap-muted" style={{ margin: '0 0 8px' }}>
+          A group of {size}: it keeps only the members its health holds
+          {memberHealth ? ` (${memberHealth} health each)` : ''}. Taking health away can remove members; adding it back
+          never brings them back.
+        </p>
+      )}
       {resource && (
         <>
           <label className="ap-field" style={{ marginBottom: 8, maxWidth: 260 }}>

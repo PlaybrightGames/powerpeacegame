@@ -6,6 +6,8 @@ import {
   buildClauses, validateForm, defaultForm,
   type ProposeForm, type Template, type PaySchedule, type LoanPay, type WorkerMode,
 } from '../../lib/contractClauses';
+import { unitState } from '../../lib/militaryState';
+import { unitTypeLabel } from '../../lib/pieceNames';
 
 /**
  * ContractPropose — the proposal form. Templates (Sell-or-gift / Loan) map to one contract via
@@ -35,6 +37,7 @@ const CONTROL: React.CSSProperties = {
   width: '100%', maxWidth: 340, background: '#1a1a1a', border: '1px solid #3a3a3a',
   color: 'inherit', borderRadius: 4, padding: '0.4rem 0.5rem', font: 'inherit', fontSize: '0.85rem',
 };
+const HINT: React.CSSProperties = { margin: '0.3rem 0 0', fontSize: '0.75rem', color: '#8a8a8a', maxWidth: 340 };
 const CHECK_LABEL: React.CSSProperties = { display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.85rem' };
 const BTN_PRIMARY: React.CSSProperties = {
   background: '#3b7dd8', border: '1px solid #3b7dd8', color: '#fff',
@@ -89,8 +92,21 @@ export default function ContractPropose() {
   // `null` = not asked yet, or asked about a different nation than the one now selected.
   const linkOk = linkCheck && linkCheck.counter === form.counter ? linkCheck.ok : null;
 
-  const myFacilities = facilities ?? [];
-  const myUnits = units ?? [];
+  // Only pieces that can change hands (apply_ownership_transfer refuses the rest, D12): a unit on
+  // the board or not placed yet — never one in a Military Base, attached to a host or aboard a
+  // carrier, which go with their base, host or carrier — and never a facility that still holds
+  // stored units (it can be neither given nor loaned until they are taken out).
+  const allFacilities = facilities ?? [];
+  const allUnits = units ?? [];
+  const holdingStored = new Set(allUnits.map((u) => u.inactive_facility).filter((id) => id != null));
+  const myFacilities = allFacilities.filter((f) => !holdingStored.has(f.global_id));
+  const myUnits = allUnits.filter((u) => {
+    const state = unitState(u);
+    return state === 'placed' || state === 'roster';
+  });
+  const hiddenUnits = allUnits.length - myUnits.length;
+  const hiddenFacilities = allFacilities.length - myFacilities.length;
+  const giveHidden = form.subjectKind === 'facility' ? hiddenFacilities : hiddenUnits;
   const validationError = validateForm(form);
 
   const submit = async (e: React.FormEvent) => {
@@ -180,14 +196,30 @@ export default function ContractPropose() {
               </div>
               <div>
                 <label style={LABEL} htmlFor="givepiece">Piece to sell or gift</label>
-                <select style={CONTROL} id="givepiece" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
+                <select
+                  style={CONTROL}
+                  id="givepiece"
+                  value={form.subjectId ?? ''}
+                  aria-describedby={giveHidden > 0 ? 'givepiece-hidden' : undefined}
+                  onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}
+                >
                   <option value="">Select…</option>
-                  {(form.subjectKind === 'facility' ? myFacilities : myUnits).map((p: Record<string, unknown>) => (
-                    <option key={String(p.global_id)} value={String(p.global_id)}>
-                      {String(form.subjectKind === 'facility' ? p.facility_type : p.unit_type)} #{String(p.type_id)}
-                    </option>
-                  ))}
+                  {form.subjectKind === 'facility'
+                    ? myFacilities.map((p) => (
+                        <option key={p.global_id} value={String(p.global_id)}>{p.facility_type} #{p.type_id}</option>
+                      ))
+                    : myUnits.map((p) => (
+                        // A group changes hands whole, so it says how many it is: "Troops #3 ×4" (R2-7).
+                        <option key={p.global_id} value={String(p.global_id)}>{unitTypeLabel(p)}</option>
+                      ))}
                 </select>
+                {giveHidden > 0 && (
+                  <p id="givepiece-hidden" style={HINT}>
+                    {form.subjectKind === 'facility'
+                      ? `${giveHidden} not listed: a Military Base cannot change hands while it holds stored units.`
+                      : `${giveHidden} not listed: a unit in a Military Base, attached to another piece or aboard a carrier cannot change hands on its own.`}
+                  </p>
+                )}
               </div>
             </>
           )}
@@ -197,12 +229,23 @@ export default function ContractPropose() {
             <>
               <div>
                 <label style={LABEL} htmlFor="loanfac">Facility to loan</label>
-                <select style={CONTROL} id="loanfac" value={form.subjectId ?? ''} onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}>
+                <select
+                  style={CONTROL}
+                  id="loanfac"
+                  value={form.subjectId ?? ''}
+                  aria-describedby={hiddenFacilities > 0 ? 'loanfac-hidden' : undefined}
+                  onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}
+                >
                   <option value="">Select…</option>
-                  {myFacilities.map((p: Record<string, unknown>) => (
-                    <option key={String(p.global_id)} value={String(p.global_id)}>{String(p.facility_type)} #{String(p.type_id)}</option>
+                  {myFacilities.map((p) => (
+                    <option key={p.global_id} value={String(p.global_id)}>{p.facility_type} #{p.type_id}</option>
                   ))}
                 </select>
+                {hiddenFacilities > 0 && (
+                  <p id="loanfac-hidden" style={HINT}>
+                    {hiddenFacilities} not listed: a Military Base cannot be loaned while it holds stored units.
+                  </p>
+                )}
               </div>
               <div>
                 <label style={LABEL} htmlFor="dur">Duration (intervals)</label>

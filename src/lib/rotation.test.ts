@@ -6,6 +6,7 @@ import {
   nextFacing,
   INTERVALS_PER_CYCLE,
   planetAngleAt,
+  spinAngleAt,
   planetRotationAngle,
   resolveSpinDirection,
   toThreeRotationY,
@@ -87,6 +88,43 @@ describe('planetAngleAt — now, the future, and paused', () => {
     const a = planetAngleAt(next, paused, 'clockwise');
     expect(a).toBeCloseTo(planetRotationAngle(5, 0.75, 'clockwise'));
     expect(planetAngleAt(next + 999_999, paused, 'clockwise')).toBe(a);
+  });
+
+  // MILITARY_GEOMETRY.md C6 — the same clock as gameTime() and the server's game_time().
+  it('reads a pause with no remaining time recorded as the end of the interval (not 36° back)', () => {
+    const paused = { ...clock, isActive: false, pausedRemainingMs: null };
+    expect(planetAngleAt(next, paused, 'clockwise')).toBe(planetRotationAngle(5, 1, 'clockwise'));
+  });
+
+  it('treats a null is_active as stopped, as game_time() does', () => {
+    const unknown = { ...clock, isActive: null, pausedRemainingMs: 15_000 };
+    const a = planetAngleAt(next - 50_000, unknown, 'counterclockwise');
+    expect(a).toBe(planetRotationAngle(5, 0.75, 'counterclockwise'));
+    expect(planetAngleAt(next + 999_999, unknown, 'counterclockwise')).toBe(a);
+  });
+
+  it('agrees with spinAngleAt at the game time gameTime() gives for the same paused clock', () => {
+    const paused = { ...clock, isActive: false, pausedRemainingMs: 15_000 };
+    expect(planetAngleAt(next, paused, 'clockwise')).toBe(spinAngleAt(5.75, 'clockwise'));
+  });
+});
+
+describe('spinAngleAt — game time to angle, the board_spin_angle mirror', () => {
+  // MILITARY_GEOMETRY.md §4.3 G3: the anchor values the server's board_spin_angle produced.
+  it('reproduces the G3 vectors', () => {
+    expect(spinAngleAt(2.5, 'counterclockwise')).toBeCloseTo(-1.570796327, 9);
+    expect(spinAngleAt(2.5, 'clockwise')).toBeCloseTo(1.570796327, 9);
+    expect(spinAngleAt(7.3, 'clockwise')).toBeCloseTo(4.586725274, 9);
+    expect(spinAngleAt(10, 'counterclockwise')).toBeCloseTo(-6.283185307, 9);
+    expect(spinAngleAt(3692.25, 'counterclockwise')).toBeCloseTo(-2319.909095043, 8);
+    expect(spinAngleAt(12.75, 'clockwise')).toBeCloseTo(8.011061267, 9);
+  });
+
+  it('is exactly sign · (t/10) · 2π — no reduction mod 2π, the order the SQL uses', () => {
+    for (const t of [0, 0.25, 3.7, 3692.4163, 3701.924654]) {
+      expect(spinAngleAt(t, 'clockwise')).toBe(1 * (t / 10) * (2 * Math.PI));
+      expect(spinAngleAt(t, 'counterclockwise')).toBe(-1 * (t / 10) * (2 * Math.PI));
+    }
   });
 });
 

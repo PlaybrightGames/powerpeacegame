@@ -4,7 +4,7 @@ import { supabase } from '../../supabaseClient';
 import '../../styles/economyStyles.css';
 import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { InfoTooltip } from '../InfoTooltip';
-import { shippingUnits } from './shippingUnits';
+import { canCarryShipment, shippingUnits } from './shippingUnits';
 import { carrierName, facilityNameWithType, unitNameWithType } from '../../lib/pieceNames';
 
 // Resource options helper
@@ -85,7 +85,8 @@ export function ManagementActions() {
   const selectedShipment = shipments?.find(s => s.shipment_id === parseInt(completeForm.shipmentId));
 
   // Every piece this nation owns that a shipment can start from or be delivered into.
-  // Units are limited to active, shipment-enabled ones — the same rule the RPCs enforce.
+  // Units are limited to active, shipment-enabled carriers on the board or not placed yet (never
+  // one in a base, on a host or aboard a carrier) — the same rule the server enforces.
   const ownPieces: PieceOption[] = useMemo(() => {
     const settlementPieces: PieceOption[] = (settlements || []).map((s: any) => ({
       group: 'Settlements',
@@ -104,7 +105,7 @@ export function ManagementActions() {
     const unitPieces: PieceOption[] = (units || [])
       .filter((u: any) => {
         const typeData = (unitTypes || []).find(t => t.unit_type === u.unit_type);
-        return !!u.is_active && !!typeData?.is_shipment_enabled;
+        return canCarryShipment(u) && !!typeData?.is_shipment_enabled;
       })
       .map((u: any) => ({
         group: 'Units',

@@ -3,7 +3,6 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { GameProvider, useGameData } from '../GameContext';
 import { useIntervalCountdown } from '../hooks/useIntervalCountdown';
-import CombatAlert from './CombatAlert';
 import PanelHost from './shell/PanelHost';
 import BoardLayer from './shell/BoardLayer';
 import OperationsSidebar from './shell/OperationsSidebar';
@@ -181,9 +180,9 @@ function DashboardContent() {
       {boardMounted && <BoardLayer presentation="tab" />}
 
       <div style={CHROME_LAYER_STYLE}>
-        {/* Overlays take their own clicks back from the click-through chrome layer. The wrappers
-            are zero-height in flow — the children position themselves — so they cover nothing. */}
-        <div style={CHROME_SOLID}><CombatAlert /></div>
+        {/* No full-screen combat gate: an attack's damage lands at once and the victim disputes it,
+            if they want to, from the notification window (founder, 2026-12-15, Q2). The old
+            Accept/Dispute overlay (`CombatAlert`) that held every attack until answered is gone. */}
 
         <nav ref={navRef} style={BANNER_STYLE}>
           <div style={NATION_CARD_STYLE}>
@@ -241,6 +240,8 @@ function DashboardContent() {
           </div>
         </nav>
 
+        {/* Overlays take their own clicks back from the click-through chrome layer. The wrapper is
+            zero-height in flow — the window positions itself — so it covers nothing. */}
         {showNotifications && (
           <div style={CHROME_SOLID}>
             <NotificationWindow onClose={() => setShowNotifications(false)} />

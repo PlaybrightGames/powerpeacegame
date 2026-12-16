@@ -1,6 +1,8 @@
 import type { PlaceablePiece, PlacementStatus } from './placementModel';
 import { TONE_LABEL } from './placementModel';
 import { type PieceKind } from './livePieces';
+import { isMilitaryVerb, type MilitaryVerb } from './militaryBoard';
+import { isCombatVerb, type CombatVerb } from './combatBoard';
 
 /**
  * PlacementBar — the `/board` control bar for putting a REAL piece on the board.
@@ -35,7 +37,29 @@ import { type PieceKind } from './livePieces';
  * directly through place_piece() and applies to structures too.
  */
 // 'link' is the chooser: clicks pick which adjacent pieces go in one trading link, up to three.
-export type BoardMode = 'place' | 'ship' | 'move' | 'adminMove' | 'link';
+/**
+ * The military pickers (founder's rules 3-5, 2026-12-15), each started from a piece's card: clicks
+ * pick the host to attach a rider to (`attach`), the carrier to load a piece onto (`load`), where a
+ * detached rider goes (`detach`), or where a piece aboard a carrier goes (`unload`). The choice is
+ * made in the picker panel or on the board, and confirmed in the panel.
+ */
+export type BoardMode = 'place' | 'ship' | 'move' | 'adminMove' | 'link' | MilitaryVerb | CombatVerb;
+
+/** What the bar says while a picker is open — the choosing itself happens in the picker panel. */
+const MILITARY_MODE_TEXT: Record<MilitaryVerb, string> = {
+  attach: 'Attaching the piece you chose — pick its host in the panel on the left, or click a glowing piece.',
+  load: 'Loading the piece you chose — pick the carrier in the panel on the left, or click a glowing piece.',
+  detach: 'Detaching a rider — pick where it goes in the panel on the left, or click a glowing cell.',
+  unload: 'Unloading a piece — pick where it goes in the panel on the left, or click a glowing spot.',
+  combine: 'Combining — pick the unit to join it in the panel on the left, or click it on the board.',
+  split: 'Splitting a group — choose how many and where they stand in the panel on the left, or click a glowing cell.',
+};
+
+/** What the bar says while a launch or an attack is being aimed (rules 8, 9, 11). */
+const COMBAT_MODE_TEXT: Record<CombatVerb, string> = {
+  launch: 'Aiming a missile — click a cell on any planet or in open space, or pick a piece in the panel on the left.',
+  attack: 'Choosing a target — click a rival piece, or pick one in the panel on the left.',
+};
 
 const PANEL_ID = 'board-placement-panel';
 
@@ -83,16 +107,30 @@ export interface PlacementBarProps {
   onCancelPlacement?: () => void;
 }
 
-/** Kind order matches the live legend and the draw order: structures first, units last. */
-const KIND_ORDER: PieceKind[] = ['settlement', 'facility', 'unit'];
+/**
+ * Kind order matches the live legend and the draw order: structures first, units last. Units
+ * activated in a Military Base get a group of their own, because they follow a different rule —
+ * they may only go on a cell touching their base (rule 2).
+ */
+type PieceGroup = PieceKind | 'from-base';
+const GROUP_ORDER: PieceGroup[] = ['settlement', 'facility', 'unit', 'from-base'];
 
-const KIND_GROUP_LABEL: Record<PieceKind, string> = {
+const GROUP_LABEL: Record<PieceGroup, string> = {
   settlement: 'Settlements',
   facility: 'Facilities',
   unit: 'Units',
+  'from-base': 'Activated in a base',
 };
 
-function placeHint(signedIn: boolean, loading: boolean, hasPieces: boolean, hasSelection: boolean) {
+const groupOf = (p: PlaceablePiece): PieceGroup => (p.base ? 'from-base' : p.kind);
+
+function placeHint(
+  signedIn: boolean,
+  loading: boolean,
+  hasPieces: boolean,
+  hasSelection: boolean,
+  fromBase: boolean,
+) {
   // `loading` covers BOTH "still fetching" and "nobody is signed in" — the game context
   // never leaves the loading state without a session — so this line has to be true of both
   // (the live legend words its own waiting state the same way for the same reason).
@@ -100,6 +138,8 @@ function placeHint(signedIn: boolean, loading: boolean, hasPieces: boolean, hasS
   if (!signedIn) return 'Sign in to place your pieces on the board.';
   if (!hasPieces) return 'Every piece you own is already on the board.';
   if (!hasSelection) return 'Pick one of your pieces, then click a cell to place it.';
+  // Rule 2: a piece leaving a base may only go right next to it, so say so before the first click.
+  if (fromBase) return 'Click a glowing cell touching its Military Base to place it there.';
   return 'Click land on a planet to place the selected piece.';
 }
 
@@ -141,7 +181,7 @@ export function PlacementBar({
   const canRotate = !!selected && selected.kind !== 'unit';
   const hint = pendingPlacement
     ? pendingHint(canRotate)
-    : placeHint(signedIn, loading, hasPieces, !!selected);
+    : placeHint(signedIn, loading, hasPieces, !!selected, !!selected?.base);
 
   const open = !collapsed;
 
@@ -157,7 +197,15 @@ export function PlacementBar({
       >
         <div style={HEADER_STYLE}>Pieces</div>
         <div style={BODY_STYLE}>
-          {mode === 'adminMove' ? (
+          {isMilitaryVerb(mode) ? (
+            <p style={{ ...STATUS_STYLE, color: TEXT_DIM }} role="status" aria-live="polite">
+              {MILITARY_MODE_TEXT[mode]}
+            </p>
+          ) : isCombatVerb(mode) ? (
+            <p style={{ ...STATUS_STYLE, color: TEXT_DIM }} role="status" aria-live="polite">
+              {COMBAT_MODE_TEXT[mode]}
+            </p>
+          ) : mode === 'adminMove' ? (
             <p style={{ ...STATUS_STYLE, color: TEXT_DIM }} role="status" aria-live="polite">
               Host: moving the piece you chose — click the cell to put it on. It keeps the facing
               it already has; rotate it from its card afterwards. Close the panel to stop.
@@ -186,11 +234,11 @@ export function PlacementBar({
                 onChange={(e) => onSelect(e.target.value === '' ? null : e.target.value)}
               >
                 <option value="">{hasPieces ? 'Choose a piece…' : 'Nothing to place'}</option>
-                {KIND_ORDER.map((kind) => {
-                  const group = pieces.filter((p) => p.kind === kind);
+                {GROUP_ORDER.map((kind) => {
+                  const group = pieces.filter((p) => groupOf(p) === kind);
                   if (group.length === 0) return null;
                   return (
-                    <optgroup key={kind} label={KIND_GROUP_LABEL[kind]}>
+                    <optgroup key={kind} label={GROUP_LABEL[kind]}>
                       {group.map((p) => (
                         <option key={p.key} value={p.key}>
                           {p.label}

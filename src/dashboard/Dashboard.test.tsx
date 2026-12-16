@@ -34,7 +34,6 @@ vi.mock('./militaryDashboard/MilitaryDashboard', () => ({ default: () => <div>Mi
 vi.mock('./storeDashboard/StoreDashboard', () => ({ default: () => <div>Store panel</div> }));
 vi.mock('./standings/StandingsPanel', () => ({ default: () => <div>Standings panel</div> }));
 vi.mock('./contracts/ContractsPanel', () => ({ default: () => <div>Contracts panel</div> }));
-vi.mock('./CombatAlert', () => ({ default: () => null }));
 vi.mock('./NotificationWindow', () => ({ NotificationWindow: () => null }));
 // The 3D board cannot render in jsdom; the shell only needs to prove it mounts it.
 vi.mock('../board/Board', () => ({ default: () => <div data-testid="board">board</div> }));
@@ -317,5 +316,30 @@ describe('Dashboard shell', () => {
     await user.click(screen.getByRole('button', { name: 'Board' }));
     await screen.findByTestId('board');
     expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+// Founder, 2026-12-15 (Q2): "damage is done at once, but in the victims notification it can still
+// show a dispute option". The full-screen Accept/Dispute overlay that held every attack until the
+// victim answered (CombatAlert) is retired; the dispute lives in the notification window.
+describe('Dashboard has no combat gate', () => {
+  it('does not cover the screen when one of your pieces is attacked', async () => {
+    getSession.mockResolvedValue({ data: { session: { user: { id: 'u1' } } } });
+    mockUseGameData.mockReturnValue({
+      ...context(),
+      combat: [
+        {
+          id: 1, aggressor_nation: 'B', victim_nation: 'A', aggressor_piece: 70, victim_unit: 3,
+          victim_facility: null, victim_settlement: null, is_resolved: false, is_disputed: false,
+          aggressor_label: 'Bomber #2', damage: 25,
+        },
+      ],
+    });
+    await renderDashboard();
+    expect(screen.queryByText(/INCOMING ATTACK/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /accept exchange/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /dispute exchange/i })).not.toBeInTheDocument();
+    // The game itself is still there to use.
+    expect(screen.getByRole('button', { name: 'Economy' })).toBeInTheDocument();
   });
 });

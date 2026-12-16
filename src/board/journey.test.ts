@@ -34,6 +34,8 @@ describe('journeyOf', () => {
     const j = journeyOf({ route, departed_interval: 10, arrives_interval: 16 }, 'p0');
     expect(j).toEqual({
       cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }],
+      // No stored step costs: evenly spaced, as the server reads such a route too.
+      spacing: [0, 1, 2],
       departedInterval: 10,
       arrivesInterval: 16,
       // A trip that sets off from the ground and lands on it: both ramps drawn.
@@ -61,7 +63,7 @@ describe('journeyOf', () => {
 });
 
 describe('journeyPlacement', () => {
-  const j: Journey = { cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], departedInterval: 10, arrivesInterval: 20 };
+  const j: Journey = { cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], spacing: [0, 1, 2], departedInterval: 10, arrivesInterval: 20 };
   const start = { q: 0, r: 0 };
 
   it('moves along the route by the fraction of the trip elapsed', () => {
@@ -84,7 +86,7 @@ describe('journeyPlacement', () => {
 });
 
 describe('drawnCell — where to click a moving truck', () => {
-  const j: Journey = { cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], departedInterval: 10, arrivesInterval: 20 };
+  const j: Journey = { cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }], spacing: [0, 1, 2], departedInterval: 10, arrivesInterval: 20 };
   const start = { q: 0, r: 0 };
 
   it('follows the truck along its road, not its committed cell', () => {
@@ -92,10 +94,10 @@ describe('drawnCell — where to click a moving truck', () => {
     expect(drawnCell(j, start, 15)).toEqual({ q: 1, r: 0 });
   });
 
-  it('spaces the road by terrain cost, as the renderer does', () => {
+  it('spaces the road by the cost each step was priced at, as the renderer does', () => {
     // A cheap first step and a very expensive second one: halfway through the TRIP the truck is
     // still near the middle cell (cost 1), nowhere near the end (cost 10).
-    expect(drawnCell(j, start, 15, [0, 1, 10])).toEqual({ q: 1, r: 0 });
+    expect(drawnCell({ ...j, spacing: [0, 1, 10] }, start, 15)).toEqual({ q: 1, r: 0 });
   });
 
   it('is the parked cell once it has arrived', () => {
@@ -185,6 +187,7 @@ describe('airborne ends — a paused flight is in the AIR, not on the ground', (
 describe('drawnIndex — how far along, which a pause has to name', () => {
   const j: Journey = {
     cells: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }],
+    spacing: [0, 1, 2, 3],
     departedInterval: 10,
     arrivesInterval: 19,
   };

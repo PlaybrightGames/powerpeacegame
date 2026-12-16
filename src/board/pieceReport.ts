@@ -17,11 +17,15 @@
  * statuses are testable — and so a paused game reports exactly what it reported when it stopped.
  */
 import type { BoardPieceRow, WorldShipmentRow } from './livePieces';
-import type { Facility, FacilityType, Planet, Settlement, Unit, UnitType } from '../types';
+import type { Facility, FacilityType, HostingCompat, Planet, Settlement, Unit, UnitType } from '../types';
 import { storedResources, type Stock } from '../lib/inventory';
 import { facilityMaxHealth, refinesLabel } from '../lib/pieceStats';
+import { isRiderType, ridersOn, unitState } from '../lib/militaryState';
+import type { LoadoutRider } from '../lib/loadouts';
+import { cargoPieces, unitName } from './militaryBoard';
 import { crossJourneyOf, heldRoute, journeyOf, journeyPlacement } from './journey';
 import { arrivalIntervalLabel } from '../lib/gameClock';
+import { groupSizeOf, groupSuffix, pooledMaxHealth, readyLabel } from '../lib/unitGroups';
 import { adjacentStructure, cargoOf } from './shipmentRouting';
 
 /** How a status reads at a glance. The card colours it, but always says it in words too. */
@@ -59,6 +63,11 @@ export interface ReportInput {
   resourceNames: readonly string[];
   /** The game's current time as a fractional interval (`gameTime()`). */
   nowInterval: number;
+  /**
+   * `hosting_compat` — which unit types are riders (missiles, ICBMs, radars). Optional: without it
+   * no piece is treated as one, and the card reads as it did before the military rules.
+   */
+  hostingCompat?: readonly HostingCompat[];
   /** The interval now running, for "arrives interval N"; null before game state arrives. */
 }
 
@@ -85,6 +94,11 @@ function destinationName(input: ReportInput, end: { p: string | null; q: number;
   if (end.p === null) return 'open space';
   if (end.p === input.piece.planet_id) return placeName(input, end.p, end.q, end.r);
   return input.planets.find((p) => p.planet_id === end.p)?.name ?? 'another planet';
+}
+
+/** "Cruise Missile × 2, Defense Radar" — what a host carries, by type. */
+function ridersLabel(riders: readonly LoadoutRider[]): string {
+  return riders.map((r) => (r.count > 1 ? `${r.type} × ${r.count}` : r.type)).join(', ');
 }
 
 export function pieceReport(input: ReportInput): PieceReport {
@@ -116,8 +130,11 @@ function facilityReport(input: ReportInput, mine: boolean, subtitle: string): Pi
   const workers = Number(row.workers_assigned) || 0;
   const needsWorkers = !!type?.needs_workers;
   const facts: ReportFact[] = [
-    { label: 'Health', value: `${Number(row.health) || 0} / ${facilityMaxHealth(row.facility_type)}` },
+    { label: 'Health', value: `${Number(row.health) || 0} / ${facilityMaxHealth(row.facility_type, input.facilityTypes)}` },
   ];
+  // A radar on a Military Base, missiles on a Launcher — what the combination art shows, in words.
+  const riders = ridersOn(input.own.units, { kind: 'facility', id: row.global_id });
+  if (riders.length > 0) facts.push({ label: 'Attached', value: ridersLabel(riders) });
   if (needsWorkers) facts.push({ label: 'Workers', value: String(workers) });
   const upkeep = Number(type?.oc_interval) || 0;
   if (upkeep > 0) {
@@ -173,7 +190,10 @@ function unitReport(input: ReportInput, mine: boolean, subtitle: string): PieceR
   const typeName = piece.type_key ?? 'Unit';
   const row = mine ? input.own.units.find((u) => u.global_id === piece.id) : undefined;
   const type = input.unitTypes.find((t) => t.unit_type === piece.type_key);
-  const title = row ? row.custom_name || `${row.unit_type} #${row.type_id}` : typeName;
+  // A group of Troops or Space Fighters says how many it is — "Troops #3 ×4" — and a rival's group
+  // too: the board draws its "×4" for everyone (R2-7, founder 2026-12-16).
+  const size = row ? groupSizeOf(row) : groupSizeOf(piece);
+  const title = row ? unitName(row) : `${typeName}${groupSuffix(size)}`;
 
   // A rival's unit: its name, nation and planet (the subtitle) — nothing about what it is doing
   // or carrying. For a truck that means no loaded / idle / on-its-way (founder, 2026-09-11).
@@ -181,20 +201,39 @@ function unitReport(input: ReportInput, mine: boolean, subtitle: string): PieceR
 
   const facts: ReportFact[] = [];
   if (row) {
-    facts.push({ label: 'Health', value: `${Number(row.health) || 0} / ${Number(row.max_health) || 0}` });
-    // Billed by TYPE (process_treasury_debt joins unit_types) — units carry no cost of their own.
+    // Full health is the TYPE's (units carry no max of their own); a group's is pooled — size × the
+    // type's (R2-7). The row's own copy is only a fallback for a type that is not loaded.
+    const full = pooledMaxHealth(size, type?.max_health ?? row.max_health);
+    facts.push({ label: 'Health', value: `${Number(row.health) || 0} / ${full}` });
+    // Billed by TYPE (process_treasury_debt joins unit_types), once per member of a group — units
+    // carry no cost of their own.
     const upkeep = Number(type?.oc_interval) || 0;
     if (upkeep > 0) {
-      facts.push({ label: 'Operating cost', value: `${upkeep.toLocaleString()} per interval${row.is_active ? '' : ' (paused while inactive)'}` });
+      const each = size > 1 ? ` (${size} × ${upkeep.toLocaleString()})` : '';
+      facts.push({
+        label: 'Operating cost',
+        value: `${(upkeep * size).toLocaleString()} per interval${each}${row.is_active ? '' : ' (paused while inactive)'}`,
+      });
     }
     if ((Number(type?.num_attacks) || 0) > 0) {
-      facts.push({ label: 'Attacks left', value: `${Number(row.attacks_remaining) || 0} / ${Number(type?.num_attacks) || 0}` });
+      // A group counts its members still ready to attack this interval — "3 of 4 ready" (R3-2,
+      // founder 2026-12-16: "Count ready members"); a single unit its attacks left, as before.
+      const ready = readyLabel(size, row.attacks_remaining);
+      facts.push({
+        label: ready ? 'Ready to attack' : 'Attacks left',
+        value: ready ?? `${Number(row.attacks_remaining) || 0} / ${Number(type?.num_attacks) || 0}`,
+      });
     }
     if (row.worked_facility) {
       const site = input.own.facilities.find((f) => f.global_id === row.worked_facility);
       facts.push({ label: 'Works at', value: site ? site.custom_name || `${site.facility_type} #${site.type_id}` : `facility ${row.worked_facility}` });
     }
+    const riders = ridersOn(input.own.units, { kind: 'unit', id: row.global_id });
+    if (riders.length > 0) facts.push({ label: 'Attached', value: ridersLabel(riders) });
   }
+  // Missiles, ICBMs and radars travelling as cargo (rule 3) — named, so each can be unloaded.
+  const piecesAboard = row ? cargoPieces(row.global_id, input.own.units) : [];
+  if (piecesAboard.length > 0) facts.push({ label: 'Pieces aboard', value: piecesAboard.map(unitName).join(', ') });
 
   // ── On its way: ANY unit of yours, carrier or not (founder, 2026-11-29) ───────────────────
   // Where it is going, when it gets there, and — when it is being held — that it is paused. A
@@ -204,8 +243,9 @@ function unitReport(input: ReportInput, mine: boolean, subtitle: string): PieceR
   // and a truck can hold more than one — a transfer hands it a shipment of its own.
   const carrier = !!type?.is_shipment_enabled;
   const cargo = carrier ? cargoOf(input.worldShipments.filter((w) => w.unit_id === piece.id)) : [];
-  const loaded = cargo.length > 0;
-  const base = { title, subtitle, facts, stockLabel: loaded ? 'Aboard' : null, stock: [...cargo] };
+  // Loaded with resources, pieces, or both. Only resources are listed as stock; pieces are a fact.
+  const loaded = cargo.length > 0 || piecesAboard.length > 0;
+  const base = { title, subtitle, facts, stockLabel: cargo.length > 0 ? 'Aboard' : null, stock: [...cargo] };
 
   // A FLIGHT — to another planet, or out into open space: named by where it is heading.
   const flight = crossJourneyOf(piece, piece.planet_id);
@@ -255,7 +295,21 @@ function unitReport(input: ReportInput, mine: boolean, subtitle: string): PieceR
     return {
       ...base,
       status: loaded ? { label: 'Idle — loaded', tone: 'idle' } : { label: 'Idle — empty', tone: 'idle' },
-      note: loaded ? 'Park it next to a building, a town or another carrier to deliver from this card.' : null,
+      note: cargo.length > 0
+        ? 'Park it next to a building, a town or another carrier to deliver from this card.'
+        : piecesAboard.length > 0
+          ? 'Unload the pieces aboard from this card: put them down beside it, store them in a base next to it, or attach them to a host next to it.'
+          : null,
+    };
+  }
+
+  // A missile, ICBM or radar standing on its own has no ability (rule 3): say what it CAN do.
+  if (row && unitState(row) === 'placed' && isRiderType(input.hostingCompat ?? [], row.unit_type)) {
+    return {
+      title, subtitle, facts,
+      status: { label: 'Not attached — no use on its own', tone: 'waiting' },
+      stockLabel: null, stock: [],
+      note: `A ${row.unit_type} does nothing on its own. Attach it to a host in a touching cell, or load it onto a carrier next to it.`,
     };
   }
 

@@ -33,6 +33,8 @@ import {
   type PlaceResult,
 } from '../lib/placement';
 import { classifyRpcMessage, type RpcSeverity } from '../lib/rpcStatus';
+import { axialDistance, axialNeighbors, type Axial } from '../lib/hex';
+import { MILITARY_BASE_TYPE, unitState } from '../lib/militaryState';
 import { PIECE_KIND_LABEL, type LivePiece, type PieceKind } from './livePieces';
 
 // ── The player's own unplaced pieces ─────────────────────────────────────────
@@ -48,6 +50,23 @@ export interface PlaceablePiece {
   typeKey: string | null;
   /** What the selector shows, e.g. `Truck #12`. */
   label: string;
+  /**
+   * The Military Base a STORED, ACTIVATED unit is waiting in. Rule 2: "When placing, it MUST be
+   * placed in a cell right next to the military base" — so a piece carrying this may only go on a
+   * cell touching the base, on the base's planet. Absent for everything else, whose rules are
+   * unchanged.
+   */
+  base?: PlaceableBase;
+}
+
+/** Where a stored unit's Military Base stands, and what it is called. */
+export interface PlaceableBase {
+  globalId: number;
+  /** "Military Base #1" — the dashboard's numbering. */
+  label: string;
+  planetId: string | null;
+  q: number | null;
+  r: number | null;
 }
 
 /** The rows the selector reads, as `useGameData()` hands them over. */
@@ -88,6 +107,37 @@ const ownedBy = (owner: string | null | undefined, nationId: string | null | und
   !nationId || owner === nationId;
 
 /**
+ * Whether a unit belongs in the "Piece to place" list, under the unit state model
+ * (`MILITARY_DESIGN.md` §1):
+ *   - attached to a host or aboard a carrier: no — it goes wherever its host or carrier goes;
+ *   - dormant in a Military Base: no — rule 2, it must be activated before it can be placed;
+ *   - parked in open space (a cell, no planet): no — it IS placed, and rule 1 says a placed piece
+ *     "can't be picked up and placed somewhere new";
+ *   - otherwise: when it has no complete board position (the roster, or stored and activated).
+ */
+function unitIsPlaceable(u: Unit): boolean {
+  const state = unitState(u);
+  if (state === 'attached' || state === 'carried' || state === 'stored_dormant') return false;
+  const inOpenSpace = (u.planet_id === null || u.planet_id === undefined) && Number.isInteger(u.q) && Number.isInteger(u.r);
+  return !inOpenSpace && isUnplaced(u);
+}
+
+/** The base a stored, activated unit is waiting in, as the placement rules need it. */
+function baseOf(u: Unit, facilities: readonly Facility[]): PlaceableBase | undefined {
+  if (unitState(u) !== 'stored_active') return undefined;
+  const id = u.inactive_facility as number;
+  const f = facilities.find((x) => x.global_id === id);
+  if (!f) return { globalId: id, label: MILITARY_BASE_TYPE, planetId: null, q: null, r: null };
+  return {
+    globalId: f.global_id,
+    label: f.custom_name || `${f.facility_type} #${f.type_id ?? f.global_id}`,
+    planetId: typeof f.planet_id === 'string' ? f.planet_id : null,
+    q: Number.isInteger(f.q) ? f.q : null,
+    r: Number.isInteger(f.r) ? f.r : null,
+  };
+}
+
+/**
  * Every piece the player owns that has no board position yet, in a single list.
  *
  * Ordering matches `livePieces()` — settlements, then facilities, then units, each in the
@@ -122,14 +172,18 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
   }
 
   for (const u of input.units ?? []) {
-    if (!isUnplaced(u) || !ownedBy(u.nation_id, nationId)) continue;
+    if (!unitIsPlaceable(u) || !ownedBy(u.nation_id, nationId)) continue;
     const typeKey = typeof u.unit_type === 'string' ? u.unit_type : null;
+    const base = baseOf(u, input.facilities ?? []);
     out.push({
       key: `unit:${u.global_id}`,
       kind: 'unit',
       globalId: u.global_id,
       typeKey,
-      label: pieceLabel('unit', typeKey, u.global_id),
+      label: base
+        ? `${pieceLabel('unit', typeKey, u.global_id)} — in ${base.label}`
+        : pieceLabel('unit', typeKey, u.global_id),
+      ...(base ? { base } : {}),
     });
   }
 
@@ -321,6 +375,9 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     };
   }
 
+  const fromBase = baseRefusal(piece.base, planet.planet_id, q, r);
+  if (fromBase) return { ok: false, status: { tone: 'notice', message: fromBase } };
+
   const verdict = checkPlacement(q, r, {
     map,
     pieces,
@@ -343,6 +400,40 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
       p_facing: facing,
     },
   };
+}
+
+/**
+ * Why a stored, activated unit may not go on `(planetId, q, r)`, or null when it may — or when the
+ * piece is not from a base at all. Rule 2: "it MUST be placed in a cell right next to the military
+ * base … they don't get to freely choose to put it wherever, only adjacent cells of the base are
+ * allowed." `place_piece` enforces the same on the server.
+ */
+export function baseRefusal(base: PlaceableBase | undefined, planetId: string, q: number, r: number): string | null {
+  if (!base) return null;
+  if (base.planetId === null || !Number.isInteger(base.q) || !Number.isInteger(base.r)) {
+    return `${base.label} is not on the board, so there is no cell next to it to place this on.`;
+  }
+  if (base.planetId !== planetId) {
+    return `It is stored in ${base.label}, on another planet — place it on a cell touching the base.`;
+  }
+  if (axialDistance({ q, r }, { q: base.q as number, r: base.r as number }) !== 1) {
+    return `Place it on a cell touching ${base.label} — a piece from a base can only go right next to it.`;
+  }
+  return null;
+}
+
+/**
+ * The cells a stored, activated unit may be placed on: the six touching its base that the usual
+ * rules (terrain, occupancy, land) also allow — what the board glows while it is chosen. Empty for
+ * a piece that is not from a base, or a base on another tile than `slot`.
+ */
+export function baseCellsFor(input: Omit<PlacementIntentInput, 'q' | 'r'>): Axial[] {
+  const base = input.piece?.base;
+  if (!base || base.planetId === null || !Number.isInteger(base.q) || !Number.isInteger(base.r)) return [];
+  if (planetForSlot(input.planets, input.slot)?.planet_id !== base.planetId) return [];
+  return axialNeighbors({ q: base.q as number, r: base.r as number }).filter(
+    (c) => placementIntent({ ...input, q: c.q, r: c.r }).ok,
+  );
 }
 
 // ── Feedback ─────────────────────────────────────────────────────────────────

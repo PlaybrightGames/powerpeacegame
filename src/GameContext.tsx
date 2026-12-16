@@ -3,15 +3,22 @@ import { supabase } from './supabaseClient';
 import { coalesce } from './lib/coalesce';
 import { applyOrKeep } from './lib/applyFetch';
 import { scoreBreakdownFrom } from './lib/scoreBreakdown';
-import { Unit, Facility, Settlement, Shipment, gameStateData, FacilityType, UnitType, Nation, Order, Profile, CombatExchange, Notification, GameFeed, EventType, ScoreObject, Planet, Contract, ContractClause, ContractDue, ContractFulfillment, AutoTransfer, ShipmentItem } from './types';
+import { Unit, Facility, Settlement, Shipment, gameStateData, FacilityType, UnitType, Nation, Order, Profile, CombatExchange, Notification, GameFeed, EventType, ScoreObject, Planet, Contract, ContractClause, ContractDue, ContractFulfillment, AutoTransfer, ShipmentItem, HostingCompat, MissileStrike, BoardHit } from './types';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { boardRowsFromOwnTables, type BoardPieceRow, type WorldShipmentRow } from './board/livePieces';
+import { ATTACK_RECORDS_READ } from './dashboard/attackRecords';
 
 interface GameContextType {
   units: Unit[];
   facilities: Facility[];
   facilityTypes: FacilityType[];
   unitTypes: UnitType[];
+  /**
+   * Which rider types (missiles, ICBMs, radars) each host type may carry, and how many — the
+   * `hosting_compat` table. Reference data like `unitTypes`: read once per session. Read it
+   * through `src/lib/militaryState.ts` (`isRiderType`, `attachRefusal`, `canAttachLocally`).
+   */
+  hostingCompat: HostingCompat[];
   gameState: gameStateData | null;
   settlements: Settlement[];
   shipments: Shipment[];
@@ -100,6 +107,31 @@ interface GameContextType {
    * Empty, with a console warning, when the view is unavailable — never a reason to blank a screen.
    */
   worldShipments: WorldShipmentRow[];
+  /**
+   * Every missile IN THE AIR, for every nation (rule 12: in-flight missiles are public) — the
+   * `missile_strikes` rows whose status is `'flying'`, strikes and intercepts alike.
+   *
+   * Board data: fetched only while a surface that shows it calls `useLiveBoard()`, and re-read on
+   * the database's `board` broadcast with the rest of the board (scaling invariant 1). Only the
+   * flying set is read — a landed or intercepted missile is history, which lives in the feed — so
+   * the read stays a handful of rows however long the war goes on.
+   *
+   * Empty, with a console warning, when the table is unavailable; a failed read keeps what is held.
+   */
+  missileStrikes: MissileStrike[];
+  /**
+   * The cells HIT in the last half-minute, for every nation (rule 12; `board_hits`, R2-9): an
+   * attack's cell, a missile's, and every cell an ICBM's blast touched — what the board flashes red.
+   *
+   * Board data, like `missileStrikes`: fetched only while a surface that shows it calls
+   * `useLiveBoard()`, and re-read on the database's `board` broadcast. Only the last
+   * {@link BOARD_HITS_WINDOW_MS} are read, newest first and capped at {@link BOARD_HITS_READ}: a
+   * flash lasts a few seconds, so anything older is history that lives in the feed, and the read
+   * stays a handful of rows however long the war goes on (free tier — SCALING_AUDIT.md).
+   *
+   * Empty, with a console warning, when the table is unavailable; a failed read keeps what is held.
+   */
+  boardHits: BoardHit[];
   /**
    * Re-read every table for the signed-in nation, now.
    *
@@ -217,6 +249,37 @@ const adminFeedPage = (role: string) =>
     ? supabase.from('game_feed').select('*').order('created_at', { ascending: false }).limit(GAME_FEED_PAGE)
     : Promise.resolve({ data: [] as GameFeed[], error: null });
 
+/**
+ * Every missile in the air, for every nation.
+ *
+ * Defined once because TWO paths read it — the full refetch and the board's narrow refetch on the
+ * `board` broadcast. Filtered to `'flying'` so the read is the handful of missiles up right now,
+ * never the whole history of a war (the free tier's egress is the limit that binds — see
+ * SCALING_AUDIT.md); the index on `status` (migration B3) keeps it cheap on the server too.
+ */
+const flyingStrikes = () => supabase.from('missile_strikes').select('*').eq('status', 'flying');
+
+/** How far back the board reads hit cells: a flash lasts ~3 s, so this is ample slack for a slow read. */
+const BOARD_HITS_WINDOW_MS = 30_000;
+/** The most hit cells one read returns — an ICBM salvo marks 14 cells, so this is several of them. */
+const BOARD_HITS_READ = 40;
+
+/**
+ * The cells hit in the last {@link BOARD_HITS_WINDOW_MS}, every nation's, newest first and capped.
+ *
+ * Defined once because TWO paths read it — the full refetch and the board's narrow refetch on the
+ * `board` broadcast — exactly like {@link flyingStrikes}. The window is measured on this device's
+ * clock, which the game clock already trusts; a few seconds of drift only widens or narrows it.
+ * Only the columns the flash draws are selected.
+ */
+const recentHits = () =>
+  supabase
+    .from('board_hits')
+    .select('id, created_at, planet_id, q, r, cause, pieces, level')
+    .gte('created_at', new Date(Date.now() - BOARD_HITS_WINDOW_MS).toISOString())
+    .order('created_at', { ascending: false })
+    .limit(BOARD_HITS_READ);
+
 function applyFeedPage(
   page: GameFeed[],
   setRows: React.Dispatch<React.SetStateAction<GameFeed[]>>,
@@ -276,6 +339,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   const [facilities, setFacilities] = useState<Facility[]>([]);
   const [facilityTypes, setFacilityTypes] = useState<FacilityType[]>([]);
   const [unitTypes, setUnitTypes] = useState<UnitType[]>([]);
+  const [hostingCompat, setHostingCompat] = useState<HostingCompat[]>([]);
   const [gameState, setGameState] = useState<gameStateData | null>(null);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [shipments, setShipments] = useState<Shipment[]>([]);
@@ -303,6 +367,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   const [autoTransfers, setAutoTransfers] = useState<AutoTransfer[]>([]);
   const [boardPieces, setBoardPieces] = useState<BoardPieceRow[]>([]);
   const [worldShipments, setWorldShipments] = useState<WorldShipmentRow[]>([]);
+  const [missileStrikes, setMissileStrikes] = useState<MissileStrike[]>([]);
+  const [boardHits, setBoardHits] = useState<BoardHit[]>([]);
 
   /**
    * HOW MANY SURFACES ARE CURRENTLY SHOWING the feed, and the board.
@@ -350,16 +416,22 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
    * thing to revisit: it would need either a subscription that calls `fetchStatic` or a refresh
    * at the point of the edit. Being read-only is the reason this is safe, not an assumption about
    * how often they change.
+   *
+   * `hosting_compat` (which host carries which missile/radar, and how many) joined them for the
+   * military rules (2026-12-15): thirteen rows, written only by migrations, readable by every
+   * signed-in player. Same reasoning, same once-per-session read.
    */
   const fetchStatic = async () => {
-    const [ft, ut, et] = await Promise.all([
+    const [ft, ut, et, hc] = await Promise.all([
       supabase.from('facility_types').select('*'),
       supabase.from('unit_types').select('*'),
       supabase.from('event_types').select('*'),
+      supabase.from('hosting_compat').select('*'),
     ]);
     applyOrKeep('facility_types', ft, [] as FacilityType[], setFacilityTypes);
     applyOrKeep('unit_types', ut, [] as UnitType[], setUnitTypes);
     applyOrKeep('event_types', et, [] as EventType[], setEventTypes);
+    applyOrKeep('hosting_compat', hc, [] as HostingCompat[], setHostingCompat);
   };
 
   const fetchData = async (id: string, role: string) => {
@@ -405,7 +477,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     // adding an .eq() here would duplicate the rule in a second place and let the two
     // drift apart. See migration 20260817190000_rls_realtime_spatial_contract_tables.sql.
     const [u, f, g, set, ship, n, ord, comb, notifs, feed, adminFeedResult, breakdownResult, nationScores,
-           plan, con, clauses, dues, fulfills, autos, shipItems, board, world] = await Promise.all([
+           plan, con, clauses, dues, fulfills, autos, shipItems, board, world, strikes, hits] = await Promise.all([
       supabase.from('units').select('*').eq('nation_id', id),
       supabase.from('facilities').select('*').eq('owner_nation', id),
       supabase.from('game_state').select('*').maybeSingle(),
@@ -413,7 +485,11 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       supabase.from('shipments').select('*').eq('origin_nation', id),
       supabase.from('nation').select('*').eq('id', id).maybeSingle(),
       supabase.from('factory_orders').select('*').eq('nation_id', id),
-      supabase.from('combat_exchanges').select('*').or(`aggressor_nation.eq.${id},victim_nation.eq.${id}`),
+      // The attacks ON this nation, newest first and bounded: the only reader is the victim's
+      // "Attacks on your pieces" window (dispute, Q2). Every hit is a record, so unbounded this read
+      // grew with every interval of a war — and it re-runs on every tick (review 2026-12-15, F8).
+      supabase.from('combat_exchanges').select('*').eq('victim_nation', id)
+        .order('id', { ascending: false }).limit(ATTACK_RECORDS_READ),
       notificationQuery,
       feedQuery,
       adminFeedQuery,
@@ -431,6 +507,10 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       wantBoard ? supabase.from('board_pieces').select('*') : null,
       // Also unfiltered, and for the same reason — see `worldShipments` on the context type.
       wantBoard ? supabase.from('world_shipments').select('*') : null,
+      // Every nation's missiles in the air — see `missileStrikes` on the context type.
+      wantBoard ? flyingStrikes() : null,
+      // Every nation's recently hit cells, for the red flash — see `boardHits` on the context type.
+      wantBoard ? recentHits() : null,
     ]);
 
     // Shared with the feed slice — see src/lib/scoreBreakdown.ts.
@@ -505,6 +585,9 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         );
       }
     }
+    // `null` = not asked for (nothing is showing the board): leave what is held alone.
+    if (strikes) applyOrKeep('missile_strikes', strikes, [] as MissileStrike[], setMissileStrikes);
+    if (hits) applyOrKeep('board_hits', hits, [] as BoardHit[], setBoardHits);
   };
   
   /**
@@ -575,9 +658,11 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
    * piece. A failed read keeps what the board already has rather than blanking it.
    */
   const fetchBoard = useCallback(async () => {
-    const [board, world] = await Promise.all([
+    const [board, world, strikes, hits] = await Promise.all([
       supabase.from('board_pieces').select('*'),
       supabase.from('world_shipments').select('*'),
+      flyingStrikes(),
+      recentHits(),
     ]);
     if (!board.error) setBoardPieces((board.data as BoardPieceRow[]) || []);
     if (!world.error) {
@@ -585,6 +670,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         ((world.data as WorldShipmentRow[]) || []).map((row) => ({ ...row, cargo: row.cargo ?? [] })),
       );
     }
+    applyOrKeep('missile_strikes', strikes, [] as MissileStrike[], setMissileStrikes);
+    applyOrKeep('board_hits', hits, [] as BoardHit[], setBoardHits);
   }, []);
 
   /**
@@ -702,7 +789,12 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'nation', filter: `id=eq.${id}` }, () => fullRefetch.call())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'factory_orders', filter: `nation_id=eq.${id}` }, () => fullRefetch.call()) 
           .on('postgres_changes', { event: '*', schema: 'public', table: 'game_state' }, () => fullRefetch.call())
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'combat_exchanges' }, () => fullRefetch.call())
+          // A player reads only the attacks on its own pieces (see the read above), so it is woken
+          // only by those. The host keeps the unfiltered subscription (see the war-log note below).
+          .on('postgres_changes', {
+            event: '*', schema: 'public', table: 'combat_exchanges',
+            ...(role === 'Admin' ? {} : { filter: `victim_nation=eq.${id}` }),
+          }, () => fullRefetch.call())
           .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => fullRefetch.call())
           // NOT subscribed: `game_feed`. Measured on production: an ordinary interval writes 2
           // feed rows in total, but a CYCLE boundary writes 1,078 at once — 41 per client on
@@ -820,10 +912,10 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
 
   return (
     <GameContext.Provider value={{ 
-        units, facilities, facilityTypes, unitTypes, settlements, shipments, 
+        units, facilities, facilityTypes, unitTypes, hostingCompat, settlements, shipments, 
         orders, combat, notifications, gameFeed, adminFeed, feedHasMore, adminFeedHasMore,
         feedLoadingMore, loadMoreFeed, eventTypes, scoreBreakdown, nationScores, nation,
-        nationId, profile, gameState, loading, refresh, boardPieces, worldShipments,
+        nationId, profile, gameState, loading, refresh, boardPieces, worldShipments, missileStrikes, boardHits,
         planets, contracts, contractClauses, contractDues, contractFulfillments, autoTransfers,
         shipmentItems, registerFeedDemand, registerBoardDemand
     }}>
@@ -843,7 +935,7 @@ export const useLiveFeed = () => {
   useEffect(() => registerFeedDemand(), [registerFeedDemand]);
 };
 
-/** The same, for a surface displaying `boardPieces` / `worldShipments`. */
+/** The same, for a surface displaying `boardPieces` / `worldShipments` / `missileStrikes` / `boardHits`. */
 export const useLiveBoard = () => {
   const { registerBoardDemand } = useGameData();
   useEffect(() => registerBoardDemand(), [registerBoardDemand]);

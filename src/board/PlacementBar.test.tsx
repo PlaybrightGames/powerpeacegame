@@ -378,3 +378,76 @@ describe('confirm placement', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+// ── The founder's military rules (2026-12-15) ────────────────────────────────
+
+describe('units activated in a Military Base (rule 2)', () => {
+  const FROM_BASE: PlaceablePiece = {
+    key: 'unit:4',
+    kind: 'unit',
+    globalId: 4,
+    typeKey: 'Tank',
+    label: 'Tank #4 — in Military Base #1',
+    base: { globalId: 9, label: 'Military Base #1', planetId: 'p1', q: 0, r: 0 },
+  };
+
+  it('lists them in a group of their own, after the ordinary units', () => {
+    setup({ pieces: [...PIECES, FROM_BASE] });
+    const select = screen.getByLabelText('Piece to place') as HTMLSelectElement;
+    const groups = [...select.querySelectorAll('optgroup')].map((g) => g.label);
+    expect(groups).toEqual(['Settlements', 'Facilities', 'Units', 'Activated in a base']);
+    expect(screen.getByRole('option', { name: 'Tank #4 — in Military Base #1' })).toBeInTheDocument();
+  });
+
+  it('says it may only go next to its base before the first click', () => {
+    setup({ pieces: [...PIECES, FROM_BASE], selectedKey: 'unit:4' });
+    expect(screen.getByText('Click a glowing cell touching its Military Base to place it there.')).toBeInTheDocument();
+  });
+
+  it('has no accessibility violations with one chosen', async () => {
+    const { container } = setup({ pieces: [...PIECES, FROM_BASE], selectedKey: 'unit:4' });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('military pickers (rules 3-5)', () => {
+  it.each([
+    ['attach', /pick its host in the panel on the left/i],
+    ['load', /pick the carrier in the panel on the left/i],
+    ['detach', /pick where it goes in the panel on the left/i],
+    ['unload', /pick where it goes in the panel on the left/i],
+    // R2-7 (founder, 2026-12-16): Troops and Space Fighters combine into groups, and split again.
+    ['combine', /pick the unit to join it in the panel on the left/i],
+    ['split', /choose how many and where they stand/i],
+  ] as const)('explains a %s in progress in place of the piece picker', (mode, text) => {
+    setup({ mode });
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.queryByLabelText('Piece to place')).toBeNull();
+  });
+
+  it('has no accessibility violations while a picker is open', async () => {
+    const { container } = setup({ mode: 'detach' });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
+  it('has no accessibility violations while a group is being split', async () => {
+    const { container } = setup({ mode: 'split' });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});
+
+describe('aiming a launch or an attack (rules 8, 9, 11)', () => {
+  it.each([
+    ['launch', /click a cell on any planet or in open space/i],
+    ['attack', /click a rival piece/i],
+  ] as const)('explains a %s being aimed in place of the piece picker', (mode, text) => {
+    setup({ mode });
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.queryByLabelText('Piece to place')).toBeNull();
+  });
+
+  it('has no accessibility violations while aiming', async () => {
+    const { container } = setup({ mode: 'launch' });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

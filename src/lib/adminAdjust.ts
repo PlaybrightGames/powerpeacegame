@@ -10,6 +10,7 @@
  * Pure: no React, no database.
  */
 import { STORED_RESOURCES } from './inventory';
+import { groupSizeOf, groupSuffix } from './unitGroups';
 import { paletteEntry } from './nationPalette';
 
 export type ParsedChange =
@@ -90,9 +91,29 @@ export function heldResources(resources: Readonly<Record<string, number | null>>
     .map((column) => ({ column, name: resourceName(column), amount: Number(resources[column] ?? 0) }));
 }
 
-/** "Steel Mill #3" — a piece the way players see it (the per-type number, never the database id). */
-export function pieceLabel(piece: { piece_type: string; type_id: number }): string {
-  return `${piece.piece_type} #${piece.type_id}`;
+/**
+ * "Steel Mill #3" — a piece the way players see it (the per-type number, never the database id); a
+ * group says how many it is, "Troops #1 ×4" (R2-7), as the server's log names it.
+ */
+export function pieceLabel(piece: { piece_type: string; type_id: number; group_size?: number | null }): string {
+  return `${piece.piece_type} #${piece.type_id}${groupSuffix(groupSizeOf(piece))}`;
+}
+
+/**
+ * What the host's health tool does to a group (`admin_change_health`, 20261216103000): it keeps only
+ * the members its health holds — ceil(health / one member's max health), at least 1 and never more
+ * than it was (a raise adds no members). `pooledMax` is the group's full health (admin_list_pieces'
+ * max_health: size × the type's). Null for a single piece, or when the health per member is unknown.
+ */
+export function groupAfterHealth(
+  piece: { group_size?: number | null; max_health: number | null },
+  newHealth: number,
+): { size: number; left: number } | null {
+  const size = groupSizeOf(piece);
+  const pooled = Number(piece.max_health);
+  if (size <= 1 || !Number.isFinite(pooled) || pooled <= 0 || !Number.isFinite(newHealth)) return null;
+  const each = pooled / size;
+  return { size, left: Math.min(size, Math.max(1, Math.ceil(newHealth / each))) };
 }
 
 export type HostChangeKind = 'treasury' | 'points' | 'health' | 'resource' | 'playing' | 'colour' | 'add' | 'remove';
@@ -124,7 +145,9 @@ export function describeHostChange(c: HostChange): string {
     case 'points':
       return `${nation} points ${formatChange(d)}`;
     case 'health':
-      return `${nation} · ${c.subject ?? 'a piece'} health ${formatChange(d)}${c.result == null ? '' : ` → ${plain(c.result)}`}`;
+      return `${nation} · ${c.subject ?? 'a piece'} health ${formatChange(d)}${c.result == null ? '' : ` → ${plain(c.result)}`}${
+        c.detail ? ` (${c.detail})` : ''
+      }`;
     case 'resource':
       return `${nation} · ${c.subject ?? 'a piece'} ${resourceName(c.resource ?? '')} ${formatChange(d)}${
         c.result == null ? '' : ` → ${plain(c.result)}`

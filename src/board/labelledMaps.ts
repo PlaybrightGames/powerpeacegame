@@ -44,3 +44,13 @@ export function labelSetFor(
   if (!planetId) return null;
   return sets.find((s) => s.planetId === planetId && s.mapKey === mapKey) ?? null;
 }
+
+/**
+ * The map a slot SETTLES on, or null while an art slot is still drawing its procedural stand-in.
+ * Heights are uploaded only for this map (`useHeightSync`): a stand-in's heights saved as the
+ * planet's would become its newest set, and the server would judge line of sight on a planet
+ * nobody is looking at.
+ */
+export function settledMapKey(slot: number, bakedLoaded: boolean): string | null {
+  return BAKED_SLOTS[slot] && !bakedLoaded ? null : mapKeyForSlot(slot, bakedLoaded);
+}

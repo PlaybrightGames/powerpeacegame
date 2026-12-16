@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import { useMemo } from 'react';
 import { useGameData } from '../../GameContext';
+import { facilityNameWithType } from '../../lib/pieceNames';
 import '../../styles/storeStyles.css';
 
 export function ActiveOrders() {
@@ -13,12 +14,18 @@ export function ActiveOrders() {
       .filter(order => order.intervals_remaining > 0)
       .map(order => {
         const factory = facilities.find(f => f.global_id === order.facility_id);
+        // A military unit ordered "Send to base" arrives dormant in that Military Base (founder's
+        // rule 1). The base may have gone since; the server then delivers it unplaced instead.
+        const base = order.deliver_to_base != null
+          ? facilities.find(f => Number(f.global_id) === Number(order.deliver_to_base))
+          : undefined;
         
         return {
           ...order,
           facilityName: factory 
             ? `${factory.facility_type} #${factory.type_id}` 
             : `Unknown Facility`,
+          destination: base ? `Goes to ${facilityNameWithType(base)} when built` : null,
           // We map the value directly now
           ticksLeft: order.intervals_remaining
         };
@@ -51,6 +58,9 @@ export function ActiveOrders() {
                 <div className="order-facility-sub">
                   At {order.facilityName}
                 </div>
+                {order.destination && (
+                  <div className="order-facility-sub">{order.destination}</div>
+                )}
 
                 <div className="order-progress-container">
                   {/* Indeterminate bar used since we lack the original start_interval for a % calculation */}

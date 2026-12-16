@@ -18,7 +18,100 @@ export interface CombatExchange {
     is_resolved: boolean;
     is_disputed: boolean;
     aggressor_label: string;
+    /** "Tank #3" — what was hit, as it was named when the hit was recorded (it may be gone since). */
+    victim_label?: string | null;
     damage: number;
+}
+
+/**
+ * A missile in the air, or one that was (`missile_strikes`, migration B3 — `MILITARY_DESIGN.md`
+ * §5.1). Every player may read the ones flying (rule 12: in-flight missiles are public); only the
+ * server writes them. A STRIKE flies from the fixed point it was launched from at its target cell
+ * as that cell turns; an INTERCEPT flies at the fixed point where it meets the strike it was fired
+ * at. Draw one with `missileFlight` / `missileXZAt` (src/board/journey.ts).
+ *
+ * The `*_interval` columns are Postgres `numeric`, which arrives over the wire as a string.
+ */
+export interface MissileStrike {
+    id: number;
+    nation_id: string;
+    /** The rider type launched: 'Cruise Missile' or 'ICBM'. */
+    missile_type: string;
+    kind: 'strike' | 'intercept';
+    /** An intercept: the strike it was fired at. */
+    target_strike_id: number | null;
+    /** What launched it — a snapshot, since the host may be gone by the time anyone reads this. */
+    host_kind: 'unit' | 'facility' | string | null;
+    host_id: number | null;
+    host_type: string | null;
+    /** Where it was launched from: its host's drawn spot at that moment, world XZ. */
+    from_x: number;
+    from_z: number;
+    launched_interval: number | string;
+    /** A strike: when it lands. */
+    impact_interval: number | string | null;
+    /** An intercept: when and where it meets its strike. */
+    meet_interval: number | string | null;
+    meet_x: number | null;
+    meet_z: number | null;
+    /** A strike's target cell; `planet_id` null = a cell of open space. */
+    planet_id: string | null;
+    q: number | null;
+    r: number | null;
+    speed: number | string;
+    cost_cells: number | string;
+    damage: number | null;
+    splash_damage: number | null;
+    splash_radius: number | null;
+    status: 'flying' | 'landed' | 'intercepted' | 'spent';
+    resolved_interval: number | string | null;
+    created_at: string;
+    /**
+     * The level a strike was aimed at (R3-7, 20261216106000): it hits only the pieces on that level,
+     * on its target cell and every splash cell. Open space is always the air. Absent on a row read
+     * from a database without the column: the ground.
+     */
+    level?: 'ground' | 'air';
+}
+
+/**
+ * One piece a hit landed on, as `board_hits.pieces` records it (`MILITARY_DESIGN.md` §8.1 R2-9):
+ * enough to tint it red while it stands, or — `destroyed` — to draw a red ghost of it where it stood
+ * for a few seconds after its row is gone.
+ */
+export interface BoardHitPiece {
+    kind: 'unit' | 'facility' | 'settlement';
+    id: number;
+    /** Its type key (`unit_type` / `facility_type` / `settlement_type`) — the art-manifest key. */
+    piece_type: string | null;
+    nation: string | null;
+    layer: number | null;
+    /** The quarter-turn it stood at, in degrees (planet-local). */
+    facing: number | null;
+    destroyed: boolean;
+    /** The level it was hit at (R3-6): on the ground, or in the air above the cell. */
+    level?: 'ground' | 'air';
+}
+
+/**
+ * A cell that was hit — by an attack, a missile, or an ICBM's blast on a touching cell (`board_hits`,
+ * R2-9). Every player may read them (rule 12); only the server writes them, and it prunes them after
+ * ten minutes. The board flashes each new one red for a few seconds (`src/board/hitFlash.ts`).
+ * `planet_id` null = a cell of open space. `pieces` is empty for a cell that held nothing.
+ */
+export interface BoardHit {
+    id: number;
+    created_at: string;
+    planet_id: string | null;
+    q: number;
+    r: number;
+    cause: 'attack' | 'missile' | 'blast';
+    pieces: BoardHitPiece[];
+    /**
+     * The level hit (R3-6, R3-7): the ground, or the air above the cell — the flash is drawn at sky
+     * height for the air. Open space is always the air. Absent: the ground.
+     */
+    level?: 'ground' | 'air';
 }
 
 export interface Notification {
@@ -62,16 +155,46 @@ export interface Unit extends BoardPositionFields {
     speed: number;
     num_attacks: number;
     attack_range: number;
-    inactive_settlement: number;
-    inactive_facility: number;
+    inactive_settlement: number | null;
+    /**
+     * The Military Base this unit is STORED in, or null. A stored unit is off the board (no
+     * position) and is dormant or activated by `is_active` — see `src/lib/militaryState.ts`.
+     */
+    inactive_facility: number | null;
     attacks_remaining: number;
     worked_facility: number;
     /** Player-chosen display name; null means show the generated "<type> #<id>" label. */
     custom_name: string | null;
-    /** Hosting model: what this unit is riding in/on, if anything. */
-    hosting: string | null;
+    /**
+     * Hosting model: what this unit is riding in/on, if anything. `'attachment'` = a rider on a
+     * host (`host_unit` OR `host_facility`); `'cargo'` = a piece carried by a carrier (`host_unit`).
+     * Null for everything standing on its own. A hosted unit has no position of its own.
+     */
+    hosting: 'attachment' | 'cargo' | null;
     host_unit: number | null;
     host_facility: number | null;
+    /**
+     * The journey this unit is on, if any. Null when it is PARKED: `advance_journeys` clears it on
+     * arrival at the last cell. A paused journey keeps its route (with the two clock columns null),
+     * so a paused unit is not parked. Optional: older rows and test fixtures may lack it.
+     */
+    route?: RouteStep[] | null;
+    /** Interval-counter stretch the journey runs over (`game_time()`); numeric arrives as a string. */
+    departed_interval?: number | string | null;
+    arrives_interval?: number | string | null;
+    /**
+     * How many members this row is (founder, 2026-12-16 — R2-7): 1 for a single unit, 2..4 for a
+     * group of Troops or Space Fighters. Health is pooled (size × the type's `max_health`) and one
+     * attack deals size × the type's damage. Optional: rows read before the column existed lack it,
+     * so read it through `groupSizeOf` (src/lib/unitGroups.ts), which counts those as 1.
+     */
+    group_size?: number | null;
+    /**
+     * The `game_state.interval` in which this group last split, or null (never) — a group splits at
+     * most once per interval, and the members split off carry the same mark (founder, 2026-12-16 —
+     * R3-1). Read through `splitThisInterval` (src/lib/unitGroups.ts). Optional: older rows lack it.
+     */
+    last_split_interval?: number | null;
 }
 
 export interface UnitType {
@@ -98,7 +221,40 @@ export interface UnitType {
     domain: string | null;
     /** False for types confined to their planet; true for cross-planet-capable craft. */
     can_leave_planet: boolean | null;
+    /** `Army`, `Navy`, `Trade`, `Labor`, `Projectile`… — `Trade`/`Labor` are the non-military ones. */
+    class: string | null;
+    /** Most pieces one carrier holds as cargo (Plane 1); null = no limit. Carriers only. */
+    cargo_capacity: number | null;
+    /**
+     * False = tabled for this game (e.g. Nuclear Warhead): hidden from the store and refused by
+     * the server. Declared `| null` rather than optional because the index signature below does
+     * not admit `undefined` — a row read before the column existed still arrives without it at
+     * RUNTIME, so read it as `!== false`.
+     */
+    is_available: boolean | null;
+    /** False = in the game but not for sale (Troops — converted from Workers — and Worker). */
+    is_purchasable: boolean | null;
+    /** Damage dealt to every piece in the cells touching the target (ICBM 25); 0 = none. */
+    splash_damage: number | null;
+    /** How many rings of cells around the target the splash reaches (ICBM 1); 0 = none. */
+    splash_radius: number | null;
     [key: string]: string | number | boolean | null;
+}
+
+/**
+ * One row of `hosting_compat` — which rider type a host type may carry, how, and how many.
+ *
+ * Reference data (written only by migrations), read once per session. A unit type is a RIDER
+ * type when it is the `rider_type` of an `'attachment'` row (`isRiderType`).
+ */
+export interface HostingCompat {
+    rider_type: string;
+    host_type: string;
+    relationship: 'attachment' | 'cargo';
+    /** Most riders of this type one host carries at once (from the art). */
+    max_count: number;
+    /** Riders sharing a group cannot share a host (`'missile'`: Cruise Missiles OR an ICBM). */
+    exclusive_group: string | null;
 }
   
 export interface Facility extends BoardPositionFields {
@@ -148,6 +304,12 @@ export interface Facility extends BoardPositionFields {
     PlatinumOre: number;
     UraniumOre: number;
     health: number;
+    /**
+     * Attacks left this interval — a Launcher or Military Base launching its attached missiles
+     * spends one (D17). Refilled each interval from `facility_types.num_attacks` (migration B3);
+     * null before the first refill.
+     */
+    attacks_remaining?: number | null;
     [key: string]: any;
 }
 
@@ -177,6 +339,13 @@ export interface FacilityType {
     is_variable_output: boolean;
     /** False = tabled for this game (`src/lib/tabledTypes.ts`). */
     is_available?: boolean;
+    /**
+     * Health a new facility of this type starts with (Military Base 300, Launcher 30). Null = the
+     * `facilities.health` column default — read it through `facilityMaxHealth()`.
+     */
+    max_health?: number | null;
+    /** Attacks per interval for a facility that can fire (Launcher 1); null = cannot attack. */
+    num_attacks?: number | null;
     [key: string]: any;
 }
 
@@ -467,6 +636,11 @@ export interface Order {
     nation_id: string;
     facility_id: number;
     piece_type: string;
+    /**
+     * The caller's Military Base a finished military unit arrives STORED (dormant) in; null = it
+     * arrives unplaced, to place on the board. Optional: rows read before the column existed.
+     */
+    deliver_to_base?: number | null;
     [key: number]: string | number;
 }
 

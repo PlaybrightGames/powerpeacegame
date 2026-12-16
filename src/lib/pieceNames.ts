@@ -8,6 +8,8 @@
  * {@link cleanPieceName}: trimmed, blank clears it, at most {@link PIECE_NAME_MAX} characters.
  */
 
+import { groupSizeOf, groupSuffix } from './unitGroups';
+
 /** Must match the cap in `rename_piece` (supabase migration 20260817232000_custom_piece_names). */
 export const PIECE_NAME_MAX = 60;
 
@@ -40,19 +42,26 @@ export interface NameableUnit {
   unit_type: string | null;
   type_id: number | string | null;
   custom_name?: string | null;
+  /** Members in a group of Troops or Space Fighters (R2-7); absent or 1 for a single unit. */
+  group_size?: number | null;
 }
 
-/** The generated label, which never changes: "Tank #2". */
+/**
+ * The generated label: "Tank #2". A group says how many it is — "Troops #3 ×4" (founder,
+ * 2026-12-16, R2-7) — so the number after the × changes as it combines, splits or loses members;
+ * the "#3" never does.
+ */
 export function unitTypeLabel(u: NameableUnit): string {
-  return `${u.unit_type ?? 'Unit'} #${u.type_id ?? '?'}`;
+  return `${u.unit_type ?? 'Unit'} #${u.type_id ?? '?'}${groupSuffix(groupSizeOf(u))}`;
 }
 
-/** The player's name for it if they gave one, otherwise the generated label. */
+/** The player's name for it if they gave one (a group's with its "×4"), otherwise the generated label. */
 export function unitName(u: NameableUnit): string {
-  return u.custom_name?.trim() || unitTypeLabel(u);
+  const name = u.custom_name?.trim();
+  return name ? `${name}${groupSuffix(groupSizeOf(u))}` : unitTypeLabel(u);
 }
 
-/** "Old Ironsides (Tank #2)", or just "Tank #2" when it has no name. */
+/** "Old Ironsides (Tank #2)", or just "Tank #2" when it has no name; "Old Guard (Troops #3 ×4)" for a group. */
 export function unitNameWithType(u: NameableUnit): string {
   const name = u.custom_name?.trim();
   return name ? `${name} (${unitTypeLabel(u)})` : unitTypeLabel(u);
