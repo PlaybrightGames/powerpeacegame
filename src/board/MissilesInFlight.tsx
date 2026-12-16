@@ -30,13 +30,12 @@
  */
 import { useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Line } from '@react-three/drei';
 import type { Group } from 'three';
 import type { MissileStrike } from '../types';
 import { assetRefForKey, type PackManifest } from '../lib/assetResolver';
 import { FittedModel } from './FittedModel';
 import { AIR_CRUISE_ALTITUDE, PIECE_WORLD_SCALE } from './pieceScale';
-import { missileArcAt, missileArcPath, missileFlight, strikeDrawnHeightAt, strikeEndLift, type PointAt } from './journey';
+import { missileArcAt, missileFlight, strikeDrawnHeightAt, strikeEndLift, type PointAt } from './journey';
 import { missilesToDraw } from './combatBoard';
 import { strikeNumber } from '../lib/combat';
 import { useGameTick } from './useGameTick';
@@ -54,7 +53,7 @@ export interface MissilesInFlightProps {
 }
 
 export function MissilesInFlight({ strikes, pointAt, manifest, gameNow, colorFor }: MissilesInFlightProps) {
-  // Its own once-a-second clock, for the lines ahead and for dropping a missile that has landed or
+  // Its own once-a-second clock, for dropping a missile that has landed or
   // been met: ticking the whole board for this would re-render it on every screen (rule 12).
   const now = useGameTick(gameNow, strikes.length > 0);
   const drawn = useMemo(() => missilesToDraw(strikes, now), [strikes, now]);
@@ -71,7 +70,6 @@ export function MissilesInFlight({ strikes, pointAt, manifest, gameNow, colorFor
           artRef={manifest ? assetRefForKey(manifest, 'unit_types', s.missile_type) : null}
           manifest={manifest}
           gameNow={gameNow}
-          now={now}
           color={colorFor(s.nation_id)}
         />
       ))}
@@ -104,7 +102,6 @@ function MissileInFlight({
   artRef,
   manifest,
   gameNow,
-  now,
   color,
 }: {
   strike: MissileStrike;
@@ -116,14 +113,12 @@ function MissileInFlight({
   artRef: string | null;
   manifest: PackManifest | null;
   gameNow: () => number;
-  now: number;
   color: string;
 }) {
   const ref = useRef<Group>(null);
   /** The art's length in world units, once measured: it hangs this far behind its tip. */
   const [length, setLength] = useState(0);
   const flight = useMemo(() => missileFlight(strike, pointAt, 0, meetY, endY), [strike, pointAt, meetY, endY]);
-  const ahead = useMemo(() => (flight ? missileArcPath(flight, now, 32) : []), [flight, now]);
 
   useFrame(() => {
     const g = ref.current;
@@ -139,9 +134,6 @@ function MissileInFlight({
   if (!flight) return null;
   return (
     <>
-      {ahead.length >= 2 && (
-        <Line points={ahead} color={color} lineWidth={1.4} dashed dashSize={0.8} gapSize={0.6} transparent opacity={0.55} />
-      )}
       <group ref={ref} name={`missile-${strike.id}`}>
         {artRef ? (
           <FittedModel

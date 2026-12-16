@@ -23,7 +23,7 @@
 import type { Axial, PlanePoint } from '../lib/hex';
 import type { BoardFrames, DrawnCell } from '../lib/boardFrames';
 import { locateOnPath } from '../lib/travel';
-import { arcPath, arcPeak, arcPoint, arcTangent, groundDistance, noseAttitude, noseRotation } from '../lib/missileArc';
+import { arcPeak, arcPoint, arcTangent, groundDistance, noseAttitude, noseRotation } from '../lib/missileArc';
 
 export interface Journey {
   /** The route's cells on this planet, start first. */
@@ -812,17 +812,6 @@ export function missileArcAt(
     pitch: noseAttitude(tangent).pitch,
     arrived: s >= 1,
   };
-}
-
-/**
- * The rest of a missile's arc, as world points — the dashed line ahead of it. Every sample is the
- * expression that places the missile ({@link missileArcAt}), so the missile is always on its line.
- * Empty once it has arrived.
- */
-export function missileArcPath(flight: MissileFlight, nowInterval: number, samples: number): WorldPoint[] {
-  const s = flightProgress(flight.journey, nowInterval);
-  const { from, to } = flightEnds(flight.journey, nowInterval, flight.pointAt);
-  return arcPath(from, to, s, arcPeak(groundDistance(from, to)), samples);
 }
 
 /**

@@ -16,7 +16,6 @@ import {
   journeyStepsReached,
   localDrawnAt,
   missileArcAt,
-  missileArcPath,
   missileFlight,
   missileXZAt,
   nearestAllowedStep,
@@ -379,16 +378,6 @@ describe('G10 — a missile in the air', () => {
       expect(missileArcAt(flight, at(0.1)).pitch).toBeGreaterThan(0.3);
       expect(Math.abs(missileArcAt(flight, at(0.5)).pitch)).toBeLessThan(0.15);
       expect(missileArcAt(flight, at(0.9)).pitch).toBeLessThan(-0.3);
-    });
-
-    it('draws the dashed line on the same arc, from the missile to the target', () => {
-      const t = at(0.3);
-      const path = missileArcPath(flight, t, 16);
-      const here = missileArcAt(flight, t).position;
-      path[0].forEach((v, i) => expect(v).toBeCloseTo(here[i], 9));
-      const end = base({ p: 'p1', q: -8, r: 0 }, t);
-      path[16].forEach((v, i) => expect(v).toBeCloseTo(end[i], 9));
-      expect(missileArcPath(flight, at(1), 16)).toEqual([]);
     });
 
     it('an interceptor meets its strike in mid-air, where the strike is drawn then', () => {

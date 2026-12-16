@@ -107,16 +107,3 @@ export function noseRotation(direction: Vec3): { x: number; y: number } {
   return { x: Math.PI / 2 - pitch, y: yaw ?? 0 };
 }
 
-/**
- * The arc from progress `s0` to the end, as `samples + 1` points — the dashed "path ahead". Every
- * sample is {@link arcPoint}, the very expression that places the missile, so the missile always
- * sits on its own line. Empty once it has arrived.
- */
-export function arcPath(from: Vec3, to: Vec3, s0: number, peak: number, samples: number): [number, number, number][] {
-  const start = clamp01(s0);
-  if (start >= 1) return [];
-  const n = Math.max(1, Math.floor(samples));
-  const out: [number, number, number][] = [];
-  for (let i = 0; i <= n; i += 1) out.push(arcPoint(from, to, start + (1 - start) * (i / n), peak));
-  return out;
-}

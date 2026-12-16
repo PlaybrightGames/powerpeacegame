@@ -6,7 +6,6 @@ import {
   MISSILE_ARC_MIN_PEAK,
   MISSILE_ARC_PEAK_PER_DISTANCE,
   arcLift,
-  arcPath,
   arcPeak,
   arcPoint,
   arcTangent,
@@ -129,16 +128,3 @@ describe('noseRotation — turns upright art (nose +Y) onto the direction of tra
   });
 });
 
-describe('arcPath — the dashed line ahead', () => {
-  it('runs from where the missile is now to the target, on the arc', () => {
-    const path = arcPath(from, to, 0.4, peak, 6);
-    expect(path).toHaveLength(7);
-    expect(path[0]).toEqual(arcPoint(from, to, 0.4, peak));
-    expect(path[3]).toEqual(arcPoint(from, to, 0.7, peak));
-    expect(path[6]).toEqual([40, 2, 0]);
-  });
-  it('is empty once it has arrived, and has at least one segment', () => {
-    expect(arcPath(from, to, 1, peak, 8)).toEqual([]);
-    expect(arcPath(from, to, 0, peak, 0)).toHaveLength(2);
-  });
-});
