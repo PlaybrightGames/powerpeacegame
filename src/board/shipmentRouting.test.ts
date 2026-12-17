@@ -619,6 +619,13 @@ describe('delivery — unload next door, to anyone', () => {
       .toEqual(['facility:4', 'settlement:5', 'unit:77']);
   });
 
+  // Founder, 2026-12-17: "the launcher should not be able to store anything".
+  it('never offers a building that stores nothing, such as a Launcher', () => {
+    const pieces = [truck, beside(), beside({ id: 9, type_key: 'Launcher', q: 0, r: 1 })];
+    expect(deliveryTargets(truck, { q: 0, r: 0 }, pieces, HAULERS, new Set(['Launcher'])).map((p) => `${p.kind}:${p.id}`))
+      .toEqual(['facility:4']);
+  });
+
   it('draws a line from the truck’s shipments in turn, addressed by type_id AND nation', () => {
     const ships = [
       shipRow({ shipment_id: 9, unit_id: 13, cargo: [{ resource: 'Copper', amount: 2 }] }),

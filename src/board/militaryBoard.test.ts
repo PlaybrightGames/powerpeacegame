@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  acceptDeliveryVerbs,
   attachPicker,
   attachedRiders,
   canMoveOnItsOwn,
@@ -444,6 +445,25 @@ describe('detachPicker', () => {
     expect(picker?.options).toHaveLength(6);
     expect(picker?.options[0].label).toBe('Cell 1 — next to Launcher #9');
     expect(keys(picker)).not.toContain('into-base');
+  });
+
+  // Founder, 2026-12-17: "if a shipping unit is there and the launcher wants to detach and send as
+  // shipment (all as one), they can".
+  it('a Launcher hands its missile straight to a carrier on the ground beside it, ahead of the cells', () => {
+    const cm = unit(1, 'Cruise Missile', { hosting: 'attachment', host_facility: 9 });
+    const picker = detachPicker(1, ctx([cm, at(2, 'Truck', 1, 0), at(3, 'Truck', 3, 0), at(4, 'Tank', 0, 1)], [facility(9, 'Launcher', 0, 0)]));
+    expect(picker?.options[0]).toMatchObject({
+      key: 'unit:2', group: 'Onto a carrier beside it, as a shipment', confirm: 'Load it onto this',
+      call: { fn: 'detach_rider', args: { p_rider_id: 1, p_carrier_id: 2 } },
+    });
+    expect(keys(picker)).not.toContain('unit:3'); // not beside it
+    expect(keys(picker)).not.toContain('unit:4'); // not a carrier
+  });
+
+  it('a rider on a UNIT on the ground is not handed to a carrier — it still comes off onto a cell', () => {
+    const cm = unit(1, 'Cruise Missile', { hosting: 'attachment', host_unit: 5 });
+    const picker = detachPicker(1, ctx([cm, at(5, 'Convoy', 0, 0), at(2, 'Truck', 1, 0)]));
+    expect(keys(picker)).not.toContain('unit:2');
   });
 
   // Founder, 2026-12-16 (R2-5): a radar detached from a Military Base — "Let's give an option for
@@ -1031,5 +1051,43 @@ describe('pieceArtRef', () => {
 
   it('draws nothing for a type with no art at all', () => {
     expect(pieceArtRef(manifest, { kind: 'unit', typeKey: 'No Such Piece', riders: [{ type: 'ICBM', count: 1 }] })).toBeNull();
+  });
+});
+
+// Founder, 2026-12-17: "If a shipping unit is next to it that is carry an ICBM or missiles as cargo,
+// it should show an option to accept delivery and attach (all as one) ... the launcher can never store
+// extras, only what it can attach at the time."
+describe('acceptDeliveryVerbs', () => {
+  const launcher = facility(9, 'Launcher', 0, 0);
+  const truck = at(2, 'Truck', 1, 0);
+
+  it('offers each missile aboard a carrier beside the Launcher, as one call', () => {
+    const verbs = acceptDeliveryVerbs(9, ctx([truck, unit(10, 'Cruise Missile', { hosting: 'cargo', host_unit: 2 })], [launcher]));
+    expect(verbs).toEqual([{
+      key: 'mil-accept-10',
+      label: 'Accept Cruise Missile #10 from Truck #2 and attach',
+      call: { fn: 'unload_piece', args: { p_piece_id: 10, p_mode: 'attach', p_target_kind: 'facility', p_target_id: 9 } },
+      cardAfter: { kind: 'facility', id: 9 },
+    }]);
+  });
+
+  it('offers nothing it cannot take: a full Launcher, another kind, a tank, or a carrier far away', () => {
+    const full = [1, 3].map((id) => unit(id, 'Cruise Missile', { hosting: 'attachment', host_facility: 9 }));
+    const aboard = (id: number, t: string, host = 2) => unit(id, t, { hosting: 'cargo', host_unit: host });
+    expect(acceptDeliveryVerbs(9, ctx([truck, ...full, aboard(10, 'Cruise Missile')], [launcher]))).toEqual([]);
+    expect(acceptDeliveryVerbs(9, ctx([truck, full[0], aboard(10, 'ICBM')], [launcher]))).toEqual([]);
+    expect(acceptDeliveryVerbs(9, ctx([truck, aboard(10, 'Tank')], [launcher]))).toEqual([]);
+    expect(acceptDeliveryVerbs(9, ctx([at(3, 'Truck', 3, 0), aboard(10, 'ICBM', 3)], [launcher]))).toEqual([]);
+  });
+
+  it('waits until the carrier stops moving', () => {
+    const moving = unit(2, 'Truck', { planet_id: P, q: 1, r: 0, ...MOVING });
+    expect(acceptDeliveryVerbs(9, ctx([moving, unit(10, 'ICBM', { hosting: 'cargo', host_unit: 2 })], [launcher]))).toEqual([]);
+  });
+
+  it('shows on the Launcher’s card', () => {
+    const c = ctx([truck, unit(10, 'ICBM', { hosting: 'cargo', host_unit: 2 })], [launcher]);
+    const row = rowsOf(c.units, c.facilities).find((r) => r.kind === 'facility' && r.id === 9) as BoardPieceRow;
+    expect(militaryCardVerbs(row, c).map((v) => v.label)).toContain('Accept ICBM #10 from Truck #2 and attach');
   });
 });

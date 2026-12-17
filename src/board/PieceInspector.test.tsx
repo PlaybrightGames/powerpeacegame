@@ -28,6 +28,17 @@ describe('PieceInspector', () => {
     expect(screen.getByText('Copper')).toBeInTheDocument();
   });
 
+  // Founder, 2026-12-17: storage "list first instead of hiding it at the bottom".
+  it('lists what it holds before the buttons and the facts', () => {
+    const actions = [{ key: 'x', label: 'Create shipment', onClick: vi.fn() }];
+    render(<PieceInspector report={report} onClose={vi.fn()} actions={actions} />);
+    const store = screen.getByRole('heading', { name: 'Aboard' });
+    const button = screen.getByRole('button', { name: 'Create shipment' });
+    const fact = screen.getByText('interval 17');
+    expect(store.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(store.compareDocumentPosition(fact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('closes from its button', () => {
     const onClose = vi.fn();
     render(<PieceInspector report={report} onClose={onClose} />);

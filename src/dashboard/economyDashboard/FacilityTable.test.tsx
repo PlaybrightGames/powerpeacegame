@@ -241,3 +241,24 @@ describe('FacilityTable naming', () => {
     expect(screen.getByRole('dialog', { name: 'Rename Military Base #7' })).toBeInTheDocument();
   });
 });
+
+// Founder, 2026-12-17: "hide the create/deliver shipment from everywhere on dashboard … only the
+// board should show this option", and storage "list first instead of hiding it at the bottom".
+describe('FacilityTable card', () => {
+  it('offers no shipment buttons — shipping is done on the board', () => {
+    render(<FacilityTable />);
+    expect(screen.queryByRole('button', { name: /create shipment/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /deliver shipment/i })).toBeNull();
+  });
+
+  it('lists the storage before the health, output and costs', () => {
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      facilities: [{ ...facility('Iron Mine', 6), iron_ore: 40 }],
+    });
+    const { container } = render(<FacilityTable />);
+    const body = container.querySelector('.card-body') as HTMLElement;
+    expect(body.firstElementChild?.className).toContain('stored-resources-section');
+    expect(body.firstElementChild?.textContent).toContain('Iron Ore:40');
+  });
+});

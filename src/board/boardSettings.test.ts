@@ -38,6 +38,7 @@ describe('load/save board settings', () => {
       showGauge: false,
       placementCollapsed: true,
       adminControls: false,
+      showBorders: true,
     };
     saveBoardSettings(custom);
     expect(loadBoardSettings()).toEqual(custom);
@@ -49,6 +50,12 @@ describe('load/save board settings', () => {
     expect(loadBoardSettings().adminControls).toBe(true);
     localStorage.setItem('board.settings', JSON.stringify({ adminControls: false }));
     expect(loadBoardSettings().adminControls).toBe(false);
+  });
+
+  it('hides the nation borders until a player turns them on (founder, 2026-12-17)', () => {
+    expect(loadBoardSettings().showBorders).toBe(false);
+    localStorage.setItem('board.settings', JSON.stringify({ showBorders: true }));
+    expect(loadBoardSettings().showBorders).toBe(true);
   });
 
   it('merges partial saved values over defaults', () => {

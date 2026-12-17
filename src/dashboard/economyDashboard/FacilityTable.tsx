@@ -1,22 +1,18 @@
 import { STORED_RESOURCES } from '../../lib/inventory';
 import { toggleFacility } from './facilityToggle';
 import { facilityMaxHealth, refinesLabel } from '../../lib/pieceStats';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useGameData } from '../../GameContext';
 import { Facility } from '../../types'; 
 import '../../styles/economyStyles.css';
-import { supabase } from '../../supabaseClient';
-import { negativeTextColor, resourceColors } from '../../styleConstants';
-import { stableTextColor } from '../../styleConstants';
+import { resourceColors } from '../../styleConstants';
 import { additiveTextColor } from '../../styleConstants';
 import { useMemo } from 'react';
 // Single source of truth for resource ordering — see FACILITY_RESOURCE_ORDER below.
 import { DISPLAY_RESOURCES } from './NationalResourceFlowTable';
-import { manifestFor, manifestLabel, carriedAmount } from './shipmentManifest';
 import { InfoTooltip } from '../InfoTooltip';
-import { shippingUnits } from './shippingUnits';
 import { RenamePieceDialog } from '../RenamePieceDialog';
-import { carrierName, facilityName, facilityTypeLabel } from '../../lib/pieceNames';
+import { facilityName, facilityTypeLabel } from '../../lib/pieceNames';
 
 // The one list, shared with the board's piece card and ship panel (src/lib/inventory.ts).
 const STORAGE_RESOURCES = STORED_RESOURCES;
@@ -181,36 +177,13 @@ const getHealthGradient = (percentage: number): string => {
 };
 
 export function FacilityTable() {
-  const { facilities, facilityTypes, profile, units, unitTypes, shipments, shipmentItems, refresh } = useGameData();
+  const { facilities, facilityTypes, units, refresh } = useGameData();
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   
-  const [activeShipmentFacility, setActiveShipmentFacility] = useState<Facility | null>(null);
-  const [activeDeliveryFacility, setActiveDeliveryFacility] = useState<Facility | null>(null);
   // The facility being renamed (a Military Base or HQ is a facility too).
   const [renamingFacility, setRenamingFacility] = useState<Facility | null>(null);
 
   const [searchQuery, setSearchQuery] = useState<string>('');
-
-  const [shipmentForm, setShipmentForm] = useState({
-    resource: '',
-    amount: '',
-    unitGlobalId: '',
-    destination: '',
-    notes: ''
-  });
-
-  const [deliveryForm, setDeliveryForm] = useState({
-    shipmentId: '',
-    // Which resource off the manifest is being delivered — a shipment can carry several.
-    resource: '',
-    amount: ''
-  });
-
-  const selectedShipment = shipments?.find(s => s.shipment_id === parseInt(deliveryForm.shipmentId));
-
-  // Units that can carry a shipment — derived, not copied into state by an effect.
-  const availableUnits = useMemo(() => shippingUnits(units, unitTypes), [units, unitTypes]);
 
   /**
    * Enable / disable a facility, auto-staffing it if it needs a worker and has none.
@@ -228,66 +201,6 @@ export function FacilityTable() {
   if (problem) setErrorMsg(problem);
   else await refresh();
 };
-
-  const handleCreateShipment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!profile?.nation_id || !activeShipmentFacility) return;
-
-    setLoading(true);
-      
-    const selectedUnit = availableUnits.find(u => u.id === parseInt(shipmentForm.unitGlobalId));
-      if (!selectedUnit) {
-        setErrorMsg('Please select a shipping unit');
-        setLoading(false);
-        return;
-      }
-    
-
-    const { error } = await supabase.rpc('create_shipment', { 
-      p_resource: shipmentForm.resource,
-      p_amount: parseInt(shipmentForm.amount), 
-      p_origin_id: activeShipmentFacility.type_id, 
-      p_origin_type: activeShipmentFacility.facility_type,
-      p_origin_nation: profile.nation_id, 
-      p_unit_id: selectedUnit.type_id,
-      p_unit_type: selectedUnit.unit_type,            
-      p_destination: shipmentForm.destination, 
-      p_notes: shipmentForm.notes,
-    });
-
-    if (error) {
-      setErrorMsg(error.message);
-      setLoading(false);
-    } else {
-      setActiveShipmentFacility(null);
-      setShipmentForm({ resource: '', amount: '', unitGlobalId: '', destination: '', notes: '' });
-      setLoading(false);
-    }
-  };
-
-  const handleCompleteShipment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeDeliveryFacility || !profile?.nation_id) return;
-
-    setLoading(true);
-    const { error } = await supabase.rpc('complete_shipment', { 
-      p_shipment_id: parseInt(deliveryForm.shipmentId),
-      p_resource: deliveryForm.resource,
-      p_amount: parseInt(deliveryForm.amount),
-      p_destination_id: activeDeliveryFacility.type_id,
-      p_destination_type: activeDeliveryFacility.facility_type,
-      p_destination_nation: profile.nation_id
-    });
-
-    if (error) {
-      setErrorMsg(error.message);
-      setLoading(false);
-    } else {
-      setActiveDeliveryFacility(null);
-      setDeliveryForm({ shipmentId: '', resource: '', amount: '' });
-      setLoading(false);
-    }
-  };
 
   const getOperatingCost = (facility: Facility): number => {
     const typeDef = facilityTypes.find((t: any) => t.facility_type === facility.facility_type);
@@ -403,6 +316,23 @@ export function FacilityTable() {
                   )}
 
                   <div className="card-body">
+                    {/* Storage first, where it is seen (founder, 2026-12-17: "list first instead of hiding it at the bottom"). */}
+                    <div className="stored-resources-section" style={{ marginTop: 0, marginBottom: '8px' }}>
+                      <h5 className="section-title">Storage</h5>
+                      <div className="storage-mini-grid">
+                        {availableInStorage.map(res => {
+                          const backendKey = getBackendKey(res);
+                          const value = Number(facility[backendKey as keyof Facility]) || 0;
+                          return (
+                            <div key={res} className="storage-pill">
+                              <span style={{ color: resourceColors[res], marginRight: '4px' }}>●</span>
+                              <span className="res-label">{res}:</span> 
+                              <span className="res-value">{value.toLocaleString()}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <div className="facility-health-container" style={{ margin: '2px 0 10px 0', padding: '0 4px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', marginBottom: '3px', opacity: 0.85 }}>
                         <span style={{ fontWeight: 'bold' }}>{currentHealth} / {maxHealth} HP</span>
@@ -430,34 +360,13 @@ export function FacilityTable() {
                         }    
                     </div>
 
-                    <div className="stored-resources-section">
-                      <h5 className="section-title">Storage</h5>
-                      <div className="storage-mini-grid">
-                        {availableInStorage.map(res => {
-                          const backendKey = getBackendKey(res);
-                          const value = Number(facility[backendKey as keyof Facility]) || 0;
-                          return (
-                            <div key={res} className="storage-pill">
-                              <span style={{ color: resourceColors[res], marginRight: '4px' }}>●</span>
-                              <span className="res-label">{res}:</span> 
-                              <span className="res-value">{value.toLocaleString()}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
                   </div>
 
                   <div className="card-overlay" style={{ flexDirection: 'column', gap: '6px', padding: '10px' }}>
                     <button onClick={() => handleToggle(facility)} className={facility.is_active ? 'btn-disable' : 'btn-enable'} style={{ width: '90%' }}>
                       {facility.is_active ? 'Disable' : 'Enable'}
                     </button>
-                    <button onClick={() => setActiveShipmentFacility(facility)} className="btn-primary" style={{ width: '90%', fontSize: '0.75rem' }}>
-                      Create Shipment
-                    </button>
-                    <button onClick={() => setActiveDeliveryFacility(facility)} className="btn-secondary" style={{ width: '90%', fontSize: '0.75rem', background: '#3d5a99' }}>
-                      Deliver Shipment
-                    </button>
+                    {/* Shipments are made and delivered on the board only (founder, 2026-12-17). */}
                     <button
                       type="button"
                       onClick={() => setRenamingFacility(facility)}
@@ -542,157 +451,6 @@ export function FacilityTable() {
         />
       )}
 
-      {/* CREATE SHIPMENT MODAL */}
-      {activeShipmentFacility && (
-        <div className="modal-overlay">
-          <div className="modal-content modal-large">
-            <h4>Ship from {facilityName(activeShipmentFacility)}</h4>
-            <form onSubmit={handleCreateShipment}>
-              <div className="form-grid">
-                <div className="input-group">
-                  <label>Resource</label>
-                  <select 
-                    aria-label="Resource"
-                    value={shipmentForm.resource}
-                    onChange={(e) => setShipmentForm({...shipmentForm, resource: e.target.value})} 
-                    required
-                    className="modal-select"
-                  >
-                    <option value="" disabled>Select Resource</option>
-                    {STORAGE_RESOURCES.filter(res => {
-                      const backendKey = getBackendKey(res);
-                      return (Number(activeShipmentFacility[backendKey as keyof Facility]) || 0) > 0;
-                    }).map(res => (
-                      <option key={res} value={res}>{res}</option>
-                    ))}
-                  </select>
-                </div>
-                
-                <div className="input-group">
-                  <label>Amount</label>
-                  <input aria-label="Amount" type="number" value={shipmentForm.amount} onChange={(e) => setShipmentForm({...shipmentForm, amount: e.target.value})} required />
-                </div>
-
-                <div className="input-group" style={{ gridColumn: 'span 2' }}>
-                  <label>Shipping Unit</label>
-                  <select 
-                    required className="modal-select"
-                    aria-label="Shipping Unit"
-                    value={shipmentForm.unitGlobalId}
-                    onChange={(e) => setShipmentForm({...shipmentForm, unitGlobalId: e.target.value})}
-                  >
-                    <option value="" disabled>Select Unit...</option>
-                    {availableUnits.map((unit) => <option key={unit.id} value={unit.id}>{unit.display_name}</option>)}
-                  </select>
-                </div>
-
-                <div className="input-group" style={{ gridColumn: 'span 2' }}>
-                  <label>Destination Label</label>
-                  <input aria-label="Destination Label" type="text" value={shipmentForm.destination} onChange={(e) => setShipmentForm({...shipmentForm, destination: e.target.value})} required />
-                </div>
-
-                <div className="input-group" style={{ gridColumn: 'span 2' }}>
-                  <label>Notes</label>
-                  <textarea 
-                    rows={2} 
-                    aria-label="Notes"
-                    value={shipmentForm.notes}
-                    onChange={(e) => setShipmentForm({...shipmentForm, notes: e.target.value})} 
-                    placeholder="Optional details..."
-                  />
-                </div>
-              </div>
-              <div className="modal-actions" style={{ marginTop: '15px' }}>
-                <button type="button" onClick={() => setActiveShipmentFacility(null)} className="btn-secondary">Cancel</button>
-                <button type="submit" className="btn-primary" disabled={loading}>
-                  {loading ? 'Processing...' : 'Create'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* DELIVER SHIPMENT MODAL */}
-      {activeDeliveryFacility && (
-        <div className="modal-overlay">
-          <div className="modal-content modal-large">
-            <h4>Deliver to {facilityName(activeDeliveryFacility)}</h4>
-            <form onSubmit={handleCompleteShipment}>
-              <div className="form-grid">
-                <div className="input-group" style={{ gridColumn: 'span 2' }}>
-                  <label>Select Incoming Shipment</label>
-                  <select 
-                    required className="modal-select"
-                    aria-label="Select Incoming Shipment"
-                    value={deliveryForm.shipmentId}
-                    onChange={(e) => {
-                      // Picking a shipment clears any previous resource/amount rather than
-                      // carrying a stale pair over from a different manifest.
-                      setDeliveryForm({ shipmentId: e.target.value, resource: '', amount: '' });
-                    }}
-                  >
-                    <option value="" disabled>Select shipment...</option>
-                    {shipments?.map(s => (
-                      // Handle displaying legacy uppercase/snake_case string values cleanly in the selector text
-                      <option key={s.shipment_id} value={s.shipment_id}>ID: {s.shipment_id} — {manifestLabel(shipmentItems, s.shipment_id)}</option>
-                    ))}
-                  </select>
-                </div>
-
-                {selectedShipment && (
-                  <div className="info-box" style={{ gridColumn: 'span 2', background: '#222', padding: '10px', fontSize: '0.85rem', borderRadius: '4px', border: '1px solid #444' }}>
-                    <span style={{ color: '#aaa' }}>Manifest: </span> 
-                    <span style={{ color: '#fff', fontWeight: 'bold' }}>
-                        {manifestLabel(shipmentItems, selectedShipment.shipment_id)} on {carrierName(selectedShipment.unit_type, units?.find(u => u.global_id === selectedShipment.unit_id), "Unknown")}
-                    </span>
-                    <div style={{ marginTop: '4px', opacity: 0.8, fontSize: '0.75rem' }}>
-                        Heading to: {selectedShipment.destination}
-                    </div>
-                  </div>
-                )}
-
-                {/* Which resource off the manifest. Required now that a shipment can carry
-                    more than one — "deliver 400" is otherwise ambiguous. */}
-                <div className="input-group">
-                  <label htmlFor="facility-deliver-resource">Resource to Deposit</label>
-                  <select
-                    id="facility-deliver-resource"
-                    className="modal-select"
-                    required
-                    value={deliveryForm.resource}
-                    disabled={!selectedShipment}
-                    onChange={(e) => setDeliveryForm({ ...deliveryForm, resource: e.target.value, amount: selectedShipment ? String(carriedAmount(shipmentItems, selectedShipment.shipment_id, e.target.value)) : '' })}
-                  >
-                    <option value="" disabled>Select resource...</option>
-                    {selectedShipment && manifestFor(shipmentItems, selectedShipment.shipment_id).map(i => (
-                      <option key={i.resource} value={i.resource}>{i.resource} ({i.amount.toLocaleString()})</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="input-group">
-                  <label>Amount to Deposit</label>
-                  <input 
-                    type="number" 
-                    max={selectedShipment ? carriedAmount(shipmentItems, selectedShipment.shipment_id, deliveryForm.resource) : undefined}
-                    aria-label="Amount to Deposit"
-                    value={deliveryForm.amount}
-                    onChange={(e) => setDeliveryForm({...deliveryForm, amount: e.target.value})} 
-                    required 
-                  />
-                </div>
-              </div>
-              <div className="modal-actions" style={{ marginTop: '15px' }}>
-                <button type="button" onClick={() => setActiveDeliveryFacility(null)} className="btn-secondary">Cancel</button>
-                <button type="submit" className="btn-primary" disabled={loading || !selectedShipment}>
-                  {loading ? 'Processing...' : 'Finalize Delivery'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

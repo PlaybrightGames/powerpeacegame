@@ -26,6 +26,11 @@ export interface BoardSettings {
    * (`hostControlsOn`).
    */
   adminControls: boolean;
+  /**
+   * Draw the nations' borders — the land the host painted for each nation, in its colour
+   * (founder, 2026-12-17). Off by default; every player can turn it on.
+   */
+  showBorders: boolean;
 }
 
 const STORAGE_KEY = 'board.settings';
@@ -45,6 +50,7 @@ export const DEFAULT_BOARD_SETTINGS: BoardSettings = {
   // first run. One click collapses it and the choice sticks per device.
   placementCollapsed: false,
   adminControls: true,
+  showBorders: false,
 };
 
 /** Clamp a spin speed into the allowed range (guards bad stored/typed input). */
@@ -87,6 +93,7 @@ export function loadBoardSettings(): BoardSettings {
             ? saved.placementCollapsed
             : base.placementCollapsed,
         adminControls: typeof saved.adminControls === 'boolean' ? saved.adminControls : base.adminControls,
+        showBorders: typeof saved.showBorders === 'boolean' ? saved.showBorders : base.showBorders,
       };
     }
     // Migrate the old spin-only key so an earlier "Off" choice carries over.

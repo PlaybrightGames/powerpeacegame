@@ -556,18 +556,44 @@ export function detachPicker(riderId: number, ctx: MilitaryContext): Picker | nu
     waterTiles(map),
     map.tiles,
   );
+  // A BUILDING hands its rider straight to a carrier of yours on the ground beside it — "detach and
+  // send as shipment (all as one)" (founder, 2026-12-17; `detach_rider` p_carrier_id, 20261217130000).
+  // Attached when the carrier can carry it so, else as cargo. Offered ahead of the cells.
+  const handOver: PickOption[] = [];
+  if (hostFacility) {
+    for (const u of ctx.units) {
+      if (u.nation_id !== ctx.nationId || !standing(ctx, u) || u.planet_id !== planetId || !hasCell(u)) continue;
+      if (axialDistance(hostCell, { q: u.q as number, r: u.r as number }) > 1 || standingLevel(ctx, u) === 'air') continue;
+      const attaches = attachRefusal(ctx.compat, u.unit_type, rider.unit_type, ridersOn(ctx.units, { kind: 'unit', id: u.global_id })) === null;
+      if (!attaches && !(isCarrier(ctx, u) && hasRoom(ctx, u))) continue;
+      handOver.push({
+        key: `unit:${u.global_id}`,
+        group: attaches ? HAND_TO_HOST : HAND_TO_CARRIER,
+        label: unitName(u),
+        confirm: attaches ? 'Attach it to this' : 'Load it onto this',
+        at: unitSpot(u), piece: { kind: 'unit', id: u.global_id },
+        call: { fn: 'detach_rider', args: { p_rider_id: rider.global_id, p_carrier_id: u.global_id } },
+      });
+    }
+  }
+  const withHandOver = (picker: Picker): Picker =>
+    handOver.length === 0 ? picker : { ...picker, options: [...handOver, ...picker.options], empty: null };
+
   const options = cellOptions(ctx, planetId, cells, 'Closest free cells', 'Detach it here', '', (c, layer) => ({
     fn: 'detach_rider',
     args: { p_rider_id: rider.global_id, p_planet_id: planetId, p_q: c.q, p_r: c.r, p_layer: layer },
   }));
-  if (options.length > 0) return withBase({ ...base, options, empty: null });
-  if (ring === null) return withBase(none(`There is no free cell on this planet to put the ${rider.unit_type} down on.`));
+  if (options.length > 0) return withHandOver(withBase({ ...base, options, empty: null }));
+  if (ring === null) return withHandOver(withBase(none(`There is no free cell on this planet to put the ${rider.unit_type} down on.`)));
   const away = `${ring} cell${ring === 1 ? '' : 's'}`;
-  return withBase(none(
+  return withHandOver(withBase(none(
     `A rider comes off onto the closest open cells only, and every open cell ${away} from ${hostLabel} is water or past the edge of the planet.` +
       (hostUnit ? ` Move ${hostLabel} next to dry land first.` : ''),
-  ));
+  )));
 }
+
+const HAND_TO_CARRIER = 'Onto a carrier beside it, as a shipment';
+const HAND_TO_HOST = 'Onto a host beside it, attached';
 
 // ── Unload a piece from a carrier (rules 3b, 4c, defaults D6, D7) ───────────────────────────────
 
@@ -984,10 +1010,42 @@ export function militaryCardVerbs(row: BoardPieceRow, ctx: MilitaryContext): Car
       verbs.push({ key: 'mil-split', label: 'Split…', open: { verb: 'split', pieceId: unit.global_id } });
     }
   }
+  if (row.kind === 'facility') verbs.push(...acceptDeliveryVerbs(row.id, ctx));
   if (row.kind === 'unit' || row.kind === 'facility') {
     for (const rider of attachedRiders({ kind: row.kind, id: row.id }, ctx.units)) {
       if ((detachPicker(rider.global_id, ctx)?.options.length ?? 0) === 0) continue;
       verbs.push({ key: `mil-detach-${rider.global_id}`, label: `Detach ${unitName(rider)}…`, open: { verb: 'detach', pieceId: rider.global_id } });
+    }
+  }
+  return verbs;
+}
+
+/**
+ * "Accept delivery and attach" on a building's card (founder, 2026-12-17, on the Launcher: "If a
+ * shipping unit is next to it that is carry an ICBM or missiles as cargo, it should show an option to
+ * accept delivery and attach (all as one)"). One verb per piece aboard a parked carrier of yours
+ * beside it that the building can take now — only up to what it carries (the hosting trigger's
+ * maximum, one kind at a time), so it never takes an extra. One call: `unload_piece` mode 'attach'.
+ */
+export function acceptDeliveryVerbs(facilityId: number, ctx: MilitaryContext): CardVerb[] {
+  const building = ownFacility(ctx, facilityId);
+  if (!building || !hasCell(building)) return [];
+  const aboard = ridersOn(ctx.units, { kind: 'facility', id: building.global_id });
+  const verbs: CardVerb[] = [];
+  for (const carrier of ctx.units) {
+    if (carrier.nation_id !== ctx.nationId || unitState(carrier) !== 'placed' || !isParked(carrier, nowOf(ctx))) continue;
+    if (frameDistance(carrier, building) > 1) continue;
+    for (const piece of cargoPieces(carrier.global_id, ctx.units)) {
+      if (attachRefusal(ctx.compat, building.facility_type, piece.unit_type, aboard) !== null) continue;
+      verbs.push({
+        key: `mil-accept-${piece.global_id}`,
+        label: `Accept ${unitName(piece)} from ${unitName(carrier)} and attach`,
+        call: {
+          fn: 'unload_piece',
+          args: { p_piece_id: piece.global_id, p_mode: 'attach', p_target_kind: 'facility', p_target_id: building.global_id },
+        },
+        cardAfter: { kind: 'facility', id: building.global_id },
+      });
     }
   }
   return verbs;

@@ -248,6 +248,8 @@ export function deliveryTargets(
   at: Axial,
   pieces: readonly BoardPieceRow[],
   carrierTypes: ReadonlySet<string>,
+  /** Building types that store nothing (the Launcher): never a place to deliver resources. */
+  storeNothing: ReadonlySet<string> = new Set(),
 ): BoardPieceRow[] {
   const around = new Set(axialNeighbors(at).map((c) => `${c.q},${c.r}`));
   return pieces.filter(
@@ -256,7 +258,8 @@ export function deliveryTargets(
       p.q !== null && p.r !== null && around.has(`${p.q},${p.r}`) &&
       !(p.kind === 'unit' && p.id === unit.id) &&
       typeof p.type_id === 'number' && p.type_key !== null && p.nation !== null &&
-      (p.kind !== 'unit' || carrierTypes.has(p.type_key)),
+      (p.kind !== 'unit' || carrierTypes.has(p.type_key)) &&
+      !(p.kind === 'facility' && storeNothing.has(p.type_key)),
   );
 }
 

@@ -307,3 +307,14 @@ export function parseLabelFile(
   }
   return { ok: true, sets };
 }
+
+/**
+ * Only the cells some nation owns — the nations' borders, for the players' "Borders" setting
+ * (founder, 2026-12-17). Unclaimed cells are left out, so open land shows the planet itself.
+ * Returns the same set when every cell is owned, so a caller's memo keeps its identity.
+ */
+export function ownedCellsOnly(labels: LabelSet): LabelSet {
+  const owned = [...labels.cells].filter(([, cell]) => cell.owner != null && cell.owner !== '');
+  if (owned.length === labels.cells.size) return labels;
+  return { ...labels, cells: new Map(owned) };
+}

@@ -234,10 +234,13 @@ export interface UnitType {
     is_available: boolean | null;
     /** False = in the game but not for sale (the Worker). */
     is_purchasable: boolean | null;
-    /** Workers one factory order uses up — any not working at a facility (Troops 1); 0 = none. */
-    worker_cost?: number | null;
-    /** Pieces one factory order delivers (Troops 2); 1 when unset. */
-    units_per_order?: number | null;
+    /**
+     * Workers one factory order uses up — any not working at a facility (Troops 1); 0 = none.
+     * `| null` rather than optional, like `is_available`: the index signature admits no undefined.
+     */
+    worker_cost: number | null;
+    /** Pieces one factory order delivers (Troops 2); 1 when null. */
+    units_per_order: number | null;
     /** Damage dealt to every piece in the cells touching the target (ICBM 25); 0 = none. */
     splash_damage: number | null;
     /** How many rings of cells around the target the splash reaches (ICBM 1); 0 = none. */
@@ -343,6 +346,11 @@ export interface FacilityType {
     is_variable_output: boolean;
     /** False = tabled for this game (`src/lib/tabledTypes.ts`). */
     is_available?: boolean;
+    /**
+     * False = this building stores no resources at all — the Launcher, which carries only what is
+     * attached to it (founder, 2026-12-17). The server refuses any resource in one.
+     */
+    holds_resources?: boolean;
     /**
      * Health a new facility of this type starts with (Military Base 300, Launcher 30). Null = the
      * `facilities.health` column default — read it through `facilityMaxHealth()`.

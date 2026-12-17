@@ -8,6 +8,7 @@ import {
   labelFit,
   labelKey,
   labelSetsFromRows,
+  ownedCellsOnly,
   parseLabelFile,
   seedLabels,
   terrainFingerprint,
@@ -259,5 +260,22 @@ describe('the export file', () => {
     const parsed = parseLabelFile(text);
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.error).toMatch(message);
+  });
+});
+
+// Founder, 2026-12-17: the host's painted nation borders as a setting players can turn on.
+describe('ownedCellsOnly', () => {
+  const set = (owners: (string | null)[]): LabelSet => ({
+    planetId: 'p0', mapKey: 'k', sourceFingerprint: 'f',
+    cells: new Map(owners.map((owner, q) => [labelKey(q, 0), { q, r: 0, terrain: 'plain', owner } as CellLabel])),
+  });
+  it('keeps only the cells some nation owns', () => {
+    const out = ownedCellsOnly(set(['A', null, 'B', '']));
+    expect([...out.cells.values()].map((c) => c.owner)).toEqual(['A', 'B']);
+    expect(out.planetId).toBe('p0');
+  });
+  it('hands back the same set when every cell is owned', () => {
+    const all = set(['A', 'B']);
+    expect(ownedCellsOnly(all)).toBe(all);
   });
 });

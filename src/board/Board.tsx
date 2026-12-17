@@ -77,7 +77,7 @@ import { PlacementBar, type BoardMode } from './PlacementBar';
 import { CellPaintPanel } from './CellPaintPanel';
 import { CellLabelOverlay } from './CellLabelOverlay';
 import { useCellPainting, type SlotInfo } from './useCellPainting';
-import { withLabels, labelKey, type LabelSet } from '../lib/cellLabels';
+import { withLabels, labelKey, ownedCellsOnly, type LabelSet } from '../lib/cellLabels';
 import LinkLineLayer, { LinkHintOverlay } from './LinkLineLayer';
 import { canLink, hasLinkPartner, tradeLinkFrom, type LinkPiece } from '../lib/linking';
 import { linkPreview, type StoredLink } from './linkLines';
@@ -1479,9 +1479,24 @@ function BoardScene() {
     () => computedMaps.map((m, slot) => withLabels(m, labelsFor(slot))),
     [computedMaps, labelsFor],
   );
+  // The nations' borders, for anyone who turns them on in the settings (founder, 2026-12-17): the
+  // host's painted owners, owned cells only. Memoised per slot so the overlay is rebuilt only when
+  // the painting changes, not on every board render.
+  const bordersBySlot = useMemo(() => {
+    const out = new Map<number, LabelSet>();
+    if (!settings.showBorders) return out;
+    for (const { slot } of paintSlots) {
+      const labels = labelsFor(slot);
+      if (labels && labels.cells.size > 0) out.set(slot, ownedCellsOnly(labels));
+    }
+    return out;
+  }, [settings.showBorders, paintSlots, labelsFor]);
   const paintOverlayFor = (slot: number) => {
+    // The host's painting view wins while it is open; otherwise the borders, when shown.
     const overlay = cellPainting.overlayFor(slot);
-    return overlay ? { ...overlay, colors: chosenColors } : null;
+    if (overlay) return { ...overlay, colors: chosenColors };
+    const borders = bordersBySlot.get(slot);
+    return borders ? { labels: borders, layer: 'owner' as const, colors: chosenColors } : null;
   };
 
   // ── Stored trading links ────────────────────────────────────────────────────
@@ -1583,6 +1598,11 @@ function BoardScene() {
   const carrierTypes = useMemo(
     () => new Set((unitTypes ?? []).filter((t) => t.is_shipment_enabled).map((t) => t.unit_type)),
     [unitTypes],
+  );
+  // Buildings that store nothing (the Launcher, founder 2026-12-17) are never a delivery target.
+  const storeNothingTypes = useMemo(
+    () => new Set((facilityTypes ?? []).filter((t) => t.holds_resources === false).map((t) => t.facility_type)),
+    [facilityTypes],
   );
 
   /** Carrier speed by unit type — DB-owned (`unit_types.speed`), with a sane fallback. */
@@ -3016,7 +3036,7 @@ function BoardScene() {
     (worldShipments ?? []).filter((w) => w.unit_id === row.id && w.origin_nation === nationId);
   const targetsFor = (row: BoardPieceRow) => {
     const at = parkedAt(row);
-    return at ? deliveryTargets(row, at, boardRows, carrierTypes) : [];
+    return at ? deliveryTargets(row, at, boardRows, carrierTypes, storeNothingTypes) : [];
   };
   const targetLabel = (t: BoardPieceRow) =>
     `${t.type_key} #${t.type_id}${t.nation === nationId ? '' : ` — Nation ${t.nation}`}${t.kind === 'unit' ? ' (transfer)' : ''}`;

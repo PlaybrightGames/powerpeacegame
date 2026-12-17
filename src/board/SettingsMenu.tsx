@@ -103,6 +103,17 @@ export function SettingsMenu({ settings, onChange, onResetView, onPaintCells, sh
               onSelect={(v) => onChange({ spinSpeed: v })}
             />
           </Row>
+          <Row label="Borders">
+            <Segmented
+              label="Nation borders"
+              options={[
+                { label: 'Show', value: true },
+                { label: 'Hide', value: false },
+              ]}
+              value={settings.showBorders}
+              onSelect={(v) => onChange({ showBorders: v })}
+            />
+          </Row>
           <Row label="Backdrop">
             <Segmented
               label="Background"

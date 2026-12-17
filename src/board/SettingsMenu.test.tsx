@@ -83,6 +83,16 @@ describe('SettingsMenu', () => {
     });
   });
 
+  // Founder, 2026-12-17: the nations' borders the host paints, "as a toggle in the setting options for
+  // players".
+  it('lets any player show or hide the nation borders', async () => {
+    const user = userEvent.setup();
+    const { onChange } = renderMenu({ showBorders: false });
+    await user.click(screen.getByRole('button', { name: 'Display settings' }));
+    await user.click(within(screen.getByRole('group', { name: 'Nation borders' })).getByRole('button', { name: 'Show' }));
+    expect(onChange).toHaveBeenCalledWith({ showBorders: true });
+  });
+
   // Founder, 2026-12-17: "an option in the board settings for the admin, to switch on/off the admin
   // controls/buttons that only they have ... Only admin should see this option".
   describe('Admin controls', () => {

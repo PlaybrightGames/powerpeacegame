@@ -52,6 +52,24 @@ export function PieceInspector({ report, onClose, actions = [], actionStatus = n
             {report.status.label}
           </p>
         )}
+        {/* Storage first, where it is seen (founder, 2026-12-17: "list first instead of hiding it at the bottom"). */}
+        {report.stockLabel && (
+          <>
+            <h3 style={H3}>{report.stockLabel}</h3>
+            {report.stock.length > 0 ? (
+              <ul style={UL}>
+                {report.stock.map((s) => (
+                  <li key={s.resource} style={ROW}>
+                    <span style={DT}>{s.resource}</span>
+                    <span style={DD}>{s.amount.toLocaleString()}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p style={NOTE}>Nothing</p>
+            )}
+          </>
+        )}
         {actions.length > 0 && (
           <div role="group" aria-label="Actions" style={ACTIONS}>
             {actions.map((a) => (
@@ -79,23 +97,6 @@ export function PieceInspector({ report, onClose, actions = [], actionStatus = n
               </div>
             ))}
           </dl>
-        )}
-        {report.stockLabel && (
-          <>
-            <h3 style={H3}>{report.stockLabel}</h3>
-            {report.stock.length > 0 ? (
-              <ul style={UL}>
-                {report.stock.map((s) => (
-                  <li key={s.resource} style={ROW}>
-                    <span style={DT}>{s.resource}</span>
-                    <span style={DD}>{s.amount.toLocaleString()}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p style={NOTE}>Nothing</p>
-            )}
-          </>
         )}
         {report.note && <p style={NOTE}>{report.note}</p>}
         {children}
