@@ -65,6 +65,16 @@ export function placingBlockedByPause(input: { paused: boolean; hostControls: bo
 }
 
 /**
+ * Whether the Pieces panel says "the game is paused … nothing can be changed". Not to the host with
+ * admin controls on before they have picked a piece: they CAN place facilities, so telling them
+ * nothing can be changed is wrong. Once they pick a unit, it is true again and shows.
+ */
+export function showsPausedNotice(input: { paused: boolean; hostControls: boolean; kind: string | null | undefined }): boolean {
+  if (!placingBlockedByPause(input)) return false;
+  return !(input.hostControls && input.kind == null);
+}
+
+/**
  * The facing one step on from `current`.
  *
  * Separate from `nextFacing` only in what it accepts: a board row's facing arrives as a number,

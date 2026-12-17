@@ -157,8 +157,9 @@ function facilityReport(input: ReportInput, mine: boolean, subtitle: string): Pi
       ? { label: 'Active', tone: 'active' }
       : { label: needsWorkers && workers === 0 ? 'Inactive — needs workers' : 'Inactive', tone: 'inactive' },
     facts,
-    stockLabel: 'Storage',
-    stock: storedResources(row as unknown as Record<string, unknown>, input.resourceNames),
+    // A building that stores nothing (the Launcher) has no Storage section at all (founder, 2026-12-17).
+    stockLabel: type?.holds_resources === false ? null : 'Storage',
+    stock: type?.holds_resources === false ? [] : storedResources(row as unknown as Record<string, unknown>, input.resourceNames),
     note: null,
   };
 }

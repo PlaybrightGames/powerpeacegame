@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause } from './adminActions';
+import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause, showsPausedNotice } from './adminActions';
 
 const facility = { kind: 'facility', nation: 'B' };
 const unit = { kind: 'unit', nation: 'B' };
@@ -97,5 +97,24 @@ describe('placingBlockedByPause', () => {
   });
   it('blocks the host with controls off, exactly as a nation sees it', () => {
     expect(placingBlockedByPause({ paused: true, hostControls: false, kind: 'facility' })).toBe(true);
+  });
+});
+
+// Regression (2026-12-17): the host, Admin on, with nothing picked yet on a paused game was told
+// "nothing can be changed until the host resumes it" — though they can place facilities.
+describe('showsPausedNotice', () => {
+  it('stays quiet for the host before a piece is picked', () => {
+    expect(showsPausedNotice({ paused: true, hostControls: true, kind: undefined })).toBe(false);
+    expect(showsPausedNotice({ paused: true, hostControls: true, kind: 'facility' })).toBe(false);
+  });
+  it('shows once the host picks a piece they cannot place while paused', () => {
+    expect(showsPausedNotice({ paused: true, hostControls: true, kind: 'unit' })).toBe(true);
+  });
+  it('shows to a player, or the host with Admin off, whatever is picked', () => {
+    expect(showsPausedNotice({ paused: true, hostControls: false, kind: undefined })).toBe(true);
+    expect(showsPausedNotice({ paused: true, hostControls: false, kind: 'facility' })).toBe(true);
+  });
+  it('never shows while the game runs', () => {
+    expect(showsPausedNotice({ paused: false, hostControls: false, kind: undefined })).toBe(false);
   });
 });

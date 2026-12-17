@@ -317,22 +317,25 @@ export function FacilityTable() {
 
                   <div className="card-body">
                     {/* Storage first, where it is seen (founder, 2026-12-17: "list first instead of hiding it at the bottom"). */}
-                    <div className="stored-resources-section" style={{ marginTop: 0, marginBottom: '8px' }}>
-                      <h5 className="section-title">Storage</h5>
-                      <div className="storage-mini-grid">
-                        {availableInStorage.map(res => {
-                          const backendKey = getBackendKey(res);
-                          const value = Number(facility[backendKey as keyof Facility]) || 0;
-                          return (
-                            <div key={res} className="storage-pill">
-                              <span style={{ color: resourceColors[res], marginRight: '4px' }}>●</span>
-                              <span className="res-label">{res}:</span> 
-                              <span className="res-value">{value.toLocaleString()}</span>
-                            </div>
-                          );
-                        })}
+                    {/* A building that stores nothing (the Launcher) has no Storage section at all. */}
+                    {typeInfo?.holds_resources !== false && (
+                      <div className="stored-resources-section" style={{ marginTop: 0, marginBottom: '8px' }}>
+                        <h5 className="section-title">Storage</h5>
+                        <div className="storage-mini-grid">
+                          {availableInStorage.map(res => {
+                            const backendKey = getBackendKey(res);
+                            const value = Number(facility[backendKey as keyof Facility]) || 0;
+                            return (
+                              <div key={res} className="storage-pill">
+                                <span style={{ color: resourceColors[res], marginRight: '4px' }}>●</span>
+                                <span className="res-label">{res}:</span> 
+                                <span className="res-value">{value.toLocaleString()}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
-                    </div>
+                    )}
                     <div className="facility-health-container" style={{ margin: '2px 0 10px 0', padding: '0 4px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.65rem', marginBottom: '3px', opacity: 0.85 }}>
                         <span style={{ fontWeight: 'bold' }}>{currentHealth} / {maxHealth} HP</span>

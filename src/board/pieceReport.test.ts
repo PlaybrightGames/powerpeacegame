@@ -81,6 +81,17 @@ describe('pieceReport — your facilities', () => {
     expect(r.facts[0]).toEqual({ label: 'Health', value: '280 / 300' });
   });
 
+  // Founder, 2026-12-17: "the launcher should not be able to store anything".
+  it('a building that stores nothing (the Launcher) has no Storage section at all', () => {
+    const launcherRow = { global_id: 14, type_id: 1, facility_type: 'Launcher', custom_name: null, owner_nation: 'A', is_active: true, health: 30 } as unknown as Facility;
+    const r = pieceReport(input(at({ kind: 'facility', id: 14, type_key: 'Launcher', q: 0, r: 0 }), {
+      own: { units: [], facilities: [launcherRow], settlements: [] },
+      facilityTypes: [{ facility_type: 'Launcher', max_health: 30, needs_workers: false, holds_resources: false }] as unknown as FacilityType[],
+    }));
+    expect(r.stockLabel).toBeNull();
+    expect(r.stock).toEqual([]);
+  });
+
   it('says WHY a facility is idle when it has no workers, and that its cost is paused', () => {
     const idle = { ...factoryRow, is_active: false, workers_assigned: 0 } as unknown as Facility;
     const r = pieceReport(input(factoryPiece, { own: { units: [], facilities: [idle], settlements: [] } }));

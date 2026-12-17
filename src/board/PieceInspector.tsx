@@ -20,7 +20,12 @@ export interface PieceInspectorProps {
   actionStatus?: { tone: 'success' | 'notice' | 'error'; message: string } | null;
   /** True while an action is in flight: buttons wait. */
   busy?: boolean;
-  /** Extra sections for this piece, under its facts — e.g. a Military Base's "Stored here". */
+  /**
+   * A piece's own Storage section, shown first in place of the plain resource list — a Military
+   * Base's pieces and resources in one place (founder, 2026-12-17).
+   */
+  storage?: React.ReactNode;
+  /** Extra sections for this piece, under its facts. */
   children?: React.ReactNode;
 }
 
@@ -35,7 +40,7 @@ export interface PieceInspectorProps {
  * and is announced politely when it changes; facts are a definition list; the close button is a
  * real button with a name.
  */
-export function PieceInspector({ report, onClose, actions = [], actionStatus = null, busy = false, children }: PieceInspectorProps) {
+export function PieceInspector({ report, onClose, actions = [], actionStatus = null, busy = false, storage, children }: PieceInspectorProps) {
   if (!report) return null;
   return (
     <section aria-label={`${report.title} details`} style={WRAP}>
@@ -53,7 +58,7 @@ export function PieceInspector({ report, onClose, actions = [], actionStatus = n
           </p>
         )}
         {/* Storage first, where it is seen (founder, 2026-12-17: "list first instead of hiding it at the bottom"). */}
-        {report.stockLabel && (
+        {storage ?? (report.stockLabel && (
           <>
             <h3 style={H3}>{report.stockLabel}</h3>
             {report.stock.length > 0 ? (
@@ -69,7 +74,7 @@ export function PieceInspector({ report, onClose, actions = [], actionStatus = n
               <p style={NOTE}>Nothing</p>
             )}
           </>
-        )}
+        ))}
         {actions.length > 0 && (
           <div role="group" aria-label="Actions" style={ACTIONS}>
             {actions.map((a) => (

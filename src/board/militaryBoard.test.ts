@@ -1087,7 +1087,7 @@ describe('acceptDeliveryVerbs', () => {
 
   it('shows on the Launcher’s card', () => {
     const c = ctx([truck, unit(10, 'ICBM', { hosting: 'cargo', host_unit: 2 })], [launcher]);
-    const row = rowsOf(c.units, c.facilities).find((r) => r.kind === 'facility' && r.id === 9) as BoardPieceRow;
+    const row = rowsOf([...c.units], [...c.facilities]).find((r) => r.kind === 'facility' && r.id === 9) as BoardPieceRow;
     expect(militaryCardVerbs(row, c).map((v) => v.label)).toContain('Accept ICBM #10 from Truck #2 and attach');
   });
 });

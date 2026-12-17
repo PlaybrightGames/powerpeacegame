@@ -38,7 +38,7 @@ import {
   shouldDropPending,
   type PendingPlacement,
 } from './pendingPlacement';
-import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause, type AdminVerb } from './adminActions';
+import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause, showsPausedNotice, type AdminVerb } from './adminActions';
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
 import { groupBadge } from '../lib/unitGroups';
 import { GroupBadge } from './GroupBadge';
@@ -4052,23 +4052,26 @@ function BoardScene() {
         actions={inspectorActions}
         actionStatus={actionStatus}
         busy={acting}
-      >
-        {/* Your own Military Base lists what it holds (founder, 2026-12-16). A rival's never does:
-            the list reads your own `units` rows only, which RLS limits to your nation anyway. */}
-        {inspectedRow &&
+        storage={
+          /* Your own Military Base: ONE Storage section — active pieces, then dormant ones, then
+             resources (founder, 2026-12-17). A rival's never lists its pieces: the list reads your
+             own `units` rows only, which RLS limits to your nation anyway. */
+          inspectedRow &&
           nationId &&
           inspectedRow.nation === nationId &&
           inspectedRow.kind === 'facility' &&
           inspectedRow.type_key === MILITARY_BASE_TYPE &&
-          mode !== 'link' && (
+          mode !== 'link' ? (
             <BaseStoredSection
               baseId={inspectedRow.id}
               paused={paused}
+              resources={report?.stock ?? []}
               canPlace={(unitId) => placeable.some((p) => p.key === `unit:${unitId}`)}
               onPlaceOutside={placeStoredUnit}
             />
-          )}
-      </PieceInspector>
+          ) : undefined
+        }
+      />
       <SettingsMenu
         settings={settings}
         onChange={updateSettings}
@@ -4280,7 +4283,7 @@ function BoardScene() {
           setSelectedKey(key);
           setStatus(null);
         }}
-        status={placeBlocked ? { tone: 'notice', message: PAUSED_NOTICE } : status}
+        status={showsPausedNotice({ paused, hostControls, kind: selected?.kind }) ? { tone: 'notice', message: PAUSED_NOTICE } : status}
         busy={placing}
         signedIn={!!nationId}
         loading={loading}

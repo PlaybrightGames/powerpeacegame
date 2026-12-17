@@ -58,15 +58,16 @@ beforeEach(() => {
 const row = (label: string) => screen.getByText(label).closest('li') as HTMLElement;
 const renderSection = (over: Partial<React.ComponentProps<typeof BaseStoredSection>> = {}) => {
   const onPlaceOutside = vi.fn();
-  render(<BaseStoredSection baseId={10} paused={false} canPlace={() => true} onPlaceOutside={onPlaceOutside} {...over} />);
+  render(<BaseStoredSection baseId={10} paused={false} resources={[]} canPlace={() => true} onPlaceOutside={onPlaceOutside} {...over} />);
   return { onPlaceOutside };
 };
 
 describe('BaseStoredSection shows what the base holds', () => {
   it('lists only this base’s pieces, with counts, state and riders', () => {
     renderSection();
-    expect(screen.getByRole('heading', { name: 'Stored here' })).toBeInTheDocument();
-    expect(screen.getByText('4 stored: 3 dormant, 1 active')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Storage' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Active pieces (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Dormant pieces (3)' })).toBeInTheDocument();
     expect(within(row('Tank #1')).getByText('Dormant')).toBeInTheDocument();
     expect(within(row('Battleship #1')).getByText('Activated')).toBeInTheDocument();
     expect(within(row('Battleship #1')).getByText('Carrying: Cruise Missile')).toBeInTheDocument();
@@ -81,14 +82,39 @@ describe('BaseStoredSection shows what the base holds', () => {
     });
     renderSection();
     expect(screen.getByText('Troops #1 ×4')).toBeInTheDocument();
-    expect(screen.getByText('1 stored: 0 dormant, 1 active')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Active pieces (1)' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Dormant pieces/ })).not.toBeInTheDocument();
   });
 
   it('says so when the base is empty', () => {
     mockUseGameData.mockReturnValue({ units: [], facilities, unitTypes, refresh, gameState: null });
     renderSection();
-    expect(screen.getByText('Nothing stored here.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing')).toBeInTheDocument();
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
+  });
+
+  // Founder, 2026-12-17: "It should only be one section, list the active pieces first, then
+  // deactivated pieces, then resources stored under that".
+  it('is ONE section: active pieces, then dormant pieces, then resources', () => {
+    renderSection({ resources: [{ resource: 'Steel', amount: 12 }] });
+    const headings = screen.getAllByRole('heading').map((h) => h.textContent);
+    expect(headings).toEqual(['Storage', 'Active pieces (1)', 'Dormant pieces (3)', 'Resources']);
+    expect(within(screen.getByRole('list', { name: 'Resources' })).getByText('12')).toBeInTheDocument();
+  });
+
+  it('takes the place of the card’s plain resource list, at the top of the card', () => {
+    const report = {
+      title: 'Military Base #1', subtitle: 'Yours', status: null, stockLabel: 'Storage',
+      facts: [{ label: 'Health', value: '300 / 300' }], stock: [{ resource: 'Steel', amount: 12 }], note: null,
+    };
+    render(
+      <PieceInspector report={report as never} onClose={() => {}}
+        storage={<BaseStoredSection baseId={10} paused={false} resources={report.stock} canPlace={() => true} onPlaceOutside={() => {}} />}
+      />,
+    );
+    expect(screen.getAllByRole('heading', { name: 'Storage' })).toHaveLength(1);
+    const storage = screen.getByRole('heading', { name: 'Storage' });
+    expect(storage.compareDocumentPosition(screen.getByText('300 / 300')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
@@ -150,9 +176,9 @@ describe('BaseStoredSection accessibility', () => {
   it('has no WCAG 2.1 A/AA violations inside the piece card', async () => {
     const report = { title: 'Military Base #1', subtitle: 'Yours', status: null, facts: [], stock: [], stockLabel: null, note: null };
     const { container } = render(
-      <PieceInspector report={report as never} onClose={() => {}}>
-        <BaseStoredSection baseId={10} paused={false} canPlace={() => true} onPlaceOutside={() => {}} />
-      </PieceInspector>,
+      <PieceInspector report={report as never} onClose={() => {}}
+        storage={<BaseStoredSection baseId={10} paused={false} resources={[{ resource: 'Steel', amount: 12 }]} canPlace={() => true} onPlaceOutside={() => {}} />}
+      />,
     );
     expect(await axe(container)).toHaveNoViolations();
   });

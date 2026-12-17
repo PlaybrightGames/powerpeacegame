@@ -261,4 +261,14 @@ describe('FacilityTable card', () => {
     expect(body.firstElementChild?.className).toContain('stored-resources-section');
     expect(body.firstElementChild?.textContent).toContain('Iron Ore:40');
   });
+
+  it('shows no Storage at all on a building that stores nothing (the Launcher)', () => {
+    mockUseGameData.mockReturnValue({
+      ...mockUseGameData(),
+      facilities: [facility('Launcher', 1)],
+      facilityTypes: [{ facility_type: 'Launcher', output_type: null, oc_interval: 400, needs_workers: false, holds_resources: false }],
+    });
+    const { container } = render(<FacilityTable />);
+    expect(container.querySelector('.stored-resources-section')).toBeNull();
+  });
 });
