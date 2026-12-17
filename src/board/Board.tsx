@@ -139,6 +139,7 @@ import {
   journeyPlacement,
   journeyStepsReached,
   leavesPlanet,
+  showsRouteTo,
   nearestAllowedStep,
   localDrawnAt,
   restingCell,
@@ -2718,6 +2719,8 @@ function BoardScene() {
    */
   const inspectedRoute = useMemo((): { slot: number; cells: Axial[]; ends?: LiftEnds } | { steps: RouteStep[] } | null => {
     if (!inspectedRow || inspectedRow.kind !== 'unit') return null;
+    // A rival's plan stays theirs: their piece is drawn moving, but its route is not drawn for you.
+    if (!showsRouteTo(inspectedRow, nationId)) return null;
     const held = heldRoute(inspectedRow);
     const steps: RouteStep[] | null =
       held ?? crossJourneyOf(inspectedRow, inspectedRow.planet_id)?.steps ?? null;
@@ -2745,7 +2748,7 @@ function BoardScene() {
     return slot === undefined ? null : { slot, cells, ends };
     // `nowTick` keeps the road ahead shortening as the unit drives it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [inspectedRow, slotOfPlanet, nowTick, gameNow]);
+  }, [inspectedRow, slotOfPlanet, nowTick, gameNow, nationId]);
 
   /**
    * The flight to DRAW as a track: the route on offer, or the one the inspected craft is on.

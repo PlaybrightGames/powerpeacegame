@@ -923,3 +923,14 @@ export function strikeDrawnHeightAt(
   return flight ? missileArcAt(flight, t).position[1] : null;
 }
 
+
+/**
+ * Whether the board draws a piece's ROUTE when it is clicked (founder, 2026-12-16: "when i'm in
+ * nation B's board and i click on Nation A's piece, i can see the route it is going to take. that
+ * shouldnt happen"). Only your own nation's. A rival's piece is still drawn MOVING — every route is
+ * readable (D26) so the board shows where a flying Bomber is, and attacks land where it is drawn —
+ * but where it is going is not drawn for you. Signed in without a nation: none.
+ */
+export function showsRouteTo(row: { nation: string | null }, viewerNation: string | null | undefined): boolean {
+  return !!viewerNation && row.nation === viewerNation;
+}
