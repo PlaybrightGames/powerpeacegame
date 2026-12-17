@@ -38,7 +38,7 @@ import {
   shouldDropPending,
   type PendingPlacement,
 } from './pendingPlacement';
-import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, type AdminVerb } from './adminActions';
+import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause, type AdminVerb } from './adminActions';
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
 import { groupBadge } from '../lib/unitGroups';
 import { GroupBadge } from './GroupBadge';
@@ -79,7 +79,7 @@ import { CellLabelOverlay } from './CellLabelOverlay';
 import { useCellPainting, type SlotInfo } from './useCellPainting';
 import { withLabels, labelKey, type LabelSet } from '../lib/cellLabels';
 import LinkLineLayer, { LinkHintOverlay } from './LinkLineLayer';
-import { canLink, type LinkPiece } from '../lib/linking';
+import { canLink, hasLinkPartner, tradeLinkFrom, type LinkPiece } from '../lib/linking';
 import { linkPreview, type StoredLink } from './linkLines';
 import {
   togglePick,
@@ -1325,6 +1325,9 @@ function BoardScene() {
     hostingCompat,
     // Open contract debts, so a delivery into another nation can offer to settle one.
     contractDues,
+    // This nation's own contracts: an active trade_link one allows a cross-nation link.
+    contracts,
+    contractClauses,
     refresh,
   } = useGameData();
   const tiles = PLANET_TILES;
@@ -1378,6 +1381,8 @@ function BoardScene() {
 
   // Viewer display preferences (spin / background / labels), persisted per device.
   const [settings, setSettings] = useState<BoardSettings>(loadBoardSettings);
+  // The host's own controls, unless they switched them off to see what a nation sees (2026-12-17).
+  const hostControls = hostControlsOn(profile?.role, settings.adminControls);
   useEffect(() => saveBoardSettings(settings), [settings]);
   const updateSettings = (patch: Partial<BoardSettings>) =>
     setSettings((s) => ({ ...s, ...patch }));
@@ -1951,6 +1956,8 @@ function BoardScene() {
   // The selection is derived, never mirrored: once a piece is placed it leaves this list on
   // the next refetch, and a stale key simply resolves to "nothing selected".
   const selected = placeable.find((p) => p.key === selectedKey) ?? null;
+  // The pause blocks placing — except a facility, for the host with their controls on (2026-12-17).
+  const placeBlocked = placingBlockedByPause({ paused, hostControls, kind: selected?.kind });
 
   /** Cells to glow while a piece is being positioned, and whether they are all in full links. */
   const [linkHint, setLinkHint] = useState<{ slot: number; cells: { q: number; r: number }[]; atCapacity: boolean } | null>(null);
@@ -2003,14 +2010,17 @@ function BoardScene() {
     [planetIdForSlot],
   );
 
+  // A cross-nation link needs an active trade_link contract between the two nations. Any such
+  // contract has this nation as a party, so it is among the contracts this nation can read.
+  const tradeLink = useMemo(() => tradeLinkFrom(contracts ?? [], contractClauses ?? []), [contracts, contractClauses]);
+
   /**
-   * May these two sit in one link? Adjacency, one planet, and not two settlements.
-   *
-   * Deliberately OPTIMISTIC about nations: a cross-nation link needs a trade_link contract, and the
-   * client cannot see another nation's contracts, so blocking it here would make cross-nation links
-   * impossible to even attempt. `link_set` checks the contract and refuses with a sentence. Offering
-   * a click the server may decline beats hiding one it would have allowed.
+   * May these two sit in one link? Adjacency, one planet, not two settlements, and — across
+   * nations — an active trade_link contract (`link_set` checks again and refuses with a sentence).
+   * Until 2026-12-17 this assumed every cross-nation pair was allowed; the founder asked for link
+   * options only where a valid link exists.
    */
+
   const eligiblePair = useCallback(
     (a: Pick, b: Pick): boolean => {
       const rowA = (liveBySlot[a.slot] ?? []).find((p) => p.kind === a.kind && p.globalId === a.id);
@@ -2019,11 +2029,23 @@ function BoardScene() {
       return canLink(
         asLinkPiece(a.slot, rowA.kind, rowA.globalId, rowA.q, rowA.r, rowA.nationId),
         asLinkPiece(b.slot, rowB.kind, rowB.globalId, rowB.q, rowB.r, rowB.nationId),
-        { tradeLink: () => true },
+        { tradeLink },
       );
     },
-    [liveBySlot, asLinkPiece],
+    [liveBySlot, asLinkPiece, tradeLink],
   );
+
+  /** True when this piece has a neighbour it can start a link with now (founder, 2026-12-17). */
+  const linkPartnerNearby = (row: BoardPieceRow, slot: number): boolean => {
+    const onTile = (liveBySlot[slot] ?? []).filter((pc) => pc.kind !== 'unit');
+    const me = onTile.find((pc) => pc.kind === row.kind && pc.globalId === row.id);
+    if (!me) return false;
+    return hasLinkPartner(
+      asLinkPiece(slot, me.kind, me.globalId, me.q, me.r, me.nationId),
+      onTile.map((pc) => asLinkPiece(slot, pc.kind, pc.globalId, pc.q, pc.r, pc.nationId)),
+      { tradeLink, linkSize: (p) => linkOf(p.category, Number(p.id))?.memberCount ?? 0 },
+    );
+  };
 
   /** Glow the chosen pieces while picking, so the selection is visible on the board itself. */
   const showPicks = useCallback((picks: readonly Pick[]) => {
@@ -2244,8 +2266,8 @@ function BoardScene() {
   // piece, leave placing, or have the board pause under you, and what is drawn no longer says what
   // confirming would do — so it goes. (`shouldDropPending` holds the rule and its tests.)
   useEffect(() => {
-    setPending((current) => (shouldDropPending(current, { selectedKey, mode, paused }) ? null : current));
-  }, [selectedKey, mode, paused]);
+    setPending((current) => (shouldDropPending(current, { selectedKey, mode, paused: placeBlocked }) ? null : current));
+  }, [selectedKey, mode, placeBlocked]);
 
   /**
    * The pieces each tile DRAWS: every placed piece, plus the one being placed.
@@ -2323,7 +2345,7 @@ function BoardScene() {
 
   const placeSelected = async (slot: number, q: number, r: number) => {
     if (placing) return;
-    if (paused) {
+    if (placeBlocked) {
       setStatus({ tone: 'notice', message: PAUSED_NOTICE });
       return;
     }
@@ -3472,7 +3494,17 @@ function BoardScene() {
     // deliberately empty
   } else if (inspectedRow && inspectedRow.nation === nationId && inspectedRow.kind !== 'unit') {
     const target = inspectedRow;
-    inspectorActions.push({ key: 'ship', label: 'Create shipment', onClick: () => startShipFrom(target) });
+    // Offered only when a shipment can actually be made from here: a carrier of yours stands
+    // beside it, and it holds something to send (founder, 2026-12-17: too many buttons).
+    const carriersHere = adjacentCarriers(
+      { planetId: target.planet_id, q: target.q ?? 0, r: target.r ?? 0 }, boardRows, nationId, carrierTypes,
+    );
+    const stockRows: readonly { global_id?: number | null }[] =
+      target.kind === 'facility' ? own.facilities : target.kind === 'settlement' ? own.settlements : [];
+    const holds = storedResources(stockRows.find((x) => x.global_id === target.id) as Record<string, unknown> | undefined, STORED_RESOURCES);
+    if (carriersHere.length > 0 && holds.length > 0) {
+      inspectorActions.push({ key: 'ship', label: 'Create shipment', onClick: () => startShipFrom(target) });
+    }
     // Linking: one verb to start picking, or to break the link this piece is already in. The count
     // and the members are shown ON THE BOARD (the line and the glow), not as badges on this card --
     // the cards were getting busy and a link is a thing between cells, not a property of one.
@@ -3491,7 +3523,7 @@ function BoardScene() {
           disabled: linking,
           onClick: () => void unlinkInspected(inLink.id),
         });
-      } else if (inspectedCell) {
+      } else if (inspectedCell && linkPartnerNearby(target, inspectedCell.slot)) {
         const spot = inspectedCell;
         inspectorActions.push({
           key: 'link',
@@ -3551,7 +3583,7 @@ function BoardScene() {
     // Launch a missile it carries (rules 8, 9); Attack, for a unit that attacks (rule 11). Plain
     // Move stays as it is, above.
     for (const verb of combatCardVerbs(inspectedRow, combatCtx)) {
-      inspectorActions.push({ key: verb.key, label: verb.label, onClick: () => openCombat(verb.open) });
+      inspectorActions.push({ key: verb.key, label: verb.label, onClick: () => openCombat(verb.open), disabled: verb.disabled });
     }
   }
 
@@ -3565,7 +3597,7 @@ function BoardScene() {
       move: () => startAdminMove(row),
       unplace: () => void adminUnplace(row),
     };
-    for (const verb of adminVerbsFor({ role: profile?.role, piece: row, paused })) {
+    for (const verb of adminVerbsFor({ role: hostControls ? profile?.role : null, piece: row, paused })) {
       inspectorActions.push({
         key: `admin-${verb}`,
         label: ADMIN_LABEL[verb],
@@ -3616,6 +3648,11 @@ function BoardScene() {
       return;
     }
 
+    // The host, with their controls on, may place a facility while paused (founder, 2026-12-17).
+    if (mode === 'place' && paused && !placeBlocked) {
+      previewPlacement(slot, q, r);
+      return;
+    }
     // Identifying a piece is looking, so it keeps working; placing, shipping and moving do not.
     if (paused) {
       setActionStatus({ tone: 'notice', message: PAUSED_NOTICE });
@@ -4016,7 +4053,8 @@ function BoardScene() {
         settings={settings}
         onChange={updateSettings}
         onResetView={resetView}
-        onPaintCells={isHost && !cellPainting.painting ? cellPainting.start : undefined}
+        onPaintCells={hostControls && !cellPainting.painting ? cellPainting.start : undefined}
+        showAdminControls={isHost}
       />
       {transferFrom && (
         <LinkTransferPanel
@@ -4222,7 +4260,7 @@ function BoardScene() {
           setSelectedKey(key);
           setStatus(null);
         }}
-        status={paused ? { tone: 'notice', message: PAUSED_NOTICE } : status}
+        status={placeBlocked ? { tone: 'notice', message: PAUSED_NOTICE } : status}
         busy={placing}
         signedIn={!!nationId}
         loading={loading}

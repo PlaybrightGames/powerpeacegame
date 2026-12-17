@@ -791,6 +791,19 @@ describe('militaryCardVerbs', () => {
   it('offers nothing on a rival’s piece', () => {
     expect(militaryCardVerbs(row('unit', 2, 'B'), ctx([at(2, 'Convoy', 0, 0)]))).toEqual([]);
   });
+
+  // Founder, 2026-12-17: "there are so many buttons it is getting too confusing" — Unload and
+  // Detach show only when there is somewhere for the piece to go right now.
+  it('regression: offers no Unload or Detach from a carrier that is not on the board', () => {
+    const units = [
+      unit(2, 'Convoy'),
+      unit(5, 'Cruise Missile', { hosting: 'cargo', host_unit: 2 }),
+      unit(6, 'Defense Radar', { hosting: 'attachment', host_unit: 2 }),
+    ];
+    expect(unloadPicker(5, ctx(units))?.options).toEqual([]);
+    expect(detachPicker(6, ctx(units))?.options).toEqual([]);
+    expect(militaryCardVerbs(row('unit', 2), ctx(units)).map((v) => v.key)).toEqual([]);
+  });
 });
 
 // ── Groups: combine and split (R2-7) ─────────────────────────────────────────

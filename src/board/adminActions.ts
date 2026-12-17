@@ -45,6 +45,26 @@ export function adminVerbsFor(input: AdminActionInput): AdminVerb[] {
 }
 
 /**
+ * Whether the host's own controls are showing on the board (founder, 2026-12-17): the host can turn
+ * them off in the board settings "so I can actually see what the nation sees". Off, the host's
+ * board behaves as a player's: no host verbs on cards, no Paint cells, and the pause blocks
+ * placing. Players never have them, whatever is stored.
+ */
+export function hostControlsOn(role: string | null | undefined, setting: boolean): boolean {
+  return role === 'Admin' && setting;
+}
+
+/**
+ * Whether placing a piece is blocked by the pause. Founder, 2026-12-17: "When the admin control
+ * option is on, the admin should also be allowed to place facilities while the game is paused."
+ * The server already lets the host write while paused (`play_is_locked` exempts `is_admin()`).
+ */
+export function placingBlockedByPause(input: { paused: boolean; hostControls: boolean; kind: string | null | undefined }): boolean {
+  if (!input.paused) return false;
+  return !(input.hostControls && input.kind === 'facility');
+}
+
+/**
  * The facing one step on from `current`.
  *
  * Separate from `nextFacing` only in what it accepts: a board row's facing arrives as a number,

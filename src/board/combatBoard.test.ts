@@ -203,6 +203,15 @@ describe('combatCardVerbs', () => {
     expect(verbs[2]).toEqual({ key: 'mil-launch-both', label: 'Launch both…', open: { verb: 'launch', missileId: 2, both: true } });
   });
 
+  // Founder, 2026-12-17: buttons only when the action is valid. A host that has used its attack
+  // this interval cannot launch, so its card offers no Launch.
+  it('regression: offers no Launch from a host with no attack left, and greys out its Attack', () => {
+    const c = ctx({ units: [{ ...BATTLESHIP, attacks_remaining: 0 } as typeof BATTLESHIP, CRUISE] });
+    expect(combatCardVerbs(rowFor(c, 'unit', 1), c)).toEqual([
+      { key: 'mil-attack', label: 'Attack…', open: { verb: 'attack', attackerId: 1 }, disabled: true },
+    ]);
+  });
+
   it('knows its two modes', () => {
     expect(isCombatVerb('launch')).toBe(true);
     expect(isCombatVerb('attack')).toBe(true);

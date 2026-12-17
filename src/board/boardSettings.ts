@@ -20,6 +20,12 @@ export interface BoardSettings {
   showGauge: boolean;
   /** Collapse the placement bar to a single button, so it stops covering the board. */
   placementCollapsed: boolean;
+  /**
+   * The HOST's own controls on the board (founder, 2026-12-17): off shows the host what a nation
+   * sees. Only the host is offered the switch, and it means nothing for a player
+   * (`hostControlsOn`).
+   */
+  adminControls: boolean;
 }
 
 const STORAGE_KEY = 'board.settings';
@@ -38,6 +44,7 @@ export const DEFAULT_BOARD_SETTINGS: BoardSettings = {
   // Expanded by default: collapsed hides the board's only write path, which would be a poor
   // first run. One click collapses it and the choice sticks per device.
   placementCollapsed: false,
+  adminControls: true,
 };
 
 /** Clamp a spin speed into the allowed range (guards bad stored/typed input). */
@@ -79,6 +86,7 @@ export function loadBoardSettings(): BoardSettings {
           typeof saved.placementCollapsed === 'boolean'
             ? saved.placementCollapsed
             : base.placementCollapsed,
+        adminControls: typeof saved.adminControls === 'boolean' ? saved.adminControls : base.adminControls,
       };
     }
     // Migrate the old spin-only key so an earlier "Off" choice carries over.

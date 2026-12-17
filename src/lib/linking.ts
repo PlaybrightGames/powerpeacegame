@@ -195,3 +195,42 @@ export function clusterContaining(
 ): LinkPiece[] {
   return cluster(pieces, opts).find((g) => g.includes(piece)) ?? [piece];
 }
+
+/**
+ * The trade-link predicate for `canLink`, built from the contracts the viewer's nation is party to
+ * (RLS shows a nation exactly those). A cross-nation link needs an ACTIVE contract with a
+ * `trade_link` grant between the two — the same thing `has_active_trade_link` checks on the server.
+ */
+export function tradeLinkFrom(
+  contracts: readonly { id: number; status: string }[],
+  clauses: readonly { contract_id: number; family: string; kind: string; from_nation: string | null; to_nation: string | null }[],
+): (nationA: string, nationB: string) => boolean {
+  const active = new Set(contracts.filter((c) => c.status === 'active').map((c) => c.id));
+  const pairs = new Set<string>();
+  for (const cl of clauses) {
+    if (!active.has(cl.contract_id) || cl.family !== 'grant' || cl.kind !== 'trade_link') continue;
+    if (!cl.from_nation || !cl.to_nation) continue;
+    pairs.add(`${cl.from_nation}|${cl.to_nation}`);
+    pairs.add(`${cl.to_nation}|${cl.from_nation}`);
+  }
+  return (a, b) => pairs.has(`${a}|${b}`);
+}
+
+/**
+ * Whether a piece has a neighbour it could start a link with right now — so the card offers "Link
+ * to a neighbour" only when the picking that follows can succeed (founder, 2026-12-17: "I only
+ * want the link option to show up if there is a piece next to it that it can create a valid link
+ * to"). A neighbour already in a full link (`MAX_LINK_MEMBERS`) cannot take another piece.
+ */
+export function hasLinkPartner(
+  piece: LinkPiece,
+  others: readonly LinkPiece[],
+  opts: LinkOptions & { linkSize?: (p: LinkPiece) => number } = {},
+): boolean {
+  return others.some(
+    (o) =>
+      !(o.id === piece.id && o.category === piece.category) &&
+      canLink(piece, o, opts) &&
+      !linkAtCapacity(opts.linkSize?.(o) ?? 0),
+  );
+}

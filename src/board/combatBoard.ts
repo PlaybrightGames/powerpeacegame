@@ -303,6 +303,8 @@ export interface CombatCardVerb {
   key: string;
   label: string;
   open: CombatSubject;
+  /** Shown greyed out and not clickable (founder, 2026-12-17: Attack once its attacks are used). */
+  disabled?: boolean;
 }
 
 /** The missiles and ICBMs attached to one of the viewer's hosts — what it can launch. */
@@ -333,7 +335,11 @@ export function combatCardVerbs(row: BoardPieceRow, ctx: CombatContext): CombatC
   if (!ctx.nationId || row.nation !== ctx.nationId) return [];
   if (row.kind !== 'unit' && row.kind !== 'facility') return [];
   const verbs: CombatCardVerb[] = [];
-  const missiles = launchableMissiles({ kind: row.kind, id: row.id }, ctx);
+  // Only missiles that can fire from where their host is right now: a host in a base, one that has
+  // used its attack, or a missile with no speed offers no Launch (founder, 2026-12-17: "only ...
+  // if ... valid"). The panel's own blocker sentence is what decides.
+  const missiles = launchableMissiles({ kind: row.kind, id: row.id }, ctx)
+    .filter((m) => launchView(m.global_id, null, ctx).blocker === null);
   for (const missile of missiles) {
     verbs.push({
       key: `mil-launch-${missile.global_id}`,
@@ -344,7 +350,13 @@ export function combatCardVerbs(row: BoardPieceRow, ctx: CombatContext): CombatC
   if (missiles.length >= 2) {
     verbs.push({ key: 'mil-launch-both', label: 'Launch both…', open: { verb: 'launch', missileId: missiles[0].global_id, both: true } });
   }
-  if (isAttacker(row, ctx)) verbs.push({ key: 'mil-attack', label: 'Attack…', open: { verb: 'attack', attackerId: row.id } });
+  if (isAttacker(row, ctx)) {
+    // Founder, 2026-12-17: once its attacks for this interval are used, "gray out the button and
+    // make it not clickable". An unknown count (null) is left to the server, as `attackView` does.
+    const left = ownUnit(ctx, row.id)?.attacks_remaining;
+    const spent = typeof left === 'number' && left <= 0;
+    verbs.push({ key: 'mil-attack', label: 'Attack…', open: { verb: 'attack', attackerId: row.id }, ...(spent ? { disabled: true } : {}) });
+  }
   return verbs;
 }
 

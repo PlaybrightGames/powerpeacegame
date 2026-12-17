@@ -971,7 +971,9 @@ export function militaryCardVerbs(row: BoardPieceRow, ctx: MilitaryContext): Car
         });
       }
     }
+    // Offered only when it has somewhere to go right now (founder, 2026-12-17: too many buttons).
     for (const piece of cargoPieces(unit.global_id, ctx.units)) {
+      if ((unloadPicker(piece.global_id, ctx)?.options.length ?? 0) === 0) continue;
       verbs.push({ key: `mil-unload-${piece.global_id}`, label: `Unload ${unitName(piece)}…`, open: { verb: 'unload', pieceId: piece.global_id } });
     }
     // A group of Troops or Space Fighters (R2-7): offered only when there is something to do.
@@ -984,6 +986,7 @@ export function militaryCardVerbs(row: BoardPieceRow, ctx: MilitaryContext): Car
   }
   if (row.kind === 'unit' || row.kind === 'facility') {
     for (const rider of attachedRiders({ kind: row.kind, id: row.id }, ctx.units)) {
+      if ((detachPicker(rider.global_id, ctx)?.options.length ?? 0) === 0) continue;
       verbs.push({ key: `mil-detach-${rider.global_id}`, label: `Detach ${unitName(rider)}…`, open: { verb: 'detach', pieceId: rider.global_id } });
     }
   }

@@ -37,9 +37,18 @@ describe('load/save board settings', () => {
       showClock: false,
       showGauge: false,
       placementCollapsed: true,
+      adminControls: false,
     };
     saveBoardSettings(custom);
     expect(loadBoardSettings()).toEqual(custom);
+  });
+
+  it('keeps the host controls on unless switched off (founder, 2026-12-17)', () => {
+    expect(loadBoardSettings().adminControls).toBe(true);
+    localStorage.setItem('board.settings', JSON.stringify({ adminControls: 'yes' }));
+    expect(loadBoardSettings().adminControls).toBe(true);
+    localStorage.setItem('board.settings', JSON.stringify({ adminControls: false }));
+    expect(loadBoardSettings().adminControls).toBe(false);
   });
 
   it('merges partial saved values over defaults', () => {

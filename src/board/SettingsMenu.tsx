@@ -28,6 +28,11 @@ interface SettingsMenuProps {
    * so a player never sees a control the server would refuse anyway.
    */
   onPaintCells?: () => void;
+  /**
+   * The host's switch for their own board controls (founder, 2026-12-17). Pass it ONLY for the
+   * host: absent, the row is not drawn.
+   */
+  showAdminControls?: boolean;
 }
 
 // Discrete spin rates. `Slow` matches the persisted default (0.2) so a preset is
@@ -41,7 +46,7 @@ const SPIN_PRESETS: { label: string; value: number }[] = [
 
 const PANEL_ID = 'board-settings-panel';
 
-export function SettingsMenu({ settings, onChange, onResetView, onPaintCells }: SettingsMenuProps) {
+export function SettingsMenu({ settings, onChange, onResetView, onPaintCells, showAdminControls }: SettingsMenuProps) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -61,6 +66,19 @@ export function SettingsMenu({ settings, onChange, onResetView, onPaintCells }: 
               <button type="button" onClick={onResetView} style={ACTION_BTN_STYLE}>
                 Reset view
               </button>
+            </Row>
+          )}
+          {showAdminControls && (
+            <Row label="Admin">
+              <Segmented
+                label="Admin controls"
+                options={[
+                  { label: 'On', value: true },
+                  { label: 'Off', value: false },
+                ]}
+                value={settings.adminControls}
+                onSelect={(v) => onChange({ adminControls: v })}
+              />
             </Row>
           )}
           {onPaintCells && (

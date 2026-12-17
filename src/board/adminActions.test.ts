@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { adminVerbsFor, nextFacingOf, ADMIN_LABEL } from './adminActions';
+import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause } from './adminActions';
 
 const facility = { kind: 'facility', nation: 'B' };
 const unit = { kind: 'unit', nation: 'B' };
@@ -66,5 +66,36 @@ describe('ADMIN_LABEL', () => {
   it('says "Take off board", not "Delete" — the row survives', () => {
     expect(ADMIN_LABEL.unplace).toBe('Take off board');
     expect(ADMIN_LABEL.unplace.toLowerCase()).not.toContain('delete');
+  });
+});
+
+// Founder, 2026-12-17: a switch for the host's own controls, "so I can actually see what the nation
+// sees. When the admin control option is on, the admin should also be allowed to place facilities
+// while the game is paused."
+describe('hostControlsOn', () => {
+  it('is on for the host with the switch on, and off otherwise', () => {
+    expect(hostControlsOn('Admin', true)).toBe(true);
+    expect(hostControlsOn('Admin', false)).toBe(false);
+  });
+  it('is never on for a player, whatever is stored', () => {
+    expect(hostControlsOn('Player', true)).toBe(false);
+    expect(hostControlsOn(null, true)).toBe(false);
+  });
+});
+
+describe('placingBlockedByPause', () => {
+  it('never blocks a running game', () => {
+    expect(placingBlockedByPause({ paused: false, hostControls: false, kind: 'unit' })).toBe(false);
+  });
+  it('lets the host with controls on place a facility while paused', () => {
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'facility' })).toBe(false);
+  });
+  it('blocks a unit or settlement, or nothing chosen, even for the host', () => {
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'unit' })).toBe(true);
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'settlement' })).toBe(true);
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: null })).toBe(true);
+  });
+  it('blocks the host with controls off, exactly as a nation sees it', () => {
+    expect(placingBlockedByPause({ paused: true, hostControls: false, kind: 'facility' })).toBe(true);
   });
 });

@@ -9,8 +9,7 @@ import {
   type LinkPiece,
   MAX_LINK_MEMBERS,
   linkAtCapacity,
-  linkRefusal,
-} from './linking';
+  linkRefusal, hasLinkPartner, tradeLinkFrom } from './linking';
 
 // Piece builders — default to adjacent (cells (0,0) and (1,0), distance 1), same nation & planet.
 function facility(over: Partial<LinkPiece> = {}): LinkPiece {
@@ -239,5 +238,48 @@ describe('the 3-piece cap', () => {
 
   it('says nothing when the piece can simply join', () => {
     expect(linkRefusal(2, 1)).toBeNull();
+  });
+});
+
+// Founder, 2026-12-17: "I only want the link option to show up if there is a piece next to it that
+// it can create a valid link to."
+describe('tradeLinkFrom', () => {
+  const contracts = [{ id: 1, status: 'active' }, { id: 2, status: 'proposed' }, { id: 3, status: 'active' }];
+  const clauses = [
+    { contract_id: 1, family: 'grant', kind: 'trade_link', from_nation: 'A', to_nation: 'B' },
+    { contract_id: 2, family: 'grant', kind: 'trade_link', from_nation: 'A', to_nation: 'C' },
+    { contract_id: 3, family: 'grant', kind: 'build_rights', from_nation: 'A', to_nation: 'D' },
+  ];
+  const linked = tradeLinkFrom(contracts, clauses);
+  it('allows the pair of an active trade_link contract, either way round', () => {
+    expect(linked('A', 'B')).toBe(true);
+    expect(linked('B', 'A')).toBe(true);
+  });
+  it('not a proposed one, nor another kind of grant', () => {
+    expect(linked('A', 'C')).toBe(false);
+    expect(linked('A', 'D')).toBe(false);
+  });
+});
+
+describe('hasLinkPartner', () => {
+  const at = (id: number, q: number, r: number, nationId = 'A', category: 'facility' | 'settlement' = 'facility') =>
+    ({ id, category, typeName: '', nationId, planetId: 'p1', q, r });
+  const me = at(1, 0, 0);
+  it('finds a neighbour of the same nation', () => {
+    expect(hasLinkPartner(me, [me, at(2, 1, 0)])).toBe(true);
+  });
+  it('regression: nothing next to it, nothing to offer — not even itself', () => {
+    expect(hasLinkPartner(me, [me, at(2, 3, 0)])).toBe(false);
+  });
+  it('not a neighbour already in a full link', () => {
+    expect(hasLinkPartner(me, [at(2, 1, 0)], { linkSize: () => 3 })).toBe(false);
+    expect(hasLinkPartner(me, [at(2, 1, 0)], { linkSize: () => 2 })).toBe(true);
+  });
+  it('another nation only with an active trade link', () => {
+    expect(hasLinkPartner(me, [at(2, 1, 0, 'B')])).toBe(false);
+    expect(hasLinkPartner(me, [at(2, 1, 0, 'B')], { tradeLink: () => true })).toBe(true);
+  });
+  it('two settlements never', () => {
+    expect(hasLinkPartner(at(1, 0, 0, 'A', 'settlement'), [at(2, 1, 0, 'A', 'settlement')])).toBe(false);
   });
 });

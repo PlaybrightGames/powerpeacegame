@@ -121,6 +121,31 @@ describe('PieceInspector', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  // Founder, 2026-12-17: Attack, once a unit's attacks are used — "gray out the button and make it
+  // not clickable".
+  it('shows a disabled action greyed out, and a click does nothing', () => {
+    const attack = vi.fn();
+    render(
+      <PieceInspector
+        report={report}
+        onClose={vi.fn()}
+        actions={[{ key: 'mil-attack', label: 'Attack…', onClick: attack, disabled: true }]}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'Attack…' });
+    expect(button).toBeDisabled();
+    expect(button).toHaveStyle({ cursor: 'not-allowed' });
+    fireEvent.click(button);
+    expect(attack).not.toHaveBeenCalled();
+  });
+
+  it('has no accessibility violations with a disabled action', async () => {
+    const { container } = render(
+      <PieceInspector report={report} onClose={vi.fn()} actions={[{ key: 'mil-attack', label: 'Attack…', onClick: vi.fn(), disabled: true }]} />,
+    );
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('has no accessibility violations', async () => {
     const { container } = render(
       <PieceInspector

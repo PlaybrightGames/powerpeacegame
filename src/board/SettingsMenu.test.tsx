@@ -5,7 +5,7 @@ import { axe } from '../test/axe';
 import { SettingsMenu } from './SettingsMenu';
 import { DEFAULT_BOARD_SETTINGS } from './boardSettings';
 
-function renderMenu(overrides = {}, props: { onResetView?: () => void; onPaintCells?: () => void } = {}) {
+function renderMenu(overrides = {}, props: { onResetView?: () => void; onPaintCells?: () => void; showAdminControls?: boolean } = {}) {
   const onChange = vi.fn();
   const settings = { ...DEFAULT_BOARD_SETTINGS, ...overrides };
   const utils = render(<SettingsMenu settings={settings} onChange={onChange} {...props} />);
@@ -80,6 +80,33 @@ describe('SettingsMenu', () => {
       renderMenu();
       await user.click(screen.getByRole('button', { name: 'Display settings' }));
       expect(screen.queryByRole('button', { name: 'Reset view' })).toBeNull();
+    });
+  });
+
+  // Founder, 2026-12-17: "an option in the board settings for the admin, to switch on/off the admin
+  // controls/buttons that only they have ... Only admin should see this option".
+  describe('Admin controls', () => {
+    it('lets the host switch their controls off and on', async () => {
+      const user = userEvent.setup();
+      const { onChange } = renderMenu({ adminControls: true }, { showAdminControls: true });
+      await user.click(screen.getByRole('button', { name: 'Display settings' }));
+      const group = screen.getByRole('group', { name: 'Admin controls' });
+      await user.click(within(group).getByRole('button', { name: 'Off' }));
+      expect(onChange).toHaveBeenCalledWith({ adminControls: false });
+    });
+
+    it('is not drawn for a player', async () => {
+      const user = userEvent.setup();
+      renderMenu();
+      await user.click(screen.getByRole('button', { name: 'Display settings' }));
+      expect(screen.queryByRole('group', { name: 'Admin controls' })).toBeNull();
+    });
+
+    it('has no accessibility violations with the switch showing', async () => {
+      const user = userEvent.setup();
+      const { container } = renderMenu({}, { showAdminControls: true, onPaintCells: vi.fn() });
+      await user.click(screen.getByRole('button', { name: 'Display settings' }));
+      expect(await axe(container)).toHaveNoViolations();
     });
   });
 

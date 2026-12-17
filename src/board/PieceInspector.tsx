@@ -55,7 +55,7 @@ export function PieceInspector({ report, onClose, actions = [], actionStatus = n
         {actions.length > 0 && (
           <div role="group" aria-label="Actions" style={ACTIONS}>
             {actions.map((a) => (
-              <button key={a.key} type="button" style={ACTION} onClick={a.onClick} disabled={busy || a.disabled}>
+              <button key={a.key} type="button" style={busy || a.disabled ? ACTION_DISABLED : ACTION} onClick={a.onClick} disabled={busy || a.disabled}>
                 {a.label}
               </button>
             ))}
@@ -159,4 +159,8 @@ const ACTIONS: React.CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 6
 const ACTION: React.CSSProperties = {
   flex: '1 1 auto', padding: '7px 10px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.18)',
   background: 'rgba(255,255,255,0.06)', color: TEXT, font: '600 12px system-ui, sans-serif', cursor: 'pointer',
+};
+/** A verb that cannot be used right now: greyed out, and the cursor says so. */
+const ACTION_DISABLED: React.CSSProperties = {
+  ...ACTION, color: '#8a8a8a', background: 'rgba(255,255,255,0.02)', border: '1px solid rgba(255,255,255,0.08)', cursor: 'not-allowed',
 };
