@@ -297,7 +297,7 @@ export default function OperationsSidebar({ onOpenView, onWidthChange }: Operati
           )}
 
           {onOpenView && (
-            <button type="button" style={LINK_BTN_STYLE} onClick={() => onOpenView('Store')}>
+            <button type="button" style={LINK_BTN_STYLE} onClick={() => onOpenView('Construct')}>
               View all orders
             </button>
           )}

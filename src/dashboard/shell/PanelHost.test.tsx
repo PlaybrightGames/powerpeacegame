@@ -7,7 +7,7 @@ import { axe } from '../../test/axe';
 
 vi.mock('../economyDashboard/EconomyDashboard', () => ({ default: () => <div>Economy panel</div> }));
 vi.mock('../militaryDashboard/MilitaryDashboard', () => ({ default: () => <div>Military panel</div> }));
-vi.mock('../storeDashboard/StoreDashboard', () => ({ default: () => <div>Store panel</div> }));
+vi.mock('../storeDashboard/StoreDashboard', () => ({ default: () => <div>Construct panel</div> }));
 vi.mock('../standings/StandingsPanel', () => ({ default: () => <div>Standings panel</div> }));
 vi.mock('../contracts/ContractsPanel', () => ({ default: () => <div>Contracts panel</div> }));
 

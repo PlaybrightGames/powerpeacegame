@@ -203,7 +203,7 @@ describe('OperationsSidebar', () => {
   });
 
   describe('click-through to the full tables', () => {
-    it('hands off to the Economy and Store views instead of managing anything itself', async () => {
+    it('hands off to the Economy and Construct views instead of managing anything itself', async () => {
       const user = userEvent.setup();
       const onOpenView = vi.fn();
       render(<OperationsSidebar onOpenView={onOpenView} />);
@@ -215,9 +215,9 @@ describe('OperationsSidebar', () => {
       await user.click(screen.getByRole('button', { name: 'View all shipments' }));
       expect(onOpenView).toHaveBeenCalledWith('Economy', 'Shipments');
 
-      // The Store has no sub-tabs — it already shows the orders beside the shop — so no tab here.
+      // Construct has no sub-tabs — it already shows the orders beside the shop — so no tab here.
       await user.click(screen.getByRole('button', { name: 'View all orders' }));
-      expect(onOpenView).toHaveBeenCalledWith('Store');
+      expect(onOpenView).toHaveBeenCalledWith('Construct');
     });
 
     it('omits the links when there is nowhere to hand off to', () => {

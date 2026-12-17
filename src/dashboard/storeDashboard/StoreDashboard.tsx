@@ -3,6 +3,7 @@ import '../../App.css';
 import { FactoryStore } from './Store';
 import { ActiveOrders } from './ActiveOrders';
 import '../../styles/economyStyles.css'; 
+import { useRememberedScroll, CONSTRUCT_SCROLL_KEY } from '../useRememberedScroll';
 
 /**
  * Store beside Active Orders, stacking when there is no room for both.
@@ -45,6 +46,7 @@ const SIDEBAR_SECTION: React.CSSProperties = {
 };
 
 export default function StoreDashboard() {
+  useRememberedScroll(CONSTRUCT_SCROLL_KEY);
   // `.summary-container` is `max-height: 90vh; overflow: hidden` — written for the economy panels,
   // which scroll inside themselves. Here it would clip the orders sidebar the moment it wrapped
   // underneath the store, so this panel opts out of the clipping locally rather than changing a

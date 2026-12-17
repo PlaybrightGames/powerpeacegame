@@ -31,9 +31,9 @@
  *
  * `Standings` is the old World and Nation tabs merged — both were points and leaderboard, read at
  * two different distances. It sits LAST because it is a scoreboard you check, not a thing you
- * operate (founder, 2026-12-03).
+ * operate (founder, 2026-12-03). `Construct` was the Store (renamed by the founder, 2026-12-17).
  */
-export const PANEL_VIEWS = ['Economy', 'Military', 'Store', 'Contracts', 'Standings'] as const;
+export const PANEL_VIEWS = ['Economy', 'Military', 'Construct', 'Contracts', 'Standings'] as const;
 
 export type PanelView = (typeof PANEL_VIEWS)[number];
 

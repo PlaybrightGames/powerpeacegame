@@ -142,15 +142,15 @@ describe('Dashboard shell', () => {
   });
   afterEach(() => vi.clearAllMocks());
 
-  const EXISTING_TABS = ['Economy', 'Military', 'Store', 'Contracts', 'Standings'];
+  const EXISTING_TABS = ['Economy', 'Military', 'Construct', 'Contracts', 'Standings'];
 
-  it('keeps every existing tab, and does not rename Store', async () => {
+  // Founder, 2026-12-17: "Rename 'store' to 'construct'".
+  it('keeps every existing tab, with the Store renamed Construct', async () => {
     await renderDashboard();
     for (const tab of EXISTING_TABS) {
       expect(screen.getByRole('button', { name: tab })).toBeInTheDocument();
     }
-    // "Construct" is an unmade founder decision; the tab is Store until it is made.
-    expect(screen.queryByRole('button', { name: 'Construct' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Store' })).not.toBeInTheDocument();
   });
 
   it('leads with the Board and ends with Standings', async () => {
@@ -289,7 +289,7 @@ describe('Dashboard shell', () => {
       const user = userEvent.setup();
       await renderDashboard();
 
-      for (const tab of ['Military', 'Store', 'Contracts', 'Board']) {
+      for (const tab of ['Military', 'Construct', 'Contracts', 'Board']) {
         await user.click(screen.getByRole('button', { name: tab }));
         await act(async () => {});
         expect(screen.getByRole('complementary', { name: 'Operations' })).toBeInTheDocument();

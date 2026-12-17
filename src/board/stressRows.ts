@@ -81,7 +81,7 @@ export const STRESS_MIX_HEAVY: readonly { kind: string; type_key: string }[] = [
   { kind: 'facility', type_key: 'Oil Refinery' },
   { kind: 'facility', type_key: 'Oil Well' },
   { kind: 'facility', type_key: 'Natural Gas Well' },
-  { kind: 'unit', type_key: 'Transport' },
+  { kind: 'unit', type_key: 'Space Carrier' },
 ];
 
 export interface StressOptions {

@@ -92,8 +92,8 @@ function facts(category: AssetCategory, entry: AssetEntry): PieceFacts {
  * for art with a resource marker an `asset_ref` in one resource colour.
  *
  * The first type key to claim an `asset_ref` represents it; the rest are listed in `sharedWith`
- * and the label switches to the ART's name, because calling the shared blockout "Transport"
- * implies the Transport has been drawn.
+ * and the label switches to the ART's name, because calling the shared blockout "Space Carrier"
+ * implies the Space Carrier has been drawn.
  *
  * Mines are the exception that keeps their own entries: one Mine file serves every mine type, but
  * each type paints it a different resource colour, and the founder asked to see them all "so we
@@ -225,7 +225,7 @@ const GROUPS: readonly GroupRule[] = [
       /military|radar|launcher|missile|icbm|warhead|bomber|tank|troops|battleship|frigate|corvette|fighter|satellite|command ship/i,
     ),
   },
-  { title: 'Transport & craft', match: named(/truck|transport|barge|convoy|plane|boat/i) },
+  { title: 'Transport & craft', match: named(/truck|transport|space carrier|barge|convoy|plane|boat/i) },
 ];
 
 /** Every group title, in the order the lineup draws them. */

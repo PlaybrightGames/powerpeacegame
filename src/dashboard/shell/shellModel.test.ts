@@ -21,9 +21,9 @@ import {
 describe('shell views', () => {
   it('keeps every dashboard tab, in nav order', () => {
     // Regression guard: these tabs shipped and playtested. Nothing may quietly drop or rename
-    // one (in particular, "Store" is NOT to become "Construct" — that is an open founder
-    // decision). World and Nation merged into Standings on 2026-12-03, deliberately.
-    expect([...PANEL_VIEWS]).toEqual(['Economy', 'Military', 'Store', 'Contracts', 'Standings']);
+    // one. World and Nation merged into Standings on 2026-12-03, and the Store became Construct
+    // on 2026-12-17 — both the founder's decisions.
+    expect([...PANEL_VIEWS]).toEqual(['Economy', 'Military', 'Construct', 'Contracts', 'Standings']);
   });
 
   it('merged World and Nation into one scoreboard tab', () => {
@@ -58,7 +58,8 @@ describe('shell views', () => {
   it('recognises only real views', () => {
     expect(isShellView('Economy')).toBe(true);
     expect(isShellView('Board')).toBe(true);
-    expect(isShellView('Construct')).toBe(false);
+    expect(isShellView('Construct')).toBe(true);
+    expect(isShellView('Store')).toBe(false); // renamed Construct, 2026-12-17
     expect(isShellView(undefined)).toBe(false);
     expect(isShellView(3)).toBe(false);
   });

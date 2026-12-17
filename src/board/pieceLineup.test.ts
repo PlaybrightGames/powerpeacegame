@@ -230,6 +230,11 @@ const facts = (key: string, over: Partial<PieceFacts> = {}): PieceFacts => ({
 });
 
 describe('groupTitle', () => {
+  // Founder, 2026-12-17: "Rename Transport → Space Carrier" — it stays with the other craft.
+  it('keeps the Space Carrier with the transport craft', () => {
+    expect(groupTitle(facts('Space Carrier'))).toBe('Transport & craft');
+  });
+
   it('puts the four factories in one family', () => {
     for (const k of ['Tier I Factory', 'Tier II Factory', 'Tier III Factory', 'Tier IV Factory']) {
       expect(groupTitle(facts(k))).toBe('Factories');

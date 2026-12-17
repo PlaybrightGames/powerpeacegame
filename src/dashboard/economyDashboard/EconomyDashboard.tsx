@@ -6,6 +6,7 @@ import '../../styles/economyStyles.css';
 import { NationalResourceFlowTable } from './NationalResourceFlowTable';
 import { useState } from 'react';
 import { ECONOMY_SECTIONS, type PanelProps } from '../shell/shellModel';
+import { hasRoomForBothColumns } from './economyLayout';
 import StoreDashboard from '../storeDashboard/StoreDashboard';
 import { WorkersTable } from './WorkerTable';
 import { ShipmentsNew } from './ShipmentsNew';
@@ -45,16 +46,10 @@ const CONTENT_COLUMN_STYLE: React.CSSProperties = { flex: '2 1 420px', minWidth:
  */
 const BALANCE_TAB = 'Balance';
 
-/**
- * Width, in px, at which the panel can hold both columns side by side.
- *
- * 800 = the two flex bases (360 + 420) plus the 20px gap between them — the exact point below
- * which `.dashboard-root` would wrap. Tabbing the card away at the same number is what stops the
- * two columns ever STACKING, which reads as one panel having lost its layout rather than as a
- * deliberate change ("this should prevent them from stacking, which i think would confuse
- * people", founder 2026-12-03).
- */
-const TWO_COLUMN_MIN_PX = 800;
+// Room for both columns: `hasRoomForBothColumns` (./economyLayout). Tabbing the card away at the
+// same width the row would wrap is what stops the two columns ever STACKING, which reads as one
+// panel having lost its layout ("this should prevent them from stacking, which i think would
+// confuse people", founder 2026-12-03).
 
 /**
  * Does the panel have room for both columns?
@@ -72,10 +67,12 @@ function useRoomForBothColumns(): [boolean, (el: HTMLElement | null) => void] {
     observer.current = null;
     if (!el) return;
     const measure = () => {
-      const width = el.getBoundingClientRect().width;
-      // A width of 0 means "not laid out yet" (or hidden), not "narrow". Treating it as narrow
-      // would flip the panel into tab mode for a frame on every mount.
-      setRoomy(width === 0 || width >= TWO_COLUMN_MIN_PX);
+      const style = getComputedStyle(el);
+      setRoomy(hasRoomForBothColumns(
+        el.getBoundingClientRect().width,
+        parseFloat(style.paddingLeft),
+        parseFloat(style.paddingRight),
+      ));
     };
     measure();
     if (typeof ResizeObserver !== 'undefined') {
@@ -110,7 +107,9 @@ export default function EconomyDashboard({ sectionRequest }: PanelProps = {}) {
   }
 
   return (
-    <div className="dashboard-root" ref={rootRef} style={{ padding: 'clamp(8px, 2vw, 20px)' }}>
+    // Side by side never wraps: should the measurement ever be a few pixels off, the columns
+    // squeeze rather than stack the card on top of the tables.
+    <div className="dashboard-root" ref={rootRef} style={{ padding: 'clamp(8px, 2vw, 20px)', flexWrap: roomy ? 'nowrap' : 'wrap' }}>
 
       {/* Beside the tables while there is room; behind its own tab below, never stacked above. */}
       {roomy && <NationalResourceFlowTable/>}

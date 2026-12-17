@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useId, type CSSProperties } from 'react';
+import { useState, useMemo, useEffect, useId, useRef, type CSSProperties } from 'react';
+import { useRememberedScroll, CONSTRUCT_LIST_SCROLL_KEY } from '../useRememberedScroll';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import '../../styles/storeStyles.css';
@@ -88,6 +89,9 @@ export function writeStoreView(view: StoreView, storage: Storage | null = viewSt
 
 export function FactoryStore() {
   const { facilities, facilityTypes, unitTypes, nation, units } = useGameData();
+  // The list of things to build scrolls on its own; come back to the same spot in it.
+  const listRef = useRef<HTMLDivElement>(null);
+  useRememberedScroll(CONSTRUCT_LIST_SCROLL_KEY, listRef);
   // Workers an order may use up (Troops: 1 Worker -> 2 Troops, founder 2026-12-17).
   const workersFree = useMemo(() => freeWorkers(units ?? []).length, [units]);
 
@@ -271,7 +275,7 @@ export function FactoryStore() {
         </InfoTooltip>
       </header>
 
-      <div className="store-body">
+      <div className="store-body" ref={listRef}>
         {Object.entries(groupedItems).length === 0 && (
           <p className="no-items">No items available for this factory level.</p>
         )}

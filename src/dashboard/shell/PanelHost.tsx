@@ -26,7 +26,7 @@ import {
 const PANEL_COMPONENTS: Record<string, React.ComponentType<PanelProps>> = {
   Economy: EconomyDashboard,
   Military: MilitaryDashboard,
-  Store: StoreDashboard,
+  Construct: StoreDashboard,
   Standings: StandingsPanel,
   Contracts: ContractsPanel,
 };
