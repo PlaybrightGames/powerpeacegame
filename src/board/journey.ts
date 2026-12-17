@@ -910,8 +910,16 @@ export function missileArcAt(
  * meeting it (pass it as `missileFlight`'s `meetY`), so the two arcs touch in mid-air instead of
  * the interceptor arriving on the ground under it. Null for a row that is not a drawable strike.
  */
-export function strikeDrawnHeightAt(row: MissileFlightFields, t: number, basePointAt: PointAt, endY = 0): number | null {
+export function strikeDrawnHeightAt(
+  row: MissileFlightFields,
+  t: number,
+  basePointAt: PointAt,
+  endY = 0,
+  /** The height the strike was drawn leaving from (`missileLaunchHeight` in missileLaunch.ts). */
+  launchY = 0,
+): number | null {
   if (row.kind !== 'strike') return null;
-  const flight = missileFlight(row, basePointAt, 0, 0, endY);
+  const flight = missileFlight(row, basePointAt, launchY, launchY, endY);
   return flight ? missileArcAt(flight, t).position[1] : null;
 }
+

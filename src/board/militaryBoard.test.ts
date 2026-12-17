@@ -91,6 +91,8 @@ const UNIT_TYPES: UnitType[] = [
   type('Plane', 'Trade', { is_shipment_enabled: true, cargo_capacity: 1 }),
   type('Convoy', 'Army', { is_shipment_enabled: true }),
   type('Command Ship', 'Space Force', { is_shipment_enabled: true }),
+  type('Bomber', 'Bomber', { domain: 'air' }),
+  type('Cargo Jet', 'Trade', { is_shipment_enabled: true, domain: 'air' }),
   // Groups (R2-7): prod's max_health 15 each.
   type('Troops', 'Army', { max_health: 15 }),
   type('Space Fighter', 'Space Force', { max_health: 15 }),
@@ -106,6 +108,7 @@ const COMPAT: HostingCompat[] = [
   ['Defense Radar', 'Military Base', 1, null],
   ['ICBM', 'Battleship', 1, 'missile'],
   ['ICBM', 'Launcher', 1, 'missile'],
+  ['ICBM', 'Bomber', 1, 'missile'],
 ].map(([rider_type, host_type, max_count, exclusive_group]) => ({
   rider_type: rider_type as string,
   host_type: host_type as string,
@@ -502,7 +505,7 @@ describe('detachPicker', () => {
     const picker = detachPicker(1, { ...c, units: c.units.map((u) => (u.global_id === 1 ? { ...rider, host_unit: 2 } : u)) });
     expect(keys(picker)).toEqual(['unit:3']);
     expect(picker?.options[0]).toMatchObject({
-      group: 'Carriers alongside',
+      group: 'Carriers alongside, in the air',
       at: { planetId: null, q: 1, r: 0 },
       call: { fn: 'detach_rider', args: { p_rider_id: 1, p_carrier_id: 3 } },
     });
@@ -511,8 +514,44 @@ describe('detachPicker', () => {
   it('in open space with no carrier alongside, says what is needed', () => {
     const picker = detachPicker(1, ctx([rider, inSpace(2, 'Battleship', 0, 0)]));
     expect(picker?.empty).toBe(
-      'In open space a rider can only come off onto a carrier of yours in a touching cell, with room for it. Bring one alongside first.',
+      'Battleship #2 is in the air, so the Cruise Missile cannot be dropped to the ground or left on its own. Bring a carrier with room, or a host that can carry it, alongside in the air first.',
     );
+  });
+
+  describe('a host held in the air over a planet (founder, 2026-12-16)', () => {
+    /** Held mid-air: a paused flight whose first step carries "a". */
+    const hover = (q: number, r: number) => ({
+      route: [{ p: P, q, r, a: true }, { p: P, q: q + 1, r }], departed_interval: null, arrives_interval: null,
+    });
+    const icbm = unit(1, 'ICBM', { hosting: 'attachment', host_unit: 2 });
+    const bomber = at(2, 'Bomber', 0, 0, hover(0, 0));
+
+    it('regression: never offers a ground cell under it — only pieces beside it in the air', () => {
+      const picker = detachPicker(1, ctx([
+        icbm, bomber,
+        at(3, 'Bomber', 1, 0, hover(1, 0)),      // a host beside it in the air: attaches
+        at(4, 'Cargo Jet', 0, 1, hover(0, 1)),   // a carrier beside it in the air: loads
+        at(5, 'Convoy', -1, 0),                  // a carrier on the ground: no
+        at(6, 'Cargo Jet', 3, 0, hover(3, 0)),   // too far
+      ]));
+      expect(keys(picker)).toEqual(['unit:3', 'unit:4']);
+      expect(picker?.options.every((o) => o.call.fn === 'detach_rider' && 'p_carrier_id' in o.call.args)).toBe(true);
+      expect(pickerGroups(picker as Picker).map((g) => g.label)).toEqual(['Hosts alongside, in the air', 'Carriers alongside, in the air']);
+    });
+
+    it('with nothing in the air beside it, says so instead of offering the ground', () => {
+      const picker = detachPicker(1, ctx([icbm, bomber, at(5, 'Convoy', -1, 0)]));
+      expect(picker?.options).toEqual([]);
+      expect(picker?.empty).toBe(
+        'Bomber #2 is in the air, so the ICBM cannot be dropped to the ground or left on its own. Bring a carrier with room, or a host that can carry it, alongside in the air first — or land first.',
+      );
+    });
+
+    it('once it has landed, the closest free cells are offered as before', () => {
+      const picker = detachPicker(1, ctx([icbm, at(2, 'Bomber', 0, 0)]));
+      expect(picker?.options.length).toBeGreaterThan(0);
+      expect(picker?.options.every((o) => 'p_q' in o.call.args)).toBe(true);
+    });
   });
 
   it('on a host stored in a base, the rider stays in that base (rule 5)', () => {
@@ -580,6 +619,19 @@ describe('unloadPicker', () => {
     expect(picker?.empty).toBe(
       'In open space a piece cannot be put down. Fly the carrier next to a Military Base of yours, or a host that takes it.',
     );
+  });
+
+  it('regression: a carrier held in the air does not put a missile down on the ground', () => {
+    const jet = at(2, 'Cargo Jet', 0, 0, {
+      route: [{ p: P, q: 0, r: 0, a: true }, { p: P, q: 1, r: 0 }], departed_interval: null, arrives_interval: null,
+    });
+    const picker = unloadPicker(1, ctx([piece, jet]));
+    expect(picker?.options).toEqual([]);
+    expect(picker?.empty).toBe(
+      'Cargo Jet #2 is in the air, so the Cruise Missile cannot be put down. Land it first, or bring a host that takes it alongside.',
+    );
+    // Landed, it can.
+    expect(unloadPicker(1, ctx([piece, at(2, 'Cargo Jet', 0, 0)]))?.options.length).toBeGreaterThan(0);
   });
 
   it('is not a picker for a piece that is not aboard a carrier', () => {

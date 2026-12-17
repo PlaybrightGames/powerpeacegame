@@ -34,6 +34,7 @@ import type { Axial } from '../lib/hex';
 import { axialDistance, axialNeighbors } from '../lib/hex';
 import type { PlanetMap } from '../lib/mapData';
 import { isWater } from '../lib/terrain';
+import { unitLevel, type AttackLevel } from '../lib/attackLevels';
 import {
   MILITARY_BASE_TYPE,
   RADAR_TYPE,
@@ -277,6 +278,26 @@ function hasRoom(ctx: MilitaryContext, carrier: Unit): boolean {
   return cargoPieces(carrier.global_id, ctx.units).length < cap;
 }
 
+/**
+ * The level a STANDING unit is at — the ground or the air (`unitLevel`, the server's
+ * `board_unit_level`): open space is all air; a flyer held mid-air (a paused flight) is in the air.
+ * Only for a unit that is not on its way (`standing`); a moving one is not on a cell to hand over to.
+ */
+function standingLevel(ctx: MilitaryContext, u: Unit): AttackLevel {
+  const held = u.departed_interval == null && u.arrives_interval == null ? u.route : null;
+  return unitLevel({
+    domain: typeOf(ctx, u.unit_type)?.domain,
+    inOpenSpace: u.planet_id == null,
+    moving: false,
+    heldRoute: held,
+  });
+}
+
+/** A missile, ICBM, radar or warhead (`unit_types.class` 'Projectile', the server's `is_projectile_type`). */
+function isProjectile(ctx: MilitaryContext, unitType: string | null | undefined): boolean {
+  return typeOf(ctx, unitType)?.class === 'Projectile';
+}
+
 /** A placed, switched-on Military Base of the viewer's. */
 function isUsableBase(f: Facility): boolean {
   return f.facility_type === MILITARY_BASE_TYPE && f.is_active !== false && hasCell(f) && typeof f.planet_id === 'string';
@@ -431,7 +452,9 @@ const BACK_INTO_BASE_GROUP = 'Back into the base';
  *   - host stored in a base: the rider stays in that base, unattached;
  *   - host on a planet: the rider is put down on the closest free cell to it — the player picks
  *     among the closest ones;
- *   - host in open space: only onto a carrier of yours in a touching cell, as cargo.
+ *   - host in the AIR (open space, or a flyer held mid-air over a planet): only onto a piece of
+ *     yours in a touching cell that is in the air too — attached to a host that can carry it, or
+ *     loaded onto a carrier as cargo. Never to the ground, never left alone (founder, 2026-12-16).
  * A Defense Radar on a Military Base may ALSO go back into that base's storage, activated (R2-5:
  * "Let's give an option for either") — offered first, and always there, so even a base hemmed in
  * on every side can take its radar off. Clicking the base on the board picks it.
@@ -487,21 +510,34 @@ export function detachPicker(riderId: number, ctx: MilitaryContext): Picker | nu
   if (hostUnit && !isParked(hostUnit, nowOf(ctx))) return none('Wait until the host stops moving.');
   const hostCell = { q: host.q as number, r: host.r as number };
 
-  // In open space only a carrier alongside can take it (rule 5).
-  if (host.planet_id == null) {
+  // In the AIR — open space, or a flyer held mid-air over a planet — it never goes to the ground
+  // and is never left on its own: only a piece of yours beside it, in the air too, takes it.
+  // One that can carry it as an attachment takes it so (it stays launchable), else a carrier with
+  // room, as cargo (founder, 2026-12-16; `detach_rider`, 20261216213000).
+  if (host.planet_id == null || (hostUnit && standingLevel(ctx, hostUnit) === 'air')) {
     const options: PickOption[] = [];
     for (const u of ctx.units) {
-      if (u.global_id === hostUnit?.global_id || !standing(ctx, u) || u.planet_id != null || !isCarrier(ctx, u)) continue;
-      if (axialDistance(hostCell, { q: u.q as number, r: u.r as number }) > 1 || !hasRoom(ctx, u)) continue;
+      if (u.global_id === hostUnit?.global_id || u.nation_id !== ctx.nationId || !standing(ctx, u)) continue;
+      if ((u.planet_id ?? null) !== (host.planet_id ?? null) || !hasCell(u)) continue;
+      if (axialDistance(hostCell, { q: u.q as number, r: u.r as number }) > 1 || standingLevel(ctx, u) !== 'air') continue;
+      const attaches = attachRefusal(ctx.compat, u.unit_type, rider.unit_type, ridersOn(ctx.units, { kind: 'unit', id: u.global_id })) === null;
+      if (!attaches && !(isCarrier(ctx, u) && hasRoom(ctx, u))) continue;
       options.push({
-        key: `unit:${u.global_id}`, group: 'Carriers alongside', label: unitName(u), confirm: 'Detach onto it',
+        key: `unit:${u.global_id}`,
+        group: attaches ? 'Hosts alongside, in the air' : 'Carriers alongside, in the air',
+        label: unitName(u),
+        confirm: attaches ? 'Attach it to this' : 'Load it onto this',
         at: unitSpot(u), piece: { kind: 'unit', id: u.global_id },
         call: { fn: 'detach_rider', args: { p_rider_id: rider.global_id, p_carrier_id: u.global_id } },
       });
     }
     return options.length > 0
       ? { ...base, options, empty: null }
-      : none('In open space a rider can only come off onto a carrier of yours in a touching cell, with room for it. Bring one alongside first.');
+      : none(
+          `${hostLabel} is in the air, so the ${rider.unit_type} cannot be dropped to the ground or left on its own. ` +
+            'Bring a carrier with room, or a host that can carry it, alongside in the air first' +
+            (host.planet_id == null ? '.' : ' — or land first.'),
+        );
   }
 
   // On a planet: the closest ring on which the SERVER sees a free cell of the planet (D5). It knows
@@ -561,9 +597,11 @@ export function unloadPicker(pieceId: number, ctx: MilitaryContext): Picker | nu
   const options: PickOption[] = [];
   const at = { q: carrier.q as number, r: carrier.r as number };
 
-  // (3b1) On the ground beside it — a planet only.
+  // (3b1) On the ground beside it — a planet only, and not a missile, ICBM or radar from a carrier
+  // in the air (founder, 2026-12-16: never "detached just onto the ground when its in the sky").
   const planetId = carrier.planet_id;
-  if (planetId != null) {
+  const dropsFromSky = isProjectile(ctx, piece.unit_type) && standingLevel(ctx, carrier) === 'air';
+  if (planetId != null && !dropsFromSky) {
     const cells = freeCellsAround(ctx, planetId, at, 1);
     options.push(
       ...cellOptions(ctx, planetId, cells, UNLOAD_PLACE, 'Put it down', 'place:', (c, layer) => ({
@@ -614,7 +652,9 @@ export function unloadPicker(pieceId: number, ctx: MilitaryContext): Picker | nu
         ? null
         : planetId == null
           ? 'In open space a piece cannot be put down. Fly the carrier next to a Military Base of yours, or a host that takes it.'
-          : 'Nothing beside the carrier can take it: no free cell, no Military Base of yours and no host of yours that accepts it within one cell.',
+          : dropsFromSky
+            ? `${unitName(carrier)} is in the air, so the ${piece.unit_type} cannot be put down. Land it first, or bring a host that takes it alongside.`
+            : 'Nothing beside the carrier can take it: no free cell, no Military Base of yours and no host of yours that accepts it within one cell.',
   };
 }
 

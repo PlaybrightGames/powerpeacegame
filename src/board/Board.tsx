@@ -52,10 +52,10 @@ import {
   STRESS_MIX,
   STRESS_MIX_HEAVY,
 } from './stressRows';
-import { planetCenter, planetLocalToWorld, planetPointToWorld, DEFAULT_GEOMETRY, type BoardGeometry } from '../lib/boardGeometry';
+import { planetCenter, planetLocalToWorld, planetPointToWorld, worldToPlanetLocal, DEFAULT_GEOMETRY, type BoardGeometry } from '../lib/boardGeometry';
 import { PLANET_WORLD_RADIUS, DEFAULT_HEX_CELL_SIZE, planetLayout } from '../lib/planetPresets';
 import { type GeneratedPlanet } from '../lib/generatePlanet';
-import { axialToWorld, worldToAxial, type Axial } from '../lib/hex';
+import { axialDistance, axialToWorld, worldToAxial, type Axial } from '../lib/hex';
 import { buildTravelGrid } from '../lib/travelGrid';
 import { flightCost, stepPosition, type RoutePlanet } from '../lib/crossFrame';
 import { isFlying, isWater, type Domain } from '../lib/terrain';
@@ -150,8 +150,9 @@ import {
   type Journey,
   type PointAt,
 } from './journey';
+import { missileLaunchHeight } from './missileLaunch';
 import type { RouteStep } from './livePieces';
-import type { BoardHit } from '../types';
+import type { BoardHit, MissileStrike } from '../types';
 import {
   baseCellsFor,
   placementIntent,
@@ -1715,6 +1716,26 @@ function BoardScene() {
       ? planetPointToWorld(point, slot, angle, DEFAULT_GEOMETRY)
       : planetLocalToWorld({ q: step.q, r: step.r }, slot, angle, planetLayout(CELL), DEFAULT_GEOMETRY);
     return [w.x, planets[slot].field.get(step.q, step.r) || 0, w.z];
+  };
+
+  /**
+   * The height a missile is drawn leaving from (founder, 2026-12-16: a launched missile took ~45 s
+   * to appear — it started inside its host). The ground under its launch point AT the moment it was
+   * launched (the planet has turned since), or open space's height off every planet, plus
+   * `MISSILE_LAUNCH_CLEARANCE` so it starts above its host's top.
+   */
+  const missileLaunchYFor = (strike: MissileStrike): number => {
+    const launched = Number(strike.launched_interval);
+    if (!Number.isFinite(launched) || !Number.isFinite(strike.from_x) || !Number.isFinite(strike.from_z)) return 0;
+    let ground: number | null = null;
+    planets.forEach((planet, slot) => {
+      if (!planet || ground !== null) return;
+      const cell = worldToPlanetLocal(
+        { x: strike.from_x, z: strike.from_z }, slot, angleAtGame(slot, launched), planetLayout(CELL), DEFAULT_GEOMETRY,
+      );
+      if (axialDistance(cell, { q: 0, r: 0 }) <= planet.field.radius) ground = planet.field.get(cell.q, cell.r) || 0;
+    });
+    return missileLaunchHeight(ground, SPACE_ALTITUDE);
   };
 
   /** World position of a route step right now — a planet step through that planet's live spin. */
@@ -3916,6 +3937,7 @@ function BoardScene() {
           manifest={manifest}
           gameNow={gameNow}
           colorFor={(nation) => pieceColor(nation, chosenColors)}
+          launchYFor={missileLaunchYFor}
         />
         {/* Auto-orbit speed is viewer-controlled (0 = stopped) via SettingsMenu;
             the user can always drag to look around regardless. */}
