@@ -59,11 +59,6 @@ export function groupSuffix(size: number): string {
   return size > 1 ? ` ×${size}` : '';
 }
 
-/** The "×4" badge the board draws on a group; null for a single unit, which carries none. */
-export function groupBadge(size: number): string | null {
-  return size > 1 ? `×${size}` : null;
-}
-
 /** A group's full health: size × the type's `max_health` (pooled health, R2-7). */
 export function pooledMaxHealth(size: number, typeMaxHealth: unknown): number {
   return Math.max(1, size) * num(typeMaxHealth);

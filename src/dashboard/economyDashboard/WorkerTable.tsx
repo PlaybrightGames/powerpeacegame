@@ -1,13 +1,13 @@
-import React, { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
-import { Unit, Facility } from '../../types'; 
+import type { Unit, Facility } from '../../types';
 import '../../styles/economyStyles.css';
 import { unitName } from '../../lib/pieceNames';
+import { reassignChoices, type FacilityChoice } from '../../lib/workerAssignment';
 
 export function WorkersTable() {
-  const { units, facilities } = useGameData();
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const { units, facilities, facilityTypes } = useGameData();
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -15,6 +15,22 @@ export function WorkersTable() {
   const [newFacilityType, setNewFacilityType] = useState('');
   const [newFacilityId, setNewFacilityId] = useState<number | ''>('');
   const [modalError, setModalError] = useState<string | null>(null);
+
+  // What the two dropdowns offer: the worker's own facilities that take workers, by type
+  // (founder, 2026-12-17 — they were text boxes the player had to fill in by hand).
+  const choices = useMemo(
+    () => (activeUnit ? reassignChoices(facilities ?? [], facilityTypes ?? [], activeUnit) : new Map<string, FacilityChoice[]>()),
+    [activeUnit, facilities, facilityTypes],
+  );
+  const typeOptions = [...choices.keys()];
+  const facilityOptions = newFacilityType ? (choices.get(newFacilityType) ?? []) : [];
+
+  const chooseType = (type: string) => {
+    setNewFacilityType(type);
+    const only = choices.get(type);
+    // One facility of that type: pick it, so the player is not asked a question with one answer.
+    setNewFacilityId(only && only.length === 1 ? only[0].typeId : '');
+  };
 
   /**
    * Look up facility name from Facilities table
@@ -117,31 +133,47 @@ export function WorkersTable() {
               </div>
             )}
 
-            <div className="input-group">
-              <label>Facility Type</label>
-              <input 
-                type="text" 
-                placeholder="e.g. Fishing Boat"
-                aria-label="Facility Type"
-                value={newFacilityType}
-                onChange={(e) => setNewFacilityType(e.target.value)}
-              />
-            </div>
+            {typeOptions.length === 0 ? (
+              <p className="sub-text">None of your other facilities takes workers.</p>
+            ) : (
+              <>
+                <div className="input-group">
+                  <label htmlFor="reassign-type">Facility type</label>
+                  <select id="reassign-type" className="modal-select" value={newFacilityType} onChange={(e) => chooseType(e.target.value)}>
+                    <option value="">Choose a type…</option>
+                    {typeOptions.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div className="input-group">
-              <label>Facility ID</label>
-              <input 
-                type="number" 
-                placeholder="Enter ID"
-                aria-label="Facility ID"
-                value={newFacilityId}
-                onChange={(e) => setNewFacilityId(e.target.value === '' ? '' : parseInt(e.target.value))}
-              />
-            </div>
+                <div className="input-group">
+                  <label htmlFor="reassign-facility">Facility</label>
+                  <select
+                    id="reassign-facility"
+                    className="modal-select"
+                    value={newFacilityId === '' ? '' : String(newFacilityId)}
+                    disabled={!newFacilityType}
+                    onChange={(e) => setNewFacilityId(e.target.value === '' ? '' : Number(e.target.value))}
+                  >
+                    <option value="">{newFacilityType ? 'Choose a facility…' : 'Choose a type first'}</option>
+                    {facilityOptions.map((f) => (
+                      <option key={f.typeId} value={f.typeId}>
+                        {f.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
 
             <div className="modal-actions">
               <button className="btn-secondary" onClick={closeModal}>Cancel</button>
-              <button className="btn-primary" onClick={handleReassign}>Confirm</button>
+              <button className="btn-primary" onClick={handleReassign} disabled={newFacilityId === ''}>
+                Confirm
+              </button>
             </div>
           </div>
         </div>

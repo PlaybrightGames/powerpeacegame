@@ -101,6 +101,12 @@ describe('unplacedPieces', () => {
     ]);
   });
 
+  // Founder, 2026-12-17: "no workers should be allowed to be on the board".
+  it('never offers a Worker to place — workers are drawn at the facility they work', () => {
+    const pieces = unplacedPieces({ ...EMPTY_ROWS, units: [unit(1, 'A', UNPLACED, 'Worker'), unit(2, 'A')] });
+    expect(pieces.map((p) => p.globalId)).toEqual([2]);
+  });
+
   it('excludes pieces that already carry a full position', () => {
     const pieces = unplacedPieces({
       ...EMPTY_ROWS,

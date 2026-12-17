@@ -36,7 +36,7 @@ import {
 } from '../lib/placement';
 import { classifyRpcMessage, type RpcSeverity } from '../lib/rpcStatus';
 import { axialDistance, axialNeighbors, type Axial } from '../lib/hex';
-import { MILITARY_BASE_TYPE, unitState } from '../lib/militaryState';
+import { MILITARY_BASE_TYPE, WORKER_TYPE, unitState } from '../lib/militaryState';
 import { PIECE_KIND_LABEL, type LivePiece, type PieceKind } from './livePieces';
 import { cellTakenRefusal, occupantsAt } from '../lib/cellOccupancy';
 
@@ -123,6 +123,9 @@ const ownedBy = (owner: string | null | undefined, nationId: string | null | und
  *   - otherwise: when it has no complete board position (the roster, or stored and activated).
  */
 function unitIsPlaceable(u: Unit): boolean {
+  // A Worker is never a piece on the board (founder, 2026-12-17): it is drawn at the facility it
+  // works. `place_piece` refuses one too, so this only keeps it off the list.
+  if (u.unit_type === WORKER_TYPE) return false;
   const state = unitState(u);
   if (state === 'attached' || state === 'carried' || state === 'stored_dormant') return false;
   const inOpenSpace = (u.planet_id === null || u.planet_id === undefined) && Number.isInteger(u.q) && Number.isInteger(u.r);

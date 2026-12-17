@@ -40,8 +40,7 @@ import {
 } from './pendingPlacement';
 import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause, showsPausedNotice, type AdminVerb } from './adminActions';
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
-import { groupBadge } from '../lib/unitGroups';
-import { GroupBadge } from './GroupBadge';
+import { linkPoints, memberOffsets } from './groupMembers';
 import { CrowdOverflowBadge, CrowdSpot } from './CrowdSpot';
 import { boardCrowds } from './pieceCrowds';
 import { BAKED_SLOTS, useBakedPlanets } from './bakedPlanets';
@@ -107,7 +106,7 @@ import { LinkTransferPanel } from './LinkTransferPanel';
 import { PieceInspector, type InspectorAction } from './PieceInspector';
 import { BaseStoredSection } from './BaseStoredSection';
 import { MILITARY_BASE_TYPE } from '../lib/militaryState';
-import { toggleFacility } from '../dashboard/economyDashboard/facilityToggle';
+import { enablePlan, toggleFacility } from '../dashboard/economyDashboard/facilityToggle';
 import { pieceReport } from './pieceReport';
 import {
   adjacentCarriers,
@@ -282,12 +281,12 @@ function restPos(planet: GeneratedPlanet, piece: { q: number; r: number; point?:
 // (Board imports PlacementBar, so the other direction would be a cycle).
 
 /**
- * How high above its cell a group's "×N" badge floats (R2-7): about a Tier IV factory's height,
- * clear of a soldier or a fighter. The badge keeps one size on screen at any zoom.
+ * How high the linker between a group's members runs (founder, 2026-12-17): about a soldier's waist,
+ * so it reads as joining them rather than lying lost in the ground's bumps.
  */
-const GROUP_BADGE_LIFT = TALLEST_PIECE_WORLD_HEIGHT * 0.4;
+const GROUP_LINK_HEIGHT = 0.12;
 
-/** How high a crowded cell's "+N" floats: above the "×N" of a group drawn at the cell's centre. */
+/** How high a crowded cell's "+N" floats: above the pieces on it. */
 const CROWD_BADGE_LIFT = TALLEST_PIECE_WORLD_HEIGHT * 0.65;
 
 /**
@@ -336,7 +335,10 @@ function LivePieceMarker({
   const artRef = manifest ? pieceArtRef(manifest, piece) : null;
   if (!artRef) return null;
 
-  const badge = groupBadge(piece.groupSize ?? 1);
+  // A GROUP is drawn as its members, close together and linked (founder, 2026-12-17 — replaces the
+  // "×N" badge); a single unit or a structure is one member on its spot (`groupMembers.ts`).
+  const members = memberOffsets(piece.groupSize ?? 1);
+  const link = linkPoints(members, GROUP_LINK_HEIGHT);
   const color = piece.color ?? pieceColor(piece.nationId);
   // Mines share one file per shape; the TYPE says which resource colour its marker takes.
   const resourceColor = manifest
@@ -372,23 +374,26 @@ function LivePieceMarker({
           tint recolours a CLONE of the materials and cannot be taken back off in place. */}
       {/* TURNS to a new facing (a unit that fired, or stopped) rather than snapping — FacingGroup. */}
       <FacingGroup yaw={facingRotationY(piece.facing)}>
-        {piece.hit ? (
-          <FittedModel key="hit" assetRef={artRef} manifest={manifest} scale={PIECE_WORLD_SCALE} tint={HIT_RED} />
-        ) : (
-          <FittedModel
-            key="art"
-            assetRef={artRef}
-            manifest={manifest}
-            scale={PIECE_WORLD_SCALE}
-            teamColor={color}
-            resourceColor={resourceColor}
-          />
-        )}
+        {members.map(([x, z], i) => (
+          <group key={i} position={[x, 0, z]}>
+            {piece.hit ? (
+              <FittedModel key="hit" assetRef={artRef} manifest={manifest} scale={PIECE_WORLD_SCALE} tint={HIT_RED} />
+            ) : (
+              <FittedModel
+                key="art"
+                assetRef={artRef}
+                manifest={manifest}
+                scale={PIECE_WORLD_SCALE}
+                teamColor={color}
+                resourceColor={resourceColor}
+              />
+            )}
+          </group>
+        ))}
+        {/* The linker: what says these members are ONE piece, where separate Troops sharing a cell
+            stand apart with nothing between them. A click on it picks the group, like its models. */}
+        {link.length > 0 && <Line points={link} color={color} lineWidth={2.5} transparent opacity={0.9} />}
       </FacingGroup>
-      {/* A GROUP of Troops or Space Fighters is one piece with a "×N" badge (founder, 2026-12-16 —
-          R2-7). Drawn in the scene, not as DOM over the canvas, and it takes no clicks: the piece's
-          card and every list already name it "Troops #3 ×4". */}
-      {badge && <GroupBadge text={badge} lift={GROUP_BADGE_LIFT} />}
     </group>
   );
 }
@@ -3564,11 +3569,17 @@ function BoardScene() {
     }
     const facility = target.kind === 'facility' ? own.facilities.find((f) => f.global_id === target.id) : undefined;
     if (facility) {
-      inspectorActions.push({
-        key: 'toggle',
-        label: facility.is_active ? 'Disable' : 'Enable',
-        onClick: () => void toggleInspected(target),
-      });
+      // Enabling takes a free worker when the facility needs one and has none (`toggleFacility`), so
+      // the button says so — and is not shown at all when no worker is free (founder, 2026-12-17:
+      // "if no worker is available, the enable button should not appear").
+      const plan = facility.is_active ? null : enablePlan(facility, facilityTypes ?? [], own.units);
+      if (plan?.kind !== 'no-worker') {
+        inspectorActions.push({
+          key: 'toggle',
+          label: facility.is_active ? 'Disable' : plan?.kind === 'assign-worker' ? 'Enable (assigns a free worker)' : 'Enable',
+          onClick: () => void toggleInspected(target),
+        });
+      }
     }
   }
   if (!paused && mode === 'link') {

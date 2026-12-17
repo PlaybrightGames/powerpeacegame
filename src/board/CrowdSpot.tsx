@@ -43,7 +43,7 @@ export function CrowdSpot({
 
 const ORIGIN: readonly [number, number, number] = [0, 0, 0];
 
-/** On-screen size — the same as the group's "×N" badge. */
+/** On-screen size: about 4.5% × 2.25% of the view's height. */
 const BADGE_SCALE: [number, number, number] = [0.045, 0.0225, 1];
 
 /** Never hit by a ray: the badge must not take a click meant for a piece or the ground. */
@@ -51,8 +51,8 @@ const noRaycast = () => undefined;
 
 /**
  * The "+N" over a crowded cell: more than six Troops/Tanks share it, and N of them are not drawn. Its own
- * look (dark on light) and sign, so it is never read as a group's "×N". Drawn in the scene like the
- * group badge (the board keeps no DOM over the canvas); its words are its `name` and `userData`.
+ * look (dark on light) and sign, so it reads as a count, not a piece. Drawn in the scene, as a sprite
+ * (the board keeps no DOM over the canvas); its words are its `name` and `userData`.
  */
 export function CrowdOverflowBadge({ count, position }: { count: number; position: [number, number, number] }) {
   const text = `+${count}`;

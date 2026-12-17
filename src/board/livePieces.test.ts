@@ -455,6 +455,18 @@ describe('boardRowsFromOwnTables', () => {
     expect(livePieces({ ...EMPTY, planets, units: [group, single] }).find((p) => p.key === 'unit:7')?.groupSize).toBe(3);
   });
 
+  // Founder, 2026-12-17: "no workers should be allowed to be on the board".
+  it('never draws a Worker as a piece, even from older data', () => {
+    const drawn = boardPieces(
+      [
+        { kind: 'facility', id: 2, nation: 'A', type_key: 'Tier I Factory', planet_id: 'p1', q: 4, r: 0, layer: 0 },
+        { kind: 'unit', id: 9, nation: 'A', type_key: 'Worker', planet_id: 'p1', q: 6, r: 0, layer: 0 },
+      ],
+      planets,
+    );
+    expect(drawn.map((p) => p.key)).toEqual(['facility:2']);
+  });
+
   it('lists each host’s attachments, counted from the same rows — but never cargo', () => {
     const host = unit(10, 'A', { planet_id: 'p1', q: 0, r: 0 }, 'Battleship');
     const base = facility(2, 'A', { planet_id: 'p1', q: 4, r: 0 }, 'Military Base');

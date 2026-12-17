@@ -13,7 +13,6 @@ import {
   canGroup,
   combinePartners,
   combineRefusal,
-  groupBadge,
   groupDamage,
   groupDamageText,
   groupSizeOf,
@@ -70,8 +69,6 @@ describe('which types group, and how big', () => {
   it('says "×4" after a group, and nothing after a single unit', () => {
     expect(groupSuffix(4)).toBe(' ×4');
     expect(groupSuffix(1)).toBe('');
-    expect(groupBadge(2)).toBe('×2');
-    expect(groupBadge(1)).toBeNull();
   });
 });
 

@@ -20,6 +20,7 @@ import {
   LAUNCHER_RIDER_TYPES,
   LAUNCHER_TYPE,
   MILITARY_BASE_TYPE,
+  WORKER_TYPE,
   canAttachLocally,
   compatRule,
   frameDistance,
@@ -31,8 +32,8 @@ import {
   type UnitStateFields,
 } from '../../lib/militaryState';
 
-/** The unit type that converts into Troops (rule 10, default D9). A game-rule identifier. */
-export const WORKER_TYPE = 'Worker';
+/** The unit type that converts into Troops (rule 10, default D9). Defined once, in militaryState. */
+export { WORKER_TYPE };
 
 // ── Server answers ──────────────────────────────────────────────────────────────────────────────
 

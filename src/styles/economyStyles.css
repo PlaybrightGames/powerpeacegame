@@ -491,6 +491,9 @@
 
 .btn-primary:hover { background-color: #a370f7; }
 .btn-secondary:hover { background-color: #444; }
+/* Not ready yet (e.g. Reassign before a facility is chosen): greyed, and no hover. */
+.btn-primary:disabled { background-color: #4a3d5c; color: #a9a9a9; cursor: not-allowed; }
+.modal-select:disabled { color: #8a8a8a; cursor: not-allowed; }
 
 .modal-large {
   width: min(450px, calc(100vw - 32px)); /* Wider for the grid layout, but never wider than the screen */

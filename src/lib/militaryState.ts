@@ -27,6 +27,8 @@ import { hexRadiusCells } from './planetPresets';
 
 /** The facility that stores units off the board (rules 1, 2, 12). */
 export const MILITARY_BASE_TYPE = 'Military Base';
+/** The worker unit type: never a piece on the board itself, drawn at the facility it works (2026-12-17). */
+export const WORKER_TYPE = 'Worker';
 /** The facility missiles stored in a LINKED base may attach to directly (rule 2, D1). */
 export const LAUNCHER_TYPE = 'Launcher';
 /** The rider that may attach to the very base it is stored in (rule 2). */

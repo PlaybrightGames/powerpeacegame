@@ -1,9 +1,11 @@
 import { CanvasTexture, SRGBColorSpace } from 'three';
 
 /**
- * Paints the "×4" pill drawn over a GROUP of Troops or Space Fighters on the board (founder,
- * 2026-12-16 — R2-7). Kept apart from the `GroupBadge` component so that file exports only a
- * component (react-refresh) and this stays testable without rendering a scene.
+ * Paints a small pill for the board: today the "+2" over a crowded cell (`CrowdSpot`). The `group`
+ * look painted the "×4" over a group until the founder replaced that badge with the group's members
+ * drawn linked (2026-12-17, `groupMembers.ts`); it is kept as the default, dark look. Kept apart
+ * from the component so that file exports only a component (react-refresh) and this stays testable
+ * without rendering a scene.
  */
 
 /** The pill's look: white on near-black (well over 4.5:1), as the board's chrome. */

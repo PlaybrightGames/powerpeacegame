@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const rpc = vi.fn();
 vi.mock('../../supabaseClient', () => ({ supabase: { rpc: (...a: unknown[]) => rpc(...a) } }));
 
-import { toggleFacility } from './facilityToggle';
+import { enablePlan, toggleFacility } from './facilityToggle';
 import type { Facility, FacilityType, Unit } from '../../types';
 
 const factory = { global_id: 4, type_id: 2, facility_type: 'Tier I Factory', owner_nation: 'A', is_active: false, workers_assigned: 0 } as unknown as Facility;
@@ -41,5 +41,24 @@ describe('toggleFacility — one Enable/Disable for the Economy tab and the boar
   it('reports a server failure in words', async () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'nope' } });
     expect(await toggleFacility({ ...factory, is_active: true }, types, [])).toBe('Toggle failed: nope');
+  });
+});
+
+// Founder, 2026-12-17: on the board, Enable assigns a free worker — and does not appear without one.
+describe('enablePlan — what Enable would do, so the board can hide it', () => {
+  it('just switches on a facility that needs no workers, or already has one', () => {
+    expect(enablePlan(factory, [{ facility_type: 'Tier I Factory', needs_workers: false }] as unknown as FacilityType[], [])).toEqual({ kind: 'switch-on' });
+    expect(enablePlan({ ...factory, workers_assigned: '1' } as unknown as Facility, types, [])).toEqual({ kind: 'switch-on' });
+  });
+
+  it('assigns a free worker of the same nation', () => {
+    const other = { ...worker, global_id: 31, nation_id: 'B' } as unknown as Unit;
+    expect(enablePlan(factory, types, [other, worker])).toEqual({ kind: 'assign-worker', worker });
+  });
+
+  it('says no-worker when every worker is busy or belongs to another nation', () => {
+    const busy = { ...worker, worked_facility: 9 } as unknown as Unit;
+    const foreign = { ...worker, global_id: 31, nation_id: 'B' } as unknown as Unit;
+    expect(enablePlan(factory, types, [busy, foreign])).toEqual({ kind: 'no-worker' });
   });
 });

@@ -1,5 +1,33 @@
 import { supabase } from '../../supabaseClient';
 import type { Facility, FacilityType, Unit } from '../../types';
+import { WORKER_TYPE } from '../../lib/militaryState';
+
+type ToggleFacility = Pick<Facility, 'global_id' | 'type_id' | 'facility_type' | 'owner_nation' | 'is_active' | 'workers_assigned'>;
+
+/** What pressing Enable on a switched-off facility would do. */
+export type EnablePlan =
+  /** Switch it on: it needs no workers, or already has some. */
+  | { kind: 'switch-on' }
+  /** Switch it on by assigning this free worker to it. */
+  | { kind: 'assign-worker'; worker: Unit }
+  /** It needs a worker and none is free: it cannot run. */
+  | { kind: 'no-worker' };
+
+/** A worker of the facility's nation working nowhere, or undefined. */
+export function freeWorkerFor(facility: Pick<Facility, 'owner_nation'>, units: readonly Unit[]): Unit | undefined {
+  return units.find((u) => u.unit_type === WORKER_TYPE && !u.worked_facility && u.nation_id === facility.owner_nation);
+}
+
+/**
+ * How a switched-off facility would be enabled — pure, so a button can be hidden when it would only
+ * be refused (founder, 2026-12-17: "if no worker is available, the enable button should not appear").
+ */
+export function enablePlan(facility: ToggleFacility, facilityTypes: readonly FacilityType[], units: readonly Unit[]): EnablePlan {
+  const needsWorkers = !!facilityTypes.find((t) => t.facility_type === facility.facility_type)?.needs_workers;
+  if (!needsWorkers || Number(facility.workers_assigned || 0) > 0) return { kind: 'switch-on' };
+  const worker = freeWorkerFor(facility, units);
+  return worker ? { kind: 'assign-worker', worker } : { kind: 'no-worker' };
+}
 
 /**
  * Enable or disable a facility — the ONE implementation, shared by the Economy tab and the board's
@@ -12,7 +40,7 @@ import type { Facility, FacilityType, Unit } from '../../types';
  * Returns a message for the player on failure, or null on success. The caller refreshes.
  */
 export async function toggleFacility(
-  facility: Pick<Facility, 'global_id' | 'type_id' | 'facility_type' | 'owner_nation' | 'is_active' | 'workers_assigned'>,
+  facility: ToggleFacility,
   facilityTypes: readonly FacilityType[],
   units: readonly Unit[],
 ): Promise<string | null> {
@@ -21,22 +49,17 @@ export async function toggleFacility(
     return error ? `Toggle failed: ${error.message}` : null;
   }
 
-  const typeInfo = facilityTypes.find((t) => t.facility_type === facility.facility_type);
-  const needsWorkers = !!typeInfo?.needs_workers;
-  const currentWorkers = Number(facility.workers_assigned || 0);
+  const plan = enablePlan(facility, facilityTypes, units);
 
   // A facility that needs no workers, or already has some, just switches on.
-  if (!needsWorkers || currentWorkers > 0) {
+  if (plan.kind === 'switch-on') {
     const { error } = await supabase.rpc('toggle_facility', { p_global_id: facility.global_id });
     return error ? `Toggle failed: ${error.message}` : null;
   }
-
-  const freeWorker = units.find(
-    (u) => u.unit_type === 'Worker' && !u.worked_facility && u.nation_id === facility.owner_nation,
-  );
-  if (!freeWorker) {
+  if (plan.kind === 'no-worker') {
     return 'No free worker available. A facility that requires workers cannot be operational without one.';
   }
+  const freeWorker = plan.worker;
 
   // `reassign_workers` sets `is_active = true` on the target itself, so no toggle call follows.
   const { error } = await supabase.rpc('reassign_workers', {

@@ -30,7 +30,7 @@
 import type { Facility, Planet, Settlement, Unit } from '../types';
 import type { AssetCategory } from '../lib/assetResolver';
 import type { LoadoutRider } from '../lib/loadouts';
-import { ridersOn, unitState } from '../lib/militaryState';
+import { WORKER_TYPE, ridersOn, unitState } from '../lib/militaryState';
 import { groupSizeOf } from '../lib/unitGroups';
 import { unitFacingOf } from '../lib/facing';
 import { SLOT_COUNT } from '../lib/boardGeometry';
@@ -126,8 +126,8 @@ export interface LivePiece {
   hit?: boolean;
   /**
    * How many members this unit is — a group of Troops or Space Fighters (founder, 2026-12-16 —
-   * R2-7), drawn as ONE piece with a "×N" badge. ABSENT for a single unit and for every structure,
-   * so a plain piece is exactly the shape it always was.
+   * R2-7). Drawn as that many models, linked (founder, 2026-12-17 — `groupMembers.ts`). ABSENT for
+   * a single unit and for every structure, so a plain piece is exactly the shape it always was.
    */
   groupSize?: number;
   /**
@@ -191,6 +191,11 @@ export interface BoardPieceRow {
    * rows read before the column existed still type-check — they draw as single pieces.
    */
   group_size?: number | null;
+  /**
+   * Workers working at a facility row (20261217230000); 0 for everything else. Read by nothing now:
+   * the worker drawn at its facility was tabled (founder, 2026-12-17 — DEFERRED_TODO.md).
+   */
+  workers?: number | string | null;
 }
 
 /** One step of a stored route. `p` is the planet it is on, or null for the between-planets grid. */
@@ -475,6 +480,9 @@ export function boardPieces(
   for (const row of rows ?? []) {
     const kind = ROW_KINDS[row.kind];
     if (!kind) continue;
+    // A Worker is never a piece on the board (founder, 2026-12-17). `place_piece` refuses them, so
+    // this only skips older data.
+    if (kind === 'unit' && row.type_key === WORKER_TYPE) continue;
     const at =
       placedAt({ planet_id: row.planet_id, q: row.q, r: row.r }, slots) ??
       (kind === 'unit' ? parkedInSpace(row) : null);
@@ -488,7 +496,7 @@ export function boardPieces(
     const hover = held && startsAirborne(held) ? cruise * liftFrom(held) : 0;
     const point = held ? heldPoint(row, { planetId: at.planetId, q: at.q, r: at.r }) : null;
     const riders = kind === 'settlement' ? [] : ridersOf(row.riders);
-    // A group of Troops or Space Fighters is one piece with a "×N" badge (R2-7).
+    // A group of Troops or Space Fighters is one piece, drawn as its members, linked (R2-7, 2026-12-17).
     const size = kind === 'unit' ? groupSizeOf(row) : 1;
     pieces.push({
       key: `${kind}:${row.id}`,
