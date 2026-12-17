@@ -4,11 +4,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { Facility, HostingCompat, Unit, UnitType } from '../../types';
 import {
-  STORE_NEEDS_NEARBY_BASE,
   actionStatus,
-  activeUnitSections,
   attachCandidates,
-  bulkStoreBaseChoices,
   attachedRiders,
   canGoToBase,
   convertibleWorkers,
@@ -19,8 +16,10 @@ import {
   riderSummary,
   storageBaseOptions,
   storeBaseChoices,
-  storeBlockedReason,
   storeEach,
+  storeMenuLabel,
+  nearbyBaseNames,
+  unitStatLine,
   storedCounts,
   storedCountsText,
   storedInBase,
@@ -335,7 +334,7 @@ describe('storeEach', () => {
 
 // ── R3-10 (founder, 2026-12-16): "For a piece on the board to be put into a base, it must be in a
 // cell touching the base. From there, it can be stored as an active or dormant unit." ──────────
-describe('storeBaseChoices / storeBlockedReason / bulkStoreBaseChoices (R3-10)', () => {
+describe('storeBaseChoices (R3-10)', () => {
   // Base #1 at (0,0) on p1, base #2 at (10,0) on p1, base #3 at (0,0) on p2, base #4 switched off
   // at (2,-1) on p1, base #5 not on the board.
   const facilities = [
@@ -378,43 +377,6 @@ describe('storeBaseChoices / storeBlockedReason / bulkStoreBaseChoices (R3-10)',
     expect(storeBaseChoices(placedAt(1, 0, { hosting: 'attachment', host_unit: 5 }), facilities)).toEqual([]);
   });
 
-  it('says why Store in base is greyed out only for a placed unit with no base beside it', () => {
-    expect(storeBlockedReason(placedAt(1, 0), facilities)).toBeNull();
-    expect(storeBlockedReason(placedAt(3, 0), facilities)).toBe(STORE_NEEDS_NEARBY_BASE);
-    expect(STORE_NEEDS_NEARBY_BASE).toBe('Move it next to a Military Base first');
-    expect(storeBlockedReason(unit(), facilities)).toBeNull();
-    expect(storeBlockedReason(unit(), [])).toBeNull();
-  });
-
-  it('bulk: offers only the bases every selected unit can go into', () => {
-    const nearOne = placedAt(1, 0);
-    const alsoNearOne = placedAt(-1, 0);
-    const nearTwo = placedAt(9, 0);
-    const roster = unit();
-    expect(bulkStoreBaseChoices([nearOne, alsoNearOne], facilities).map((b) => b.id)).toEqual([10]);
-    expect(bulkStoreBaseChoices([nearOne, roster], facilities).map((b) => b.id)).toEqual([10]);
-    expect(bulkStoreBaseChoices([nearOne, nearTwo], facilities)).toEqual([]);
-    expect(bulkStoreBaseChoices([roster, unit({ global_id: 2 })], facilities)).toEqual(storageBaseOptions(facilities));
-    expect(bulkStoreBaseChoices([], facilities)).toEqual([]);
-  });
-});
-
-describe('activeUnitSections (R3-10)', () => {
-  it('splits into In base (activated), Placed on board and Not placed yet, keeping order', () => {
-    const units = [
-      unit({ global_id: 1, planet_id: 'p1', q: 1, r: 0 }),
-      unit({ global_id: 2 }),
-      unit({ global_id: 3, inactive_facility: 10, is_active: true }),
-      unit({ global_id: 4, inactive_facility: 10, is_active: false }),
-      unit({ global_id: 5, hosting: 'attachment', host_unit: 1 }),
-      unit({ global_id: 6, hosting: 'cargo', host_unit: 1 }),
-      unit({ global_id: 7, planet_id: 'p1', q: 2, r: 0 }),
-    ];
-    const out = activeUnitSections(units);
-    expect(out.inBase.map((u) => u.global_id)).toEqual([3]);
-    expect(out.placed.map((u) => u.global_id)).toEqual([1, 7]);
-    expect(out.notPlaced.map((u) => u.global_id)).toEqual([2]);
-  });
 });
 
 describe("a base's card on the board: what it holds (founder, 2026-12-16)", () => {
@@ -447,5 +409,54 @@ describe("a base's card on the board: what it holds (founder, 2026-12-16)", () =
   it('a group is one piece, and an empty base says so', () => {
     expect(storedCounts([unit({ inactive_facility: 10, group_size: 4 } as Partial<Unit>)])).toEqual({ total: 1, dormant: 0, active: 1 });
     expect(storedCountsText(storedCounts([]))).toBe('Nothing stored here.');
+  });
+});
+
+// ── The Military page's rows (founder, 2026-12-16 redesign) ─────────────────────────────────────
+describe('unitStatLine', () => {
+  it('writes the stats as one short line', () => {
+    expect(unitStatLine({ damage: 12, attack_range: 2, speed: 3 })).toBe('Damage 12 · Range 2 · Speed 3');
+  });
+  it('leaves out what a type does not have, rather than showing 0', () => {
+    expect(unitStatLine({ damage: 25, attack_range: 24, speed: 0 })).toBe('Damage 25 · Range 24');
+    expect(unitStatLine({ damage: 0, attack_range: 0, speed: 0 })).toBeNull();
+  });
+  it('shows a group\'s whole damage', () => {
+    expect(unitStatLine({ damage: 10, attack_range: 1, speed: 2 }, 4)).toBe('Damage 40 (4 × 10) · Range 1 · Speed 2');
+  });
+  it('has nothing to say for an unknown type', () => {
+    expect(unitStatLine(undefined)).toBeNull();
+  });
+});
+
+describe('storeMenuLabel: Store in base only where it can work (founder, 2026-12-16)', () => {
+  const types = [{ unit_type: 'Tank', class: 'Army' }, { unit_type: 'Truck', class: 'Trade' }] as unknown as UnitType[];
+  const facilities = [
+    facility({ global_id: 10, type_id: 1, custom_name: 'Fort Ada' }),
+    facility({ global_id: 11, type_id: 2, q: 2, r: 0 }),
+  ];
+  const placedAt = (q: number, r: number, over: Partial<Unit> = {}) => unit({ planet_id: 'p1', q, r, ...over });
+
+  it('is not offered for a unit on the board that touches no base', () => {
+    expect(storeMenuLabel(placedAt(5, 0), facilities, types)).toBeNull();
+  });
+  it('names the one base a unit on the board is parked next to', () => {
+    expect(storeMenuLabel(placedAt(-1, 0), facilities, types)).toBe('Store in Fort Ada');
+    expect(storeMenuLabel(placedAt(3, 0), facilities, types)).toBe('Store in Military Base #2');
+  });
+  it('asks which, when the unit touches two bases', () => {
+    expect(storeMenuLabel(placedAt(1, 0), facilities, types)).toBe('Store in a base');
+  });
+  it('a unit not placed yet can go into any base, if the nation has one', () => {
+    expect(storeMenuLabel(unit(), facilities, types)).toBe('Store in a base');
+    expect(storeMenuLabel(unit(), [], types)).toBeNull();
+  });
+  it('is never offered for a non-military unit, or one already in a base', () => {
+    expect(storeMenuLabel(placedAt(-1, 0, { unit_type: 'Truck' }), facilities, types)).toBeNull();
+    expect(storeMenuLabel(unit({ inactive_facility: 10 }), facilities, types)).toBeNull();
+  });
+  it('nearbyBaseNames lists the bases a placed unit touches, by name', () => {
+    expect(nearbyBaseNames(placedAt(1, 0), facilities)).toEqual(['Fort Ada', 'Military Base #2']);
+    expect(nearbyBaseNames(unit(), facilities)).toEqual([]);
   });
 });

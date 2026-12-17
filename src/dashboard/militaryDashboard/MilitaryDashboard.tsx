@@ -1,13 +1,17 @@
 import React from 'react';
 import '../../App.css';
 import { useGameData } from '../../GameContext';
-import { ActiveUnitsTable } from './ActiveUnitTable';
 import { BaseStorage } from './BaseStorage';
+import { UnitsCard } from './UnitsCard';
 import { IncomingMissiles } from './IncomingMissiles';
 
 
 /**
- * The panels sit one UNDER another, at every width (founder, 2026-12-03): the missiles your radar
+ * The cards sit one UNDER another, at every width (founder, 2026-12-03). Order (founder,
+ * 2026-12-16 redesign): the missiles your radar sees coming, then "Not placed yet", then one card
+ * per Military Base, then "On the board". Every unit is listed once, in the card for where it is.
+ *
+ * Earlier layout: the missiles your radar
  * sees coming, the units in play, then the units in your Military Bases. Incoming missiles come
  * first because they are the one thing here with a clock on it. Turning a Worker into Troops moved
  * to the Store's Troops card (founder, 2026-12-16 — R2-8: a "Store item costing 1 Worker").
@@ -37,6 +41,7 @@ const DASHBOARD_CONTAINER: React.CSSProperties = {
  * and each panel keeps sizing to its own content.
  */
 const TABLE_SLOT: React.CSSProperties = { minWidth: 0 };
+const BASE_CARDS: React.CSSProperties = { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: '10px', minWidth: 0 };
 
 
 export default function MilitaryDashboard() {
@@ -51,13 +56,15 @@ export default function MilitaryDashboard() {
           {units ? <IncomingMissiles /> : null}
         </div>
 
-        <div style={TABLE_SLOT}>
-          {units ? <ActiveUnitsTable /> : <p>No units data found.</p>}
-        </div>
-
-        <div style={TABLE_SLOT}>
-          {units ? <BaseStorage /> : <p>No military base data found.</p>}
-        </div>
+        {units ? (
+          <>
+            <div style={TABLE_SLOT}><UnitsCard group="notPlaced" /></div>
+            {/* A grid, not a flex column: App.css's `section { flex: 1 1 450px }` would make each base
+                card 450px TALL in a flex column (see TABLE_SLOT). Grid items ignore `flex`. */}
+            <div style={BASE_CARDS}><BaseStorage /></div>
+            <div style={TABLE_SLOT}><UnitsCard group="placed" /></div>
+          </>
+        ) : <p>Your units have not loaded yet.</p>}
 
       </main>
     </div>

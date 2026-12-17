@@ -14,7 +14,8 @@
  */
 import type { Facility, HostingCompat, Unit, UnitType } from '../../types';
 import { classifyRpcMessage, type RpcSeverity } from '../../lib/rpcStatus';
-import { facilityNameWithType, unitName } from '../../lib/pieceNames';
+import { facilityName, facilityNameWithType, unitName } from '../../lib/pieceNames';
+import { groupDamageText } from '../../lib/unitGroups';
 import {
   LAUNCHER_RIDER_TYPES,
   LAUNCHER_TYPE,
@@ -105,9 +106,6 @@ export function storageBaseOptions(facilities: readonly Facility[]): BaseOption[
 // Founder, 2026-12-16: "For a piece on the board to be put into a base, it must be in a cell
 // touching the base. From there, it can be stored as an active or dormant unit."
 
-/** Why "Store in base" is greyed out for a placed unit that stands next to none of your bases. */
-export const STORE_NEEDS_NEARBY_BASE = 'Move it next to a Military Base first';
-
 /**
  * The bases a unit can go into from where it is now (`store_unit`'s D2 rule):
  *   - a unit ON THE BOARD: only your bases that are switched on, on the board, on the same planet,
@@ -131,59 +129,6 @@ export function storeBaseChoices(
     if (!base || base.planet_id == null || unit.planet_id == null) return false;
     return frameDistance(unit, base) <= 1;
   });
-}
-
-/**
- * Why "Store in base" cannot be offered for this unit right now, or null when it can. Only a
- * placed unit with no qualifying base is refused here ({@link STORE_NEEDS_NEARBY_BASE}); a unit not
- * placed yet may always open the picker (it can go into any base, D2).
- */
-export function storeBlockedReason(
-  unit: Pick<Unit, 'planet_id' | 'q' | 'r' | 'inactive_facility' | 'hosting' | 'is_active'>,
-  facilities: readonly Facility[],
-): string | null {
-  if (unitState(unit) !== 'placed') return null;
-  return storeBaseChoices(unit, facilities).length > 0 ? null : STORE_NEEDS_NEARBY_BASE;
-}
-
-/**
- * The bases EVERY unit of a bulk "Store selected" can go into: the choices of each unit (see
- * {@link storeBaseChoices}) that all of them share, so one pick is right for the whole selection.
- * A base that is unavailable for a unit not placed yet stays listed, marked, as it is alone.
- */
-export function bulkStoreBaseChoices(
-  units: readonly Pick<Unit, 'planet_id' | 'q' | 'r' | 'inactive_facility' | 'hosting' | 'is_active'>[],
-  facilities: readonly Facility[],
-): BaseOption[] {
-  if (units.length === 0) return [];
-  const perUnit = units.map((u) => new Set(storeBaseChoices(u, facilities).map((o) => o.id)));
-  return storageBaseOptions(facilities).filter((o) => perUnit.every((ids) => ids.has(o.id)));
-}
-
-/** The three groups of the Active Units table (R3-10). */
-export interface ActiveUnitSections {
-  /** Stored in a base and ACTIVATED: ready to be placed next to the base. */
-  inBase: Unit[];
-  /** Standing on the board. */
-  placed: Unit[];
-  /** Built and never placed, not in a base. */
-  notPlaced: Unit[];
-}
-
-/**
- * Split the units the Active Units table lists into "In base" (stored, activated), "Placed on
- * board" and "Not placed yet". Dormant units in a base, riders and cargo are not active units and
- * are left out (they are listed under their base or their host). Order is kept.
- */
-export function activeUnitSections(units: readonly Unit[]): ActiveUnitSections {
-  const out: ActiveUnitSections = { inBase: [], placed: [], notPlaced: [] };
-  for (const u of units) {
-    const state = unitState(u);
-    if (state === 'stored_active') out.inBase.push(u);
-    else if (state === 'placed') out.placed.push(u);
-    else if (state === 'roster') out.notPlaced.push(u);
-  }
-  return out;
 }
 
 /**
@@ -434,4 +379,56 @@ export function storedCountsText(c: StoredCounts): string {
 /** The pieces stored in ONE base, oldest first (empty for a base that holds nothing). */
 export function storedInBase(units: readonly Unit[], facilities: readonly Facility[], baseId: number): Unit[] {
   return groupStoredByBase(units, facilities).find((g) => g.baseId === baseId)?.stored ?? [];
+}
+
+// ── The Military page's rows (founder, 2026-12-16 redesign) ─────────────────────────────────────
+
+/**
+ * A unit's stats as one short line under its name: "Damage 12 · Range 2 · Speed 2". A stat a type
+ * does not have (a radar's damage, a missile's speed of 0) is left out rather than shown as 0. A
+ * group shows its whole damage ("Damage 40 (4 × 10)"). Attacks per interval are not here: the ⚔
+ * marks in the row show them. Max health is not here: the health column shows it.
+ */
+export function unitStatLine(
+  stats: Pick<UnitType, 'damage' | 'attack_range' | 'speed'> | undefined,
+  groupSize = 1,
+): string | null {
+  if (!stats) return null;
+  const parts: string[] = [];
+  if (Number(stats.damage) > 0) parts.push(`Damage ${groupDamageText(groupSize, stats.damage)}`);
+  if (Number(stats.attack_range) > 0) parts.push(`Range ${stats.attack_range}`);
+  if (Number(stats.speed) > 0) parts.push(`Speed ${stats.speed}`);
+  return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+/** The bases a unit on the board stands next to and could be stored in, by name. */
+export function nearbyBaseNames(
+  unit: Pick<Unit, 'planet_id' | 'q' | 'r' | 'inactive_facility' | 'hosting' | 'is_active'>,
+  facilities: readonly Facility[],
+): string[] {
+  if (unitState(unit) !== 'placed') return [];
+  return storeBaseChoices(unit, facilities).map((o) => {
+    const base = facilities.find((f) => Number(f.global_id) === o.id);
+    return base ? facilityName(base) : o.label;
+  });
+}
+
+/**
+ * The "Store in …" menu item for a unit, or null when it must not be offered at all (founder,
+ * 2026-12-16: a piece on the board gets no "Store in base" "unless they are parked in a cell next
+ * to a base"). Next to exactly one base it names it ("Store in Fort Ada"); a unit not placed yet,
+ * or one touching two bases, gets "Store in a base" and picks in the window. Military units only.
+ */
+export function storeMenuLabel(
+  unit: Pick<Unit, 'unit_type' | 'planet_id' | 'q' | 'r' | 'inactive_facility' | 'hosting' | 'is_active'>,
+  facilities: readonly Facility[],
+  unitTypes: readonly UnitType[],
+): string | null {
+  if (!canGoToBase(unit.unit_type, unitTypes)) return null;
+  const state = unitState(unit);
+  if (state === 'roster') return ownBases(facilities).length > 0 ? 'Store in a base' : null;
+  if (state !== 'placed') return null;
+  const near = nearbyBaseNames(unit, facilities);
+  if (near.length === 0) return null;
+  return near.length === 1 ? `Store in ${near[0]}` : 'Store in a base';
 }

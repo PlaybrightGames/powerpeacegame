@@ -1,13 +1,16 @@
-import React, { useId, useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
-import { facilityNameWithType, unitName, unitTypeLabel } from '../../lib/pieceNames';
+import { facilityName, unitName, unitTypeLabel } from '../../lib/pieceNames';
 import { RADAR_TYPE, isRiderType, unitState } from '../../lib/militaryState';
 import { canGroup, combinePartners, groupSizeOf } from '../../lib/unitGroups';
 import { RenamePieceDialog } from '../RenamePieceDialog';
-import { UnitStatList } from './UnitStatList';
+import { InfoTooltip } from '../InfoTooltip';
 import { AttachDialog } from './AttachDialog';
+import type { MenuItem } from './ActionMenu';
+import { UnitRow } from './UnitRow';
+import { cardStyles as c } from './cardStyles';
 import { GroupDialog } from './GroupDialog';
 import { ActionStatusLine } from './ActionStatusLine';
 import {
@@ -43,14 +46,19 @@ import {
  *
  * This replaces the old "Dormant Units" roster, which listed every switched-off unit with a
  * Mobilize button that went through `toggle_unit`.
+ *
+ * Layout (founder, 2026-12-16 redesign): each base is its OWN card on the Military page, between
+ * "Not placed yet" and "On the board"; every stored unit is one row (UnitRow) with its actions in
+ * one "⋯" menu. A status line shows in the card of the base that was acted on.
  */
 export function BaseStorage() {
   const { units, facilities, unitTypes, hostingCompat, refresh, gameState } = useGameData();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<ActionStatus | null>(null);
-  const [attaching, setAttaching] = useState<Unit | null>(null);
+  // What the last action did, shown in the card of the base it was done in.
+  const [status, setStatus] = useState<{ baseId: number; status: ActionStatus } | null>(null);
+  const [attaching, setAttaching] = useState<{ baseId: number; unit: Unit } | null>(null);
   const [renaming, setRenaming] = useState<Unit | null>(null);
-  const [grouping, setGrouping] = useState<{ mode: 'combine' | 'split'; unit: Unit } | null>(null);
+  const [grouping, setGrouping] = useState<{ baseId: number; mode: 'combine' | 'split'; unit: Unit } | null>(null);
 
   const groups = useMemo(() => groupStoredByBase(units ?? [], facilities ?? []), [units, facilities]);
   const typeStats = useMemo(() => {
@@ -58,10 +66,10 @@ export function BaseStorage() {
     (unitTypes ?? []).forEach((t) => { map[t.unit_type] = t; });
     return map;
   }, [unitTypes]);
-  const storedCount = groups.reduce((n, g) => n + g.stored.length, 0);
 
-  /** One server call, its answer on the status line, and a re-read when it worked. */
+  /** One server call, its answer on the base's status line, and a re-read when it worked. */
   const run = async (
+    baseId: number,
     call: () => PromiseLike<{ data: unknown; error: { message?: string } | null }>,
     fallback: string,
   ) => {
@@ -70,48 +78,42 @@ export function BaseStorage() {
     try {
       const { data, error } = await call();
       const next = actionStatus(data, error, fallback);
-      setStatus(next);
+      setStatus({ baseId, status: next });
       if (next.tone === 'success') await refresh();
     } catch (err) {
-      setStatus({ tone: 'error', message: err instanceof Error ? err.message : String(err) });
+      setStatus({ baseId, status: { tone: 'error', message: err instanceof Error ? err.message : String(err) } });
     } finally {
       setBusy(false);
     }
   };
 
-  const setActive = (u: Unit, active: boolean) =>
-    run(
+  const actions: BaseActions = {
+    setActive: (baseId, u, active) => run(
+      baseId,
       () => supabase.rpc('set_unit_active', { p_unit_id: u.global_id, p_active: active }),
-      active ? `${unitName(u)} is activated.` : `${unitName(u)} is dormant.`,
-    );
-
-  const detach = (rider: Unit) =>
-    run(
+      active ? `${unitName(u)} is active.` : `${unitName(u)} is dormant.`,
+    ),
+    detach: (baseId, rider) => run(
+      baseId,
       () => supabase.rpc('detach_rider', { p_rider_id: rider.global_id }),
       `${unitName(rider)} is detached and stays in the base.`,
-    );
-
-  const radarIntoBase = (radar: Unit) =>
-    run(
+    ),
+    radarIntoBase: (baseId, radar) => run(
+      baseId,
       () => supabase.rpc('detach_radar_to_base', { p_rider_id: radar.global_id }),
-      `${unitName(radar)} is back in the base, activated.`,
-    );
+      `${unitName(radar)} is back in the base, active.`,
+    ),
+    attach: (baseId, u) => setAttaching({ baseId, unit: u }),
+    rename: (u) => setRenaming(u),
+    group: (baseId, mode, u) => setGrouping({ baseId, mode, unit: u }),
+  };
 
   return (
-    <section style={s.container} aria-labelledby="base-storage-title">
-      <div style={s.header}>
-        <div>
-          <h2 id="base-storage-title" style={s.title}>In your Military Bases</h2>
-          <div style={s.subtitle}>
-            {busy ? 'Working…' : `${storedCount} stored · ${groups.filter((g) => g.base).length} bases`}
-          </div>
-        </div>
-      </div>
-
-      <ActionStatusLine status={status} onDismiss={() => setStatus(null)} />
-
+    <>
       {groups.length === 0 ? (
-        <p style={s.empty}>You have no Military Base. Build one to keep units off the board.</p>
+        <section style={c.card} aria-label="Military Bases">
+          <p style={{ ...c.hint, padding: '14px 16px' }}>You have no Military Base. Build one to keep units off the board.</p>
+        </section>
       ) : (
         groups.map((g) => (
           <BaseCard
@@ -121,12 +123,9 @@ export function BaseStorage() {
             typeStats={typeStats}
             isRider={(type) => isRiderType(hostingCompat ?? [], type)}
             busy={busy}
-            onSetActive={setActive}
-            onAttach={setAttaching}
-            onDetach={detach}
-            onRadarIntoBase={radarIntoBase}
-            onRename={setRenaming}
-            onGroup={(mode, unit) => setGrouping({ mode, unit })}
+            status={status?.baseId === g.baseId ? status.status : null}
+            onDismiss={() => setStatus(null)}
+            actions={actions}
           />
         ))
       )}
@@ -140,7 +139,7 @@ export function BaseStorage() {
           currentInterval={gameState?.interval ?? null}
           onClose={() => setGrouping(null)}
           onDone={async (next) => {
-            setStatus(next);
+            setStatus({ baseId: grouping.baseId, status: next });
             await refresh();
           }}
         />
@@ -148,10 +147,10 @@ export function BaseStorage() {
 
       {attaching && (
         <AttachDialog
-          rider={attaching}
+          rider={attaching.unit}
           onClose={() => setAttaching(null)}
           onAttached={async (next) => {
-            setStatus(next);
+            setStatus({ baseId: attaching.baseId, status: next });
             await refresh();
           }}
         />
@@ -167,8 +166,22 @@ export function BaseStorage() {
           onSaved={refresh}
         />
       )}
-    </section>
+    </>
   );
+}
+
+/** Founder's wording, 2026-12-16. */
+const BASE_HINT = 'Activate units to be able to combine pieces and place on the board. Dormant units cost no upkeep.';
+
+interface BaseActions {
+  setActive: (baseId: number, u: Unit, active: boolean) => void;
+  detach: (baseId: number, rider: Unit) => void;
+  /** A radar on the base itself, back into its storage (R2-5). */
+  radarIntoBase: (baseId: number, radar: Unit) => void;
+  attach: (baseId: number, u: Unit) => void;
+  rename: (u: Unit) => void;
+  /** Combine or split a group of Troops or Space Fighters stored here (R2-7). */
+  group: (baseId: number, mode: 'combine' | 'split', u: Unit) => void;
 }
 
 interface BaseCardProps {
@@ -177,234 +190,112 @@ interface BaseCardProps {
   typeStats: Record<string, UnitType>;
   isRider: (unitType: string) => boolean;
   busy: boolean;
-  onSetActive: (u: Unit, active: boolean) => void;
-  onAttach: (u: Unit) => void;
-  onDetach: (rider: Unit) => void;
-  /** A radar on the base itself, back into its storage (R2-5). */
-  onRadarIntoBase: (radar: Unit) => void;
-  onRename: (u: Unit) => void;
-  /** Combine or split a group of Troops or Space Fighters stored here (R2-7). */
-  onGroup: (mode: 'combine' | 'split', u: Unit) => void;
+  status: ActionStatus | null;
+  onDismiss: () => void;
+  actions: BaseActions;
 }
 
-function BaseCard({ group, units, typeStats, isRider, busy, onSetActive, onAttach, onDetach, onRadarIntoBase, onRename, onGroup }: BaseCardProps) {
+function BaseCard({ group, units, typeStats, isRider, busy, status, onDismiss, actions }: BaseCardProps) {
   const headingId = useId();
-  const { base } = group;
-  const name = base ? facilityNameWithType(base) : `Military Base (no longer yours, #${group.baseId})`;
+  const { base, baseId } = group;
+  const name = base ? facilityName(base) : 'A Military Base that is no longer yours';
   const notes: string[] = [];
   if (base && !base.is_active) notes.push('Inactive: it cannot take in more units.');
   if (base && !(Number.isInteger(base.q) && Number.isInteger(base.r))) notes.push('Not on the board yet.');
+  const count = group.stored.length;
+
+  const menuFor = (u: Unit, riders: Unit[]): MenuItem[] => {
+    const dormant = unitState(u) === 'stored_dormant';
+    const items: MenuItem[] = [];
+    items.push(dormant
+      ? { key: 'activate', label: 'Activate', onSelect: () => actions.setActive(baseId, u, true) }
+      : { key: 'deactivate', label: 'Deactivate', onSelect: () => actions.setActive(baseId, u, false) });
+    if (isRider(u.unit_type) && !dormant) {
+      items.push({ key: 'attach', label: 'Attach', onSelect: () => actions.attach(baseId, u) });
+    }
+    if (canGroup(u.unit_type)) {
+      // R3-9 (founder, 2026-12-16): combining and splitting in a base is "fine as long as they are
+      // activated in the base" — a dormant one is told why, in the menu.
+      if (dormant) {
+        items.push({ key: 'combine', label: 'Combine or split', onSelect: () => {}, disabledReason: groupNeedsActivation(u) });
+      } else {
+        if (combinePartners(u, units, null).length > 0) {
+          items.push({ key: 'combine', label: 'Combine', onSelect: () => actions.group(baseId, 'combine', u) });
+        }
+        if (groupSizeOf(u) > 1) {
+          items.push({ key: 'split', label: 'Split', onSelect: () => actions.group(baseId, 'split', u) });
+        }
+      }
+    }
+    for (const r of riders) {
+      items.push({ key: `detach-${r.global_id}`, label: `Detach ${unitName(r)}`, onSelect: () => actions.detach(baseId, r) });
+    }
+    items.push({ key: 'rename', label: 'Rename', onSelect: () => actions.rename(u) });
+    // While a call is running, nothing else starts.
+    return busy ? items.map((i) => ({ ...i, disabledReason: i.disabledReason ?? 'Working…' })) : items;
+  };
 
   return (
-    <div style={s.base}>
-      <h3 id={headingId} style={s.baseTitle}>{name}</h3>
-      {notes.map((n) => <p key={n} style={s.baseNote}>{n}</p>)}
+    <section style={c.card} aria-labelledby={headingId}>
+      <div style={c.head}>
+        <span style={c.titleRow}>
+          <h2 id={headingId} style={c.title}>{name}</h2>
+          {/* Hidden until asked for, as on the other pages (founder, 2026-12-16). */}
+          {base && (
+            <InfoTooltip label={`About ${name}`} maxWidth={320}>
+              <p style={c.tip}>{BASE_HINT}</p>
+            </InfoTooltip>
+          )}
+        </span>
+        <span style={c.count}>{count === 0 ? 'empty' : `${count} stored`}</span>
+      </div>
+      {notes.map((n) => <p key={n} style={c.note}>{n}</p>)}
+      <div style={c.status}><ActionStatusLine status={status} onDismiss={onDismiss} /></div>
 
       {group.baseRiders.length > 0 && (
-        <div style={s.riders}>
-          <p style={s.baseNote}>
-            Attached to the base: {group.baseRiders.map(unitName).join(', ')}.
-            {base
-              ? ' Put it back into the base’s storage here — or open the base on the board to put it on a free cell next to it.'
-              : ''}
-          </p>
-          {base && (
-            <ul style={s.riderList}>
-              {group.baseRiders
-                .filter((r) => r.unit_type === RADAR_TYPE)
-                .map((r) => (
-                  <li key={r.global_id} style={s.riderItem}>
-                    <span>{unitName(r)}</span>
-                    <button
-                      type="button"
-                      style={s.smallBtn}
-                      disabled={busy}
-                      aria-label={`Put ${unitName(r)} back into ${name}`}
-                      onClick={() => onRadarIntoBase(r)}
-                    >
-                      Back into the base
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          )}
-        </div>
-      )}
-
-      {group.stored.length === 0 ? (
-        <p style={s.nothing}>Nothing stored here.</p>
-      ) : (
-        <ul style={s.list} aria-labelledby={headingId}>
-          {group.stored.map((u) => (
-            <StoredUnitRow
-              key={u.global_id}
-              unit={u}
-              riders={attachedRiders(units, { kind: 'unit', id: u.global_id })}
-              stats={typeStats[u.unit_type]}
-              rider={isRider(u.unit_type)}
-              canCombine={combinePartners(u, units, null).length > 0}
-              busy={busy}
-              onSetActive={onSetActive}
-              onAttach={onAttach}
-              onDetach={onDetach}
-              onRename={onRename}
-              onGroup={onGroup}
-            />
+        <ul style={{ ...c.list, padding: '0 16px 8px' }} aria-label={`Attached to ${name}`}>
+          {group.baseRiders.map((r) => (
+            <li key={r.global_id} style={baseRiderRow}>
+              <span>{unitName(r)} is attached to the base</span>
+              {base && r.unit_type === RADAR_TYPE && (
+                <button
+                  type="button"
+                  style={smallBtn}
+                  disabled={busy}
+                  aria-label={`Put ${unitName(r)} back into ${name}`}
+                  onClick={() => actions.radarIntoBase(baseId, r)}
+                >
+                  Back into the base
+                </button>
+              )}
+            </li>
           ))}
         </ul>
       )}
-    </div>
+
+      {count === 0 ? (
+        <p style={c.empty}>Nothing stored here.</p>
+      ) : (
+        <ul style={c.list} aria-labelledby={headingId}>
+          {group.stored.map((u) => {
+            const riders = attachedRiders(units, { kind: 'unit', id: u.global_id });
+            return (
+              <UnitRow
+                key={u.global_id}
+                unit={u}
+                stats={typeStats[u.unit_type]}
+                rider={isRider(u.unit_type)}
+                tag={unitState(u) === 'stored_dormant' ? 'Dormant' : 'Active'}
+                notes={riders.length > 0 ? [`Carrying ${riderSummary(riders)}`] : []}
+                menu={menuFor(u, riders)}
+              />
+            );
+          })}
+        </ul>
+      )}
+    </section>
   );
 }
 
-interface StoredUnitRowProps {
-  unit: Unit;
-  riders: Unit[];
-  stats: UnitType | undefined;
-  /** A missile, ICBM or radar: useless on its own, it must be placed or attached (rule 3). */
-  rider: boolean;
-  /** Another activated unit of its type in this base could join it (R2-7). */
-  canCombine: boolean;
-  busy: boolean;
-  onSetActive: (u: Unit, active: boolean) => void;
-  onAttach: (u: Unit) => void;
-  onDetach: (rider: Unit) => void;
-  onRename: (u: Unit) => void;
-  onGroup: (mode: 'combine' | 'split', u: Unit) => void;
-}
-
-function StoredUnitRow({ unit: u, riders, stats, rider, canCombine, busy, onSetActive, onAttach, onDetach, onRename, onGroup }: StoredUnitRowProps) {
-  const dormant = unitState(u) === 'stored_dormant';
-  const label = unitName(u);
-  const size = groupSizeOf(u);
-  const hint = dormant
-    ? `Dormant: no upkeep. Activate it to place it next to the base${rider ? ' or attach it' : ''}.`
-    : `Activated: place it on the board in a cell touching this base${rider ? ', or attach it here' : ''}.`;
-
-  return (
-    <li style={s.row}>
-      <div style={s.unitCol}>
-        {u.custom_name?.trim() && <div style={s.unitName}>{u.custom_name.trim()}</div>}
-        <div style={s.badges}>
-          <span style={s.badge}>{unitTypeLabel(u)}</span>
-          <span style={dormant ? s.dormantTag : s.activeTag}>{dormant ? 'Dormant' : 'Activated'}</span>
-        </div>
-        <p style={s.hint}>{hint}</p>
-        {/* R3-9 (founder, 2026-12-16): combining and splitting in a base is "fine as long as they are
-            activated in the base" — a dormant one is told why the buttons are not there. */}
-        {canGroup(u.unit_type) && dormant && <p style={s.hint}>{groupNeedsActivation(u)}</p>}
-        {riders.length > 0 && (
-          <div style={s.riders}>
-            <div style={s.ridersTitle}>Carrying: {riderSummary(riders)}</div>
-            <ul style={s.riderList}>
-              {riders.map((r) => (
-                <li key={r.global_id} style={s.riderItem}>
-                  <span>{unitName(r)}</span>
-                  <button
-                    type="button"
-                    style={s.smallBtn}
-                    disabled={busy}
-                    aria-label={`Detach ${unitName(r)} from ${label}`}
-                    onClick={() => onDetach(r)}
-                  >
-                    Detach
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-
-      <UnitStatList stats={stats} health={u.health} groupSize={size} />
-
-      <div style={s.actions}>
-        <button
-          type="button"
-          style={dormant ? s.primaryBtn : s.secondaryBtn}
-          disabled={busy}
-          aria-label={`${dormant ? 'Activate' : 'Deactivate'} ${label}`}
-          onClick={() => onSetActive(u, dormant)}
-        >
-          {dormant ? 'Activate' : 'Deactivate'}
-        </button>
-        {rider && !dormant && (
-          <button
-            type="button"
-            style={s.secondaryBtn}
-            disabled={busy}
-            aria-label={`Attach ${label}`}
-            aria-haspopup="dialog"
-            onClick={() => onAttach(u)}
-          >
-            Attach
-          </button>
-        )}
-        {canGroup(u.unit_type) && !dormant && canCombine && (
-          <button
-            type="button"
-            style={s.secondaryBtn}
-            disabled={busy}
-            aria-label={`Combine ${label}`}
-            aria-haspopup="dialog"
-            onClick={() => onGroup('combine', u)}
-          >
-            Combine…
-          </button>
-        )}
-        {canGroup(u.unit_type) && !dormant && size > 1 && (
-          <button
-            type="button"
-            style={s.secondaryBtn}
-            disabled={busy}
-            aria-label={`Split ${label}`}
-            aria-haspopup="dialog"
-            onClick={() => onGroup('split', u)}
-          >
-            Split…
-          </button>
-        )}
-        <button
-          type="button"
-          style={s.secondaryBtn}
-          disabled={busy}
-          aria-label={`Rename ${label}`}
-          onClick={() => onRename(u)}
-        >
-          Rename
-        </button>
-      </div>
-    </li>
-  );
-}
-
-const s: Record<string, React.CSSProperties> = {
-  // Full width, like the active roster above it (founder, 2026-12-03: both cards the same size).
-  container: { backgroundColor: '#121212', color: '#e0e0e0', padding: '1.25rem', borderRadius: '8px', border: '1px solid #333', width: '100%', boxSizing: 'border-box' },
-  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderBottom: '1px solid #333', paddingBottom: '1rem' },
-  title: { margin: 0, fontSize: '0.9rem', fontWeight: 700, textTransform: 'uppercase', color: '#bbb', letterSpacing: '0.05em' },
-  subtitle: { fontSize: '0.85rem', color: '#aaa' },
-  empty: { padding: '1.5rem', color: '#aaa', textAlign: 'center', margin: 0 },
-  base: { border: '1px solid #2a2a2a', borderRadius: '6px', padding: '0.75rem 1rem', marginBottom: '0.75rem' },
-  baseTitle: { margin: '0 0 6px', fontSize: '0.95rem', color: '#e0e0e0' },
-  baseNote: { margin: '0 0 6px', fontSize: '0.8rem', color: '#ffcc80', lineHeight: 1.4 },
-  nothing: { margin: '4px 0 0', fontSize: '0.85rem', color: '#aaa' },
-  list: { listStyle: 'none', margin: 0, padding: 0 },
-  // Wraps rather than scrolling sideways, so a 375px window still reaches the buttons.
-  row: { display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '12px 20px', padding: '10px 0', borderTop: '1px solid #222' },
-  unitCol: { flex: '1 1 200px', minWidth: 0 },
-  unitName: { color: '#e0e0e0', fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' },
-  badges: { display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' },
-  badge: { backgroundColor: '#1a1a1a', border: '1px solid #333', borderRadius: '4px', padding: '3px 8px', fontWeight: 600, fontSize: '0.8rem', color: '#d1b3ff' },
-  dormantTag: { fontSize: '0.7rem', padding: '2px 6px', borderRadius: '3px', border: '1px solid #555', color: '#bbb', textTransform: 'uppercase' },
-  activeTag: { fontSize: '0.7rem', padding: '2px 6px', borderRadius: '3px', border: '1px solid #2e7d32', color: '#a5e8bd', textTransform: 'uppercase' },
-  hint: { margin: '6px 0 0', fontSize: '0.75rem', color: '#aaa', lineHeight: 1.4 },
-  riders: { marginTop: '8px' },
-  ridersTitle: { fontSize: '0.75rem', color: '#ccc', fontWeight: 600 },
-  riderList: { listStyle: 'none', margin: '4px 0 0', padding: 0 },
-  riderItem: { display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.8rem', padding: '2px 0' },
-  actions: { display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' },
-  primaryBtn: { background: '#2e7d32', border: 'none', color: '#fff', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 'bold', fontSize: '0.8rem' },
-  secondaryBtn: { background: '#222', border: '1px solid #555', color: '#e0e0e0', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontSize: '0.8rem' },
-  smallBtn: { background: '#222', border: '1px solid #555', color: '#e0e0e0', borderRadius: '4px', padding: '2px 8px', cursor: 'pointer', fontSize: '0.75rem' },
-};
+const baseRiderRow = { display: 'flex', alignItems: 'center', gap: '10px', fontSize: '0.82rem', color: '#ccc', padding: '2px 0' } as const;
+const smallBtn = { background: '#222', border: '1px solid #555', color: '#e0e0e0', borderRadius: '4px', padding: '2px 8px', cursor: 'pointer', fontSize: '0.75rem' } as const;

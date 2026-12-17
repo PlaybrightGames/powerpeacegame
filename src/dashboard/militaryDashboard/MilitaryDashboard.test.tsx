@@ -15,8 +15,8 @@ import type { Mock } from 'vitest';
 import { axe } from '../../test/axe';
 
 vi.mock('../../GameContext', () => ({ useGameData: vi.fn() }));
-vi.mock('./ActiveUnitTable', () => ({ ActiveUnitsTable: () => <div>Active units table</div> }));
-vi.mock('./BaseStorage', () => ({ BaseStorage: () => <div>Base storage panel</div> }));
+vi.mock('./UnitsCard', () => ({ UnitsCard: ({ group }: { group: string }) => <div>{group === 'placed' ? 'On the board card' : 'Not placed yet card'}</div> }));
+vi.mock('./BaseStorage', () => ({ BaseStorage: () => <div>Base cards</div> }));
 vi.mock('./IncomingMissiles', () => ({ IncomingMissiles: () => <div>Incoming missiles panel</div> }));
 
 import MilitaryDashboard from './MilitaryDashboard';
@@ -37,17 +37,24 @@ describe('MilitaryDashboard', () => {
     expect(screen.getByRole('main')).toHaveStyle({ flexDirection: 'column' });
   });
 
-  it('puts incoming missiles first, then the active units, then the bases', () => {
+  // Founder, 2026-12-16 redesign: "The section order should be 'Not placed yet' followed by a
+  // section for each base, followed by 'On the board'." Incoming missiles stay first (MILITARY_DESIGN
+  // §5.2 E2): the one card with a clock on it.
+  it('orders the cards: incoming missiles, Not placed yet, each base, On the board', () => {
     mockUseGameData.mockReturnValue(context());
     render(<MilitaryDashboard />);
-    // MILITARY_DESIGN.md §5.2 E2: the military dashboard lists incoming missiles too. First, because
-    // it is the one panel with a clock on it.
-    const incoming = screen.getByText('Incoming missiles panel');
-    const active = screen.getByText('Active units table');
-    expect(incoming.compareDocumentPosition(active) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const bases = screen.getByText('Base storage panel');
-    // DOCUMENT_POSITION_FOLLOWING: the second node comes later in the document than the first.
-    expect(active.compareDocumentPosition(bases) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const order = ['Incoming missiles panel', 'Not placed yet card', 'Base cards', 'On the board card']
+      .map((t) => screen.getByText(t));
+    for (let i = 1; i < order.length; i++) {
+      // DOCUMENT_POSITION_FOLLOWING: the second node comes later in the document than the first.
+      expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
+  it('puts the base cards in a grid, so App.css\'s `section { flex: 1 1 450px }` cannot stretch them', () => {
+    mockUseGameData.mockReturnValue(context());
+    render(<MilitaryDashboard />);
+    expect(screen.getByText('Base cards').parentElement).toHaveStyle({ display: 'grid' });
   });
 
   it('no longer offers to convert Workers: that is the Store’s Troops card now', () => {
@@ -57,12 +64,11 @@ describe('MilitaryDashboard', () => {
     expect(screen.queryByRole('button', { name: /Convert to 2 Troops/ })).not.toBeInTheDocument();
   });
 
-  it('says so when there are no units, instead of rendering empty tables', () => {
+  it('says so when the units have not loaded, instead of rendering empty cards', () => {
     mockUseGameData.mockReturnValue(context({ units: null }));
     render(<MilitaryDashboard />);
-    expect(screen.getByText('No units data found.')).toBeInTheDocument();
-    expect(screen.getByText('No military base data found.')).toBeInTheDocument();
-    expect(screen.queryByText('Active units table')).not.toBeInTheDocument();
+    expect(screen.getByText('Your units have not loaded yet.')).toBeInTheDocument();
+    expect(screen.queryByText('On the board card')).not.toBeInTheDocument();
     expect(screen.queryByText('Incoming missiles panel')).not.toBeInTheDocument();
   });
 
