@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { useGameData } from '../GameContext';
 import { supabase } from '../supabaseClient';
 import { AttackNotices } from './AttackNotices';
+import { inNationPanel } from '../lib/notificationScope';
 
 // The table is `public.notifications` (lowercase) — see schema.sql. PostgREST is
 // case-sensitive, so `from('Notifications')` resolved to a non-existent table and
@@ -10,8 +11,7 @@ import { AttackNotices } from './AttackNotices';
 const NOTIFICATIONS_TABLE = 'notifications';
 
 export function NotificationWindow({ onClose }: { onClose: () => void }) {
-  const { notifications, profile, nationId } = useGameData();
-  const isAdmin = profile?.role === 'Admin';
+  const { notifications, nationId } = useGameData();
 
   // Two DIFFERENT actions, which is the whole point of this panel:
   //   Mark as read → the notification STAYS, loses its unread styling, stops
@@ -29,15 +29,10 @@ export function NotificationWindow({ onClose }: { onClose: () => void }) {
 
   const filtered = useMemo(() => (
     notifications
-      .filter(n => {
-        if (n.is_resolved) return false;
-        if (dismissedIds.has(n.id)) return false;
-        const isForMyNation = n.receiving_nation === nationId;
-        const isAdminNotif = isAdmin && n.is_admin === true;
-        return isForMyNation || isAdminNotif;
-      })
+      // This nation's only — exactly what its player sees. Host notices are in the admin panel.
+      .filter(n => !dismissedIds.has(n.id) && inNationPanel(n, nationId))
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-  ), [notifications, dismissedIds, nationId, isAdmin]);
+  ), [notifications, dismissedIds, nationId]);
 
   // Optimistic read state wins over the server value so the row restyles instantly.
   const isRead = (n: { id: number; is_read?: boolean }) => readIds.has(n.id) || n.is_read === true;

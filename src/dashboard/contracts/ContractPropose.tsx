@@ -45,7 +45,7 @@ const BTN_PRIMARY: React.CSSProperties = {
 };
 
 export default function ContractPropose() {
-  const { nationId, facilities, units, planets } = useGameData();
+  const { nationId, facilities, units } = useGameData();
   const [nations, setNations] = useState<string[]>([]);
   const [form, setForm] = useState<ProposeForm>(defaultForm());
   const [result, setResult] = useState<string | null>(null);
@@ -270,37 +270,10 @@ export default function ContractPropose() {
           )}
 
           {form.template === 'build_rights' && (
-            <>
-              <div>
-                <label style={LABEL} htmlFor="landplanet">Planet</label>
-                <select style={CONTROL} id="landplanet" value={form.landPlanetId}
-                        onChange={(e) => set({ landPlanetId: e.target.value })}>
-                  <option value="">Select a planet…</option>
-                  {(planets ?? []).map((pl) => (
-                    <option key={pl.planet_id} value={pl.planet_id}>{pl.name}</option>
-                  ))}
-                </select>
-              </div>
-              {/* Optional: blank covers your land anywhere on that planet, which is the looser and
-                  more common grant. Both or neither — validateForm refuses half a cell. */}
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <div>
-                  <label style={LABEL} htmlFor="landq">Cell q (optional)</label>
-                  <input style={CONTROL} id="landq" type="number" value={form.landQ ?? ''}
-                         onChange={(e) => set({ landQ: e.target.value === '' ? null : Number(e.target.value) })} />
-                </div>
-                <div>
-                  <label style={LABEL} htmlFor="landr">Cell r (optional)</label>
-                  <input style={CONTROL} id="landr" type="number" value={form.landR ?? ''}
-                         onChange={(e) => set({ landR: e.target.value === '' ? null : Number(e.target.value) })} />
-                </div>
-              </div>
-              <p className="sub-text" style={{ margin: 0, fontSize: '0.75rem' }}>
-                Leave the cell blank to allow one build anywhere on your land on that planet. This is
-                a one-time grant: the contract is fulfilled as soon as they build and any payment is
-                settled.
-              </p>
-            </>
+            <p className="sub-text" style={{ margin: 0, fontSize: '0.75rem' }}>
+              They may build once on any of your land. This is a one-time grant: the contract is
+              fulfilled as soon as they build and any payment is settled.
+            </p>
           )}
 
           {/* GIVE / TRADE-LINK / BUILD-RIGHTS optional payment toggle */}

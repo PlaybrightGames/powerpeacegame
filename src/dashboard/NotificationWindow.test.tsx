@@ -68,6 +68,23 @@ beforeEach(() => {
 });
 
 describe('NotificationWindow', () => {
+  // Founder, 2026-12-17: an admin viewing nation B saw "Resource Shortage: A" — the host's copy.
+  it('regression: an admin viewing a nation sees only that nation\'s, not host notices or another nation\'s', () => {
+    mockUseGameData.mockReturnValue({
+      notifications: [
+        notification({ id: 1, header: 'Combat Report', receiving_nation: 'B' }),
+        notification({ id: 2, header: 'Resource Shortage: A', receiving_nation: null, is_admin: true }),
+        notification({ id: 3, header: 'Resource Shortage: A', receiving_nation: 'A' }),
+      ],
+      profile: { role: 'Admin' },
+      nationId: 'B',
+    });
+    render(<NotificationWindow onClose={vi.fn()} />);
+    expect(screen.getByText('Notifications (1 unread of 1)')).toBeInTheDocument();
+    expect(screen.getByText('Combat Report')).toBeInTheDocument();
+    expect(screen.queryByText('Resource Shortage: A')).not.toBeInTheDocument();
+  });
+
   it('lists undismissed notifications for the player nation with an unread count', () => {
     render(<NotificationWindow onClose={vi.fn()} />);
     expect(screen.getByText('Notifications (1 unread of 1)')).toBeInTheDocument();

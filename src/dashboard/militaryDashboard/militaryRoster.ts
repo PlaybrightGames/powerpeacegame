@@ -4,10 +4,10 @@
  *
  * The state model and the attach gate live in `src/lib/militaryState.ts`; this module only shapes
  * them for these two screens: which bases a unit may go to, the units in each base, what a stored
- * missile or radar could attach to, which Workers can become Troops, and how a server answer reads.
+ * missile or radar could attach to, which Workers a Troops order can use up, and how a server answer reads.
  *
  * Every gate here is for SHOWING the right options. The server functions (`store_unit`,
- * `set_unit_active`, `attach_rider`, `detach_rider`, `convert_worker_to_troops`, `create_order`)
+ * `set_unit_active`, `attach_rider`, `detach_rider`, `create_order`)
  * re-check everything, and when they refuse, their sentence is what the player reads.
  *
  * Pure: no React, no I/O (the one async helper takes the call it makes as an argument).
@@ -291,13 +291,13 @@ export function canGoToBase(unitType: string, unitTypes: readonly UnitType[]): b
 }
 
 /**
- * The Workers that can become Troops (rule 10, default D9): not working at a facility, not on the
- * board, not in a base — a Worker waiting on the roster.
+ * The Workers a factory order can use up (Troops: 1 Worker -> 2 Troops). Founder, 2026-12-17: "the
+ * worker should not be currently placed in a facility, but it is fine if they were before" — any
+ * Worker not working at a facility right now, wherever it is. The server (`create_order`) picks
+ * which one and checks again; this only decides whether the card can be bought.
  */
-export function convertibleWorkers(units: readonly Unit[]): Unit[] {
-  return units
-    .filter((u) => u.unit_type === WORKER_TYPE && u.worked_facility == null && unitState(u) === 'roster')
-    .sort((a, b) => a.global_id - b.global_id);
+export function freeWorkers(units: readonly Unit[]): Unit[] {
+  return units.filter((u) => u.unit_type === WORKER_TYPE && u.worked_facility == null);
 }
 
 /** One unit's result in a "store these in a base" batch. */

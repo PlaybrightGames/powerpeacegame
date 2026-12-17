@@ -232,8 +232,12 @@ export interface UnitType {
      * RUNTIME, so read it as `!== false`.
      */
     is_available: boolean | null;
-    /** False = in the game but not for sale (Troops — converted from Workers — and Worker). */
+    /** False = in the game but not for sale (the Worker). */
     is_purchasable: boolean | null;
+    /** Workers one factory order uses up — any not working at a facility (Troops 1); 0 = none. */
+    worker_cost?: number | null;
+    /** Pieces one factory order delivers (Troops 2); 1 when unset. */
+    units_per_order?: number | null;
     /** Damage dealt to every piece in the cells touching the target (ICBM 25); 0 = none. */
     splash_damage: number | null;
     /** How many rings of cells around the target the splash reaches (ICBM 1); 0 = none. */

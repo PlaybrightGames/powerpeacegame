@@ -116,31 +116,24 @@ describe('describeClause uses the number players actually see', () => {
 });
 
 
-// ── Build rights (founder, 2026-12-14) ───────────────────────────────────────
-// A one-time permission to build on another nation's land. The params names are a contract with
-// the SQL side: `has_build_rights` reads planet_id/q/r out of this jsonb, so a rename here silently
-// stops the server recognising the grant it just stored.
+// ── Build rights (founder, 2026-12-14; no planet or cell since 2026-12-17) ────────────────────
+// A one-time permission to build on another nation's land. Founder, 2026-12-17: "the planet select
+// should not be an option, nor should the cell since they have no knowledge of the numbering of the
+// cells." The grant names neither: `has_build_rights` reads a grant with no planet_id as the
+// grantor's land anywhere (20261217110000).
 describe('build_rights', () => {
   const form = (over: Partial<ProposeForm> = {}): ProposeForm => ({
-    ...defaultForm(), template: 'build_rights', counter: 'B', landPlanetId: 'p1', ...over,
+    ...defaultForm(), template: 'build_rights', counter: 'B', ...over,
   });
 
-  it('grants one build on the whole of your land when no cell is named', () => {
+  it('regression: grants one build on your land anywhere — no planet, no cell', () => {
     expect(buildClauses(form(), 'A')).toEqual([
-      { family: 'grant', kind: 'build_rights', from_nation: 'A', to_nation: 'B',
-        params: { planet_id: 'p1' } },
+      { family: 'grant', kind: 'build_rights', from_nation: 'A', to_nation: 'B', params: {} },
     ]);
   });
 
-  it('narrows to a single cell when q and r are given', () => {
-    const [clause] = buildClauses(form({ landQ: 4, landR: -2 }), 'A');
-    expect(clause.params).toEqual({ planet_id: 'p1', q: 4, r: -2 });
-  });
-
-  it('keeps cell 0,0 rather than dropping it as falsy', () => {
-    // `q: 0` is the planet's centre cell and a perfectly ordinary grant.
-    const [clause] = buildClauses(form({ landQ: 0, landR: 0 }), 'A');
-    expect(clause.params).toEqual({ planet_id: 'p1', q: 0, r: 0 });
+  it('needs nothing but the other nation', () => {
+    expect(validateForm(form())).toBeNull();
   });
 
   it('attaches a payment when one is asked for', () => {
@@ -149,20 +142,9 @@ describe('build_rights', () => {
     expect(clauses[1]).toMatchObject({ family: 'obligation', kind: 'pay_treasury', from_nation: 'B', to_nation: 'A', amount: 25 });
   });
 
-  it('refuses a grant with no planet', () => {
-    expect(validateForm(form({ landPlanetId: '' }))).toMatch(/which planet/i);
-  });
-
-  it('refuses half a cell', () => {
-    expect(validateForm(form({ landQ: 3 }))).toMatch(/both cell coordinates/i);
-    expect(validateForm(form({ landR: 3 }))).toMatch(/both cell coordinates/i);
-  });
-
-  it('describes a whole-planet grant and a single-cell one differently', () => {
+  it('is described without a planet id or a cell — even for an older grant that named them', () => {
     const base = { family: 'grant', kind: 'build_rights', from_nation: 'A', to_nation: 'B' } as const;
-    expect(describeClause({ ...base, params: { planet_id: 'p1' } } as never))
-      .toBe("B may build once on A's land on p1");
-    expect(describeClause({ ...base, params: { planet_id: 'p1', q: 4, r: -2 } } as never))
-      .toBe('B may build once on cell 4,-2 of p1');
+    expect(describeClause({ ...base, params: {} } as never)).toBe("B may build once on A's land");
+    expect(describeClause({ ...base, params: { planet_id: 'p1', q: 4, r: -2 } } as never)).toBe("B may build once on A's land");
   });
 });

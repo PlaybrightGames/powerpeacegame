@@ -8,7 +8,7 @@ import {
   attachCandidates,
   attachedRiders,
   canGoToBase,
-  convertibleWorkers,
+  freeWorkers,
   deliveryBaseOptions,
   groupStoredByBase,
   needsLinks,
@@ -43,7 +43,7 @@ function unit(over: Partial<Unit> = {}): Unit {
     inactive_facility: null,
     attacks_remaining: 0,
     // `Unit.worked_facility` is typed `number`, but the column is nullable and an unassigned unit
-    // really arrives with null — the case convertibleWorkers depends on.
+    // really arrives with null — the case freeWorkers depends on.
     worked_facility: null as unknown as number,
     custom_name: null,
     hosting: null,
@@ -287,8 +287,10 @@ describe('canGoToBase (default D8)', () => {
   });
 });
 
-describe('convertibleWorkers (rule 10, default D9)', () => {
-  it('keeps only Workers that are unassigned, unplaced and not stored', () => {
+// Founder, 2026-12-17: "the worker should not be currently placed in a facility, but it is fine if
+// they were before" — the Workers a Troops order can use up.
+describe('freeWorkers', () => {
+  it('keeps every Worker not working at a facility, wherever it is', () => {
     const units = [
       unit({ global_id: 3, unit_type: 'Worker' }),
       unit({ global_id: 1, unit_type: 'Worker' }),
@@ -297,7 +299,7 @@ describe('convertibleWorkers (rule 10, default D9)', () => {
       unit({ global_id: 5, unit_type: 'Worker', inactive_facility: 10 }),
       unit({ global_id: 6, unit_type: 'Tank' }),
     ];
-    expect(convertibleWorkers(units).map((u) => u.global_id)).toEqual([1, 3]);
+    expect(freeWorkers(units).map((u) => u.global_id).sort()).toEqual([1, 3, 4, 5]);
   });
 });
 

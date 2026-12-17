@@ -55,19 +55,12 @@ export interface ProposeForm {
   payAmount: number | null;
   paySchedule: PaySchedule;
   payDueInterval: number | null;
-  // build_rights: whose land, and optionally which single cell of it
-  landPlanetId: string;
-  landQ: number | null;
-  landR: number | null;
 }
 
 export function defaultForm(): ProposeForm {
   return {
     template: 'give',
     counter: '',
-    landPlanetId: '',
-    landQ: null,
-    landR: null,
     title: '',
     subjectKind: 'facility',
     subjectId: null,
@@ -108,11 +101,6 @@ export function validateForm(f: ProposeForm): string | null {
   if (f.template === 'loan') {
     if (f.durationIntervals == null || f.durationIntervals <= 0) return 'Set a loan duration (intervals).';
     if (f.loanPay === 'flat_rent' && (f.payAmount == null || f.payAmount <= 0)) return 'Set the rent amount.';
-  }
-  if (f.template === 'build_rights') {
-    if (!f.landPlanetId) return 'Choose which planet the build rights cover.';
-    // A cell is optional (the whole of your land on that planet), but half a cell is a mistake.
-    if ((f.landQ == null) !== (f.landR == null)) return 'Give both cell coordinates, or neither.';
   }
   if ((f.template === 'give' || f.template === 'trade_link' || f.template === 'build_rights')
       && f.hasPayment && (f.payAmount == null || f.payAmount <= 0)) {
@@ -173,8 +161,8 @@ export function describeClause(c: ClauseRow): string {
     case 'grant:facility_use': return `Loan ${subject(c, 'facility')} to ${c.to_nation}`;
     case 'grant:trade_link': return `Open a trade link with ${c.to_nation}`;
     case 'grant:build_rights': {
-      const where = p.q != null && p.r != null ? `cell ${p.q},${p.r} of ${p.planet_id}` : `${c.from_nation}'s land on ${p.planet_id}`;
-      return `${c.to_nation} may build once on ${where}`;
+      // Never a cell's numbers, nor a planet's id: players know neither (founder, 2026-12-17).
+      return `${c.to_nation} may build once on ${c.from_nation}'s land`;
     }
     case 'obligation:pay_treasury': return `${c.from_nation} pays ${c.to_nation} ${c.amount} treasury${when ? ` (${when})` : ''}`;
     case 'obligation:pay_resource': return `${c.from_nation} pays ${c.to_nation} ${c.amount} ${c.resource}${when ? ` (${when})` : ''}`;
@@ -204,15 +192,9 @@ export function buildClauses(f: ProposeForm, myNation: string): Clause[] {
   } else if (f.template === 'build_rights') {
     // Granted BY the landowner (whoever proposes) TO the builder. One build, then the contract is
     // fulfilled -- `spend_build_right` stamps the clause and closes it, so there is no duration here.
-    // Omitting q/r covers the grantor's land anywhere on that planet; giving them narrows it to the
-    // one cell. The server reads these from `params`, so the names must stay as they are.
-    out.push({
-      family: 'grant', kind: 'build_rights', from_nation: myNation, to_nation: f.counter,
-      params: {
-        planet_id: f.landPlanetId,
-        ...(f.landQ != null && f.landR != null ? { q: f.landQ, r: f.landR } : {}),
-      },
-    });
+    // No planet and no cell (founder, 2026-12-17: "they have no knowledge of the numbering of the
+    // cells"): the grant covers the landowner's land anywhere (`has_build_rights`, 20261217110000).
+    out.push({ family: 'grant', kind: 'build_rights', from_nation: myNation, to_nation: f.counter, params: {} });
     if (f.hasPayment) { const p = paymentClause(f.counter, myNation, f); if (p) out.push(p); }
   }
 

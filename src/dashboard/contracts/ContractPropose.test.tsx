@@ -212,3 +212,16 @@ describe('ContractPropose — templates on offer', () => {
     expect(link.disabled).toBe(true); // no counterparty chosen, so nothing has been checked
   });
 });
+
+// Founder, 2026-12-17: "the planet select should not be an option, nor should the cell since they
+// have no knowledge of the numbering of the cells."
+describe('ContractPropose — build rights', () => {
+  it('regression: asks for no planet and no cell', () => {
+    render(<ContractPropose />);
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'build_rights' } });
+    expect(screen.getByText(/They may build once on any of your land/)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Planet')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Cell q/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Cell r/)).not.toBeInTheDocument();
+  });
+});

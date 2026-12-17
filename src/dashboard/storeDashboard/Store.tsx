@@ -5,12 +5,8 @@ import '../../styles/storeStyles.css';
 import { resourceColors } from '../../styleConstants';
 import { InfoTooltip } from '../InfoTooltip';
 import { isTabled } from '../../lib/tabledTypes';
-import { canGoToBase, deliveryBaseOptions } from '../militaryDashboard/militaryRoster';
-import { TroopsCard } from './TroopsCard';
+import { canGoToBase, deliveryBaseOptions, freeWorkers } from '../militaryDashboard/militaryRoster';
 import type { FacilityType, UnitType } from '../../types';
-
-/** The unit type a Worker turns into (R2-8): it has its own card, not a factory build. */
-const TROOPS_TYPE = 'Troops';
 
 const COST_KEYS = [
   'treasury_cost', 'steel_cost', 'aluminum_cost', 'copper_cost', 
@@ -91,7 +87,9 @@ export function writeStoreView(view: StoreView, storage: Storage | null = viewSt
 // ---------------------------------------------------------------------------
 
 export function FactoryStore() {
-  const { facilities, facilityTypes, unitTypes, nation } = useGameData();
+  const { facilities, facilityTypes, unitTypes, nation, units } = useGameData();
+  // Workers an order may use up (Troops: 1 Worker -> 2 Troops, founder 2026-12-17).
+  const workersFree = useMemo(() => freeWorkers(units ?? []).length, [units]);
 
   // Lazy initialisers: restore the view the player left behind on this tab.
   const [selectedType, setSelectedType] = useState<'unit' | 'facility'>(() => readStoreView().selectedType);
@@ -144,13 +142,12 @@ export function FactoryStore() {
       const meetLevel = item.factory_lvl <= activeFactoryType.mfg_level;
       // Units too, since the founder's military rules (2026-12-15): a tabled type
       // (`is_available = false`, e.g. the Nuclear Warhead) is not in this game, and a type that is
-      // not for sale (`is_purchasable = false`: Troops, which come from converting Workers and have
-      // their own card below, and the Worker itself) is never offered. A missing flag means it is
-      // on sale.
+      // not for sale (`is_purchasable = false`: the Worker) is never offered. A missing flag means
+      // it is on sale. Troops are an ordinary build again (founder, 2026-12-17).
       const canBePurchased = item.is_purchasable !== false && !isTabled(item);
       const isNationAuthorized = !item.proprietary_nation || String(item.proprietary_nation) === String(nation.id);
 
-      return meetLevel && canBePurchased && isNationAuthorized && item.unit_type !== 'Worker' && item.unit_type !== TROOPS_TYPE;
+      return meetLevel && canBePurchased && isNationAuthorized && item.unit_type !== 'Worker';
     });
   }, [selectedType, activeFactoryType, unitTypes, facilityTypes, nation]);
 
@@ -165,27 +162,6 @@ export function FactoryStore() {
     });
     return groups;
   }, [purchasableItems, selectedType]);
-
-  // The Troops card (founder, 2026-12-16 — R2-8: "Store item costing 1 Worker"). Troops are made
-  // from a Worker, not in a factory, so the card stands in its class's row whichever factory is
-  // picked — or even with none. Left out only when the type is not in this game or not this
-  // nation's to make.
-  const troopsGroup = useMemo(() => {
-    if (selectedType !== 'unit' || !nation) return null;
-    const troops = unitTypes.find(t => t.unit_type === TROOPS_TYPE);
-    if (!troops || isTabled(troops)) return null;
-    if (troops.proprietary_nation && String(troops.proprietary_nation) !== String(nation.id)) return null;
-    return troops.class || 'Other';
-  }, [selectedType, unitTypes, nation]);
-
-  // The rows to draw: the factory's builds by class, plus a row of its own for the Troops card when
-  // no build shares its class (no factory picked, or none that makes anything in it).
-  const rows = useMemo(() => {
-    const entries = Object.entries(groupedItems);
-    if (!troopsGroup || troopsGroup in groupedItems) return entries;
-    const troopsRow: (typeof entries)[number] = [troopsGroup, []];
-    return [troopsRow, ...entries];
-  }, [groupedItems, troopsGroup]);
 
   const checkAffordability = (item: any) => {
     if (!activeFactory || !nation) return false;
@@ -202,6 +178,7 @@ export function FactoryStore() {
         
       if (balance < cost) return false;
     }
+    if (workersFree < (item.worker_cost || 0)) return false;
     return true;
   };
 
@@ -299,11 +276,10 @@ export function FactoryStore() {
           <p className="no-items">No items available for this factory level.</p>
         )}
         
-        {rows.map(([groupName, items]) => (
+        {Object.entries(groupedItems).map(([groupName, items]) => (
           <div key={groupName} className="store-row-group">
             <h4 className="row-title">{groupName}</h4>
             <div className="card-grid">
-              {groupName === troopsGroup && <TroopsCard />}
               {items.map((item, idx) => {
                 const canAfford = checkAffordability(item);
                 const name = selectedType === 'unit' ? item.unit_type : item.facility_type;
@@ -327,7 +303,7 @@ export function FactoryStore() {
                     }}
                   >
                     <span className="card-name" style={{display: 'flex', justifyContent: 'space-between'}}>
-                      <div> {name} </div>
+                      <div> {name}{(item.units_per_order ?? 1) > 1 ? ` ×${item.units_per_order}` : ''} </div>
                       <div style={{fontSize: '.7rem', border: '1px solid', borderRadius: '7px', paddingInline: '5px', fontWeight: 'normal', marginLeft: '10px', textAlign: 'center'}}> {item.build_time} intervals </div>
                     </span>
                     <div className="cost-container">
@@ -356,6 +332,19 @@ export function FactoryStore() {
                           </div>
                         );
                       })}
+                      {/* A unit that uses up Workers (Troops: 1). Only a Worker not working at a
+                          facility counts; the server picks which. */}
+                      {(item.worker_cost || 0) > 0 && (
+                        <div
+                          className={`cost-tag ${workersFree < item.worker_cost ? 'insufficient' : ''}`}
+                          style={{ borderLeft: '3px solid #bbb' }}
+                        >
+                          <span style={{ color: '#ddd', fontWeight: 'bold' }}>Workers</span>
+                          <span style={{ color: workersFree < item.worker_cost ? 'red' : 'lime' }}>
+                            {' '}{workersFree} / {item.worker_cost}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -369,7 +358,12 @@ export function FactoryStore() {
         <div className="modal-overlay">
           <div className="modal-content" role="dialog" aria-modal="true" aria-labelledby={`${dialogId}-title`}>
             <h3 id={`${dialogId}-title`}>Confirm Construction</h3>
-            <p>Order 1x <strong>{selectedType === 'unit' ? confirmItem.unit_type : confirmItem.facility_type}</strong>?</p>
+            <p>Order {selectedType === 'unit' && (confirmItem.units_per_order ?? 1) > 1 ? `${confirmItem.units_per_order}x` : '1x'} <strong>{selectedType === 'unit' ? confirmItem.unit_type : confirmItem.facility_type}</strong>?</p>
+            {selectedType === 'unit' && (confirmItem.worker_cost ?? 0) > 0 && (
+              <p style={DELIVER_HELP_STYLE}>
+                Uses up {confirmItem.worker_cost} {confirmItem.worker_cost === 1 ? 'Worker' : 'Workers'} not working at a facility.
+              </p>
+            )}
             {offersBase && (
               // Founder's rule 1: a military piece from the store either goes straight into a
               // Military Base as a dormant unit (off the board), or is placed on the board like any

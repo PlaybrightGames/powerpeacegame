@@ -13,8 +13,8 @@ import { IncomingMissiles } from './IncomingMissiles';
  *
  * Earlier layout: the missiles your radar
  * sees coming, the units in play, then the units in your Military Bases. Incoming missiles come
- * first because they are the one thing here with a clock on it. Turning a Worker into Troops moved
- * to the Store's Troops card (founder, 2026-12-16 — R2-8: a "Store item costing 1 Worker").
+ * first because they are the one thing here with a clock on it. Troops are built in a factory from
+ * the Store (1 Worker -> 2 Troops, founder 2026-12-17), so there is no conversion here.
  *
  * This was a wrapping flex ROW, so on a wide screen the reserve table landed beside the active
  * one and on a narrow screen it dropped below — the relationship between the two tables changed

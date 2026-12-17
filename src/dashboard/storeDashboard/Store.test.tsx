@@ -143,13 +143,13 @@ describe('FactoryStore leaves tabled facilities out', () => {
 
 // Founder's military rules (2026-12-15), rule 1: a military piece built in the store either goes
 // straight into a Military Base as a dormant unit, or is placed on the board like any other piece.
-// Troops are converted from Workers now (rule 10), so they are not for sale, and a tabled type
-// (Nuclear Warhead) is not in the game at all.
+// A tabled type (Nuclear Warhead) is not in the game at all. Troops are an ordinary factory build:
+// 1 Worker -> 2 Troops, no money (founder, 2026-12-17).
 describe('FactoryStore and military units', () => {
   const militaryTypes = [
     { unit_type: 'Tank', class: 'Army', factory_lvl: 1, build_time: 3, steel_cost: 300 },
     { unit_type: 'Truck', class: 'Trade', factory_lvl: 1, build_time: 1, steel_cost: 50 },
-    { unit_type: 'Troops', class: 'Army', factory_lvl: 1, build_time: 1, treasury_cost: 100, is_purchasable: false },
+    { unit_type: 'Troops', class: 'Army', factory_lvl: 1, build_time: 1, worker_cost: 1, units_per_order: 2 },
     { unit_type: 'Nuclear Warhead', class: 'Projectile', factory_lvl: 1, build_time: 4, treasury_cost: 100, is_available: false },
   ];
   const withBases = [
@@ -172,26 +172,45 @@ describe('FactoryStore and military units', () => {
     expect(screen.queryByText('Nuclear Warhead')).not.toBeInTheDocument();
   });
 
-  // Founder, 2026-12-16 (R2-8): Troops are a "Store item costing 1 Worker" — their own card, in
-  // their class's row, never a factory build.
-  it('offers Troops only as the Worker card, in the Army row beside the Tank', () => {
+  // Founder, 2026-12-17: "there is no need for this troop/worker message at all. the troop should
+  // show up as a unit as it did before, being built by whatever tier factory before. ... the worker
+  // should not be currently placed in a facility, but it is fine if they were before."
+  const workers = [
+    { global_id: 70, unit_type: 'Worker', worked_facility: 1 },                      // working: never used
+    { global_id: 71, unit_type: 'Worker', worked_facility: null, planet_id: 'p1', q: 1, r: 1 }, // on the board: fine
+  ];
+
+  it('regression: Troops are an ordinary factory card, 2 per order, costing 1 Worker', () => {
+    mockUseGameData.mockReturnValue(context({ unitTypes: militaryTypes, facilities: withBases, units: workers }));
     render(<FactoryStore />);
-    const army = screen.getByRole('heading', { name: 'Army' }).parentElement as HTMLElement;
-    const troops = screen.getByRole('button', { name: /^Troops\b/ });
-    expect(army).toContainElement(troops);
-    expect(troops).toHaveTextContent('1 Worker → 2 Troops');
-    expect(screen.getAllByRole('button', { name: /^Troops\b/ })).toHaveLength(1);
+    const troops = screen.getByRole('button', { name: /^Troops ×2\b/ });
+    expect(troops).toHaveAttribute('aria-disabled', 'false');
+    expect(troops).toHaveTextContent('Workers 1 / 1');
+    expect(screen.queryByText(/1 Worker → 2 Troops/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/No Worker is free/)).not.toBeInTheDocument();
   });
 
-  it('shows the Troops card with no factory at all — a Worker needs none', () => {
-    mockUseGameData.mockReturnValue(context({ unitTypes: militaryTypes, facilities: [] }));
+  it('cannot be bought when every Worker is working at a facility', () => {
+    mockUseGameData.mockReturnValue(context({ unitTypes: militaryTypes, facilities: withBases, units: [workers[0]] }));
     render(<FactoryStore />);
-    expect(screen.getByRole('button', { name: /^Troops\b/ })).toBeInTheDocument();
+    const troops = screen.getByRole('button', { name: /^Troops ×2\b/ });
+    expect(troops).toHaveAttribute('aria-disabled', 'true');
+    expect(troops).toHaveTextContent('Workers 0 / 1');
   });
 
-  it('leaves the Troops card out when Troops are not in this game', () => {
+  it('orders them through the factory like any unit, saying what it uses', async () => {
+    const user = userEvent.setup();
+    mockUseGameData.mockReturnValue(context({ unitTypes: militaryTypes, facilities: withBases, units: workers }));
+    render(<FactoryStore />);
+    await user.click(screen.getByRole('button', { name: /^Troops ×2\b/ }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Order 2x Troops?');
+    expect(dialog).toHaveTextContent('Uses up 1 Worker not working at a facility.');
+  });
+
+  it('leaves Troops out of the factory list when they are not in this game', () => {
     mockUseGameData.mockReturnValue(
-      context({ unitTypes: militaryTypes.map((t) => (t.unit_type === 'Troops' ? { ...t, is_available: false } : t)), facilities: withBases }),
+      context({ unitTypes: militaryTypes.map((t) => (t.unit_type === 'Troops' ? { ...t, is_available: false } : t)), facilities: withBases, units: workers }),
     );
     render(<FactoryStore />);
     expect(screen.queryByRole('button', { name: /^Troops\b/ })).not.toBeInTheDocument();

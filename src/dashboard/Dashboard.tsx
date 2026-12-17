@@ -19,6 +19,7 @@ import {
 
 // Changed: Added curly braces for the named export import
 import { NotificationWindow } from './NotificationWindow'; 
+import { inNationPanel } from '../lib/notificationScope';
 
 const LOADING_STYLE: React.CSSProperties = { textAlign: 'center', fontFamily: 'sans-serif', marginTop: '1rem', color: 'white' };
 /** Chrome that really is drawn, and so really should take the clicks over it. */
@@ -143,13 +144,8 @@ function DashboardContent() {
   // UNREAD, not undismissed. Before `is_read` existed this counted everything not
   // dismissed, so the badge only cleared by making a notification disappear — reading
   // one did nothing. Dismissed notifications are excluded too: they are off the list.
-  const unreadCount = notifications.filter(n => {
-    if (n.is_resolved) return false;
-    if (n.is_read) return false;
-    const isForMyNation = n.receiving_nation === nationId;
-    const isAdminNotif = isAdmin && n.is_admin === true;
-    return isForMyNation || isAdminNotif;
-  }).length;
+  // Only this nation's: host notices are counted in the admin panel (`notificationScope.ts`).
+  const unreadCount = notifications.filter(n => !n.is_read && inNationPanel(n, nationId)).length;
 
   const handleNationChange = async (e: React.ChangeEvent<HTMLSelectElement>) => {
     const newNation = e.target.value;

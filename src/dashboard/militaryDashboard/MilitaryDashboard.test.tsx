@@ -7,8 +7,8 @@
 // decide it: the container is a column, and the panels come in order in the document.
 //
 // Founder's military rules (2026-12-15): the old "Dormant Units" table became the units in your
-// Military Bases (dormant or activated, base by base). Turning a Worker into Troops moved to the
-// Store's Troops card (founder, 2026-12-16 — R2-8), so it is not on this screen any more.
+// Military Bases (dormant or activated, base by base). Troops are a factory build in the Store
+// (1 Worker -> 2 Troops, founder 2026-12-17), so there is no conversion on this screen.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -57,7 +57,7 @@ describe('MilitaryDashboard', () => {
     expect(screen.getByText('Base cards').parentElement).toHaveStyle({ display: 'grid' });
   });
 
-  it('no longer offers to convert Workers: that is the Store’s Troops card now', () => {
+  it('does not offer to convert Workers: Troops are built in the Store', () => {
     mockUseGameData.mockReturnValue(context());
     render(<MilitaryDashboard />);
     expect(screen.queryByText(/Convert Workers/i)).not.toBeInTheDocument();
