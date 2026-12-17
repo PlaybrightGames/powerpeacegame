@@ -4,7 +4,7 @@ import {
   treasuryOwedByMe,
   rateSummary,
   bucketContracts, counterparty, paymentTimeline, termProgress, intervalsLeft,
-  breachRecord, overdueToMe,
+  breachRecord, overdueToMe, hasRecurringPayments, oneTimePayments,
 } from './contractView';
 import type { Contract, ContractDue } from '../types';
 
@@ -229,3 +229,35 @@ describe('treasuryOwedByMe', () => {
   });
 });
 
+
+describe('one-off payments (founder, 2026-12-17)', () => {
+  const d = (over: Partial<ContractDue>): ContractDue => ({
+    id: 1, contract_id: 1, clause_id: null, debtor_nation: 'B', creditor_nation: 'A', kind: 'pay_treasury',
+    resource: null, amount: 10, percent: null, due_interval: 12, status: 'pending', paid_at: null,
+    created_at: '', paid_amount: 0, ...over,
+  });
+
+  it('counts only a per_interval payment as recurring', () => {
+    expect(hasRecurringPayments([{ family: 'obligation', kind: 'pay_treasury', schedule: 'per_interval' }])).toBe(true);
+    for (const schedule of ['upfront', 'by_interval', 'open']) {
+      expect(hasRecurringPayments([{ family: 'obligation', kind: 'pay_treasury', schedule }])).toBe(false);
+    }
+    expect(hasRecurringPayments([{ family: 'grant', kind: 'facility_use', schedule: 'per_interval' }])).toBe(false);
+  });
+
+  it('says who pays whom what, from the viewer’s side', () => {
+    expect(oneTimePayments([d({})], 'A', 12)[0].text).toBe('B pays you 10 treasury');
+    expect(oneTimePayments([d({})], 'B', 12)[0].text).toBe('You pay A 10 treasury');
+    expect(oneTimePayments([d({ kind: 'pay_resource', resource: 'Steel' })], null, 12)[0].text).toBe('B pays A 10 Steel');
+  });
+
+  it('puts each payment’s state in words', () => {
+    const status = (over: Partial<ContractDue>) => oneTimePayments([d(over)], 'A', 12)[0].status;
+    expect(status({ status: 'paid' })).toBe('Paid');
+    expect(status({ status: 'waived' })).toBe('Forgiven');
+    expect(status({ status: 'overdue' })).toBe('Overdue');
+    expect(status({ due_interval: 16 })).toBe('Due by interval 16');
+    expect(status({ due_interval: 12 })).toBe('Due now');
+    expect(status({ due_interval: null })).toBe('Due anytime');
+  });
+});

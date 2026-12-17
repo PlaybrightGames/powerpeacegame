@@ -3,7 +3,7 @@ import { supabase } from '../../supabaseClient';
 import { describeClause, type ClauseRow } from '../../lib/contractClauses';
 import {
   counterparty, paymentTimeline, termProgress, intervalsLeft, overdueToMe, rateSummary,
-  canCloseAsFulfilled, treasuryOwedByMe, type DueState,
+  canCloseAsFulfilled, treasuryOwedByMe, hasRecurringPayments, oneTimePayments, type DueState,
 } from '../../lib/contractView';
 import type { Contract, ContractDue } from '../../types';
 
@@ -68,7 +68,10 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
   const [forgives, setForgives] = useState(false);
 
   const other = counterparty(contract, nationId);
-  const cells = paymentTimeline(dues, contract.start_interval, contract.end_interval, nowInterval);
+  // The interval strip only for a contract that bills by the interval; one-off payments are listed.
+  const recurring = hasRecurringPayments(clauses);
+  const cells = recurring ? paymentTimeline(dues, contract.start_interval, contract.end_interval, nowInterval) : [];
+  const oneOffs = recurring ? [] : oneTimePayments(dues, nationId, nowInterval);
   const left = intervalsLeft(contract, nowInterval);
   const progress = termProgress(contract, nowInterval);
   const owedToMe = overdueToMe(dues, contract.id, nationId);
@@ -181,6 +184,22 @@ export default function ContractCard({ contract, clauses, dues, nationId, nowInt
               <li key={s} className="sub-text" style={{ fontSize: '0.68rem' }}>
                 <span aria-hidden="true" style={{ display: 'inline-block', width: 7, height: 7, borderRadius: 2, background: STATE_STYLE[s].bg, marginRight: 4 }} />
                 {STATE_STYLE[s].label}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {oneOffs.length > 0 && (
+        <div style={{ marginBottom: '0.8rem' }}>
+          <h5 id={`pay-${contract.id}`} style={{ margin: '0 0 0.4rem', fontSize: '0.72rem', fontWeight: 'normal' }} className="sub-text">
+            {oneOffs.length === 1 ? 'Payment' : 'Payments'}
+          </h5>
+          <ul aria-labelledby={`pay-${contract.id}`} style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+            {oneOffs.map((p) => (
+              <li key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', fontSize: '0.82rem', padding: '0.3rem 0', flexWrap: 'wrap' }}>
+                <span>{p.text}</span>
+                <span style={{ ...PILL, background: STATE_STYLE[p.state].bg }}>{p.status}</span>
               </li>
             ))}
           </ul>

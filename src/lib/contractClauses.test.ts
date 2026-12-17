@@ -148,3 +148,31 @@ describe('build_rights', () => {
     expect(describeClause({ ...base, params: { planet_id: 'p1', q: 4, r: -2 } } as never)).toBe("B may build once on A's land");
   });
 });
+
+// Founder, 2026-12-17: the BUILDER asks, naming its own piece; the right covers only that piece.
+describe('build_request', () => {
+  const form = (over: Partial<ProposeForm> = {}): ProposeForm => ({
+    ...defaultForm(), template: 'build_request', counter: 'B', subjectId: 9002, ...over,
+  });
+
+  it('is a grant FROM the landowner TO the builder, naming the facility', () => {
+    expect(buildClauses(form(), 'A')).toEqual([
+      { family: 'grant', kind: 'build_rights', from_nation: 'B', to_nation: 'A', subject_kind: 'facility', subject_id: 9002, params: {} },
+    ]);
+  });
+
+  it('has the builder pay, when they offer to', () => {
+    const clauses = buildClauses(form({ hasPayment: true, payAmount: 30 }), 'A');
+    expect(clauses[1]).toMatchObject({ family: 'obligation', kind: 'pay_treasury', from_nation: 'A', to_nation: 'B', amount: 30 });
+  });
+
+  it('needs the facility', () => {
+    expect(validateForm(form({ subjectId: null }))).toBe('Choose the facility you want to build.');
+    expect(validateForm(form())).toBeNull();
+  });
+
+  it('reads as which piece may be built, never a cell', () => {
+    expect(describeClause({ family: 'grant', kind: 'build_rights', from_nation: 'B', to_nation: 'A', subject_kind: 'facility', subject_id: 9002, subject_type: 'Oxygen Condenser', subject_type_id: 2 }))
+      .toBe("A may build Oxygen Condenser #2 once on B's land");
+  });
+});

@@ -17,7 +17,7 @@
  * can auto-pay. The SQL is untouched, so restoring the option is a UI change only — the clause
  * builder and `describeClause` need their `output_split` branches back. See DEFERRED_TODO.md row 1.
  */
-export type Template = 'give' | 'loan' | 'trade_link' | 'build_rights';
+export type Template = 'give' | 'loan' | 'trade_link' | 'build_rights' | 'build_request';
 export type PaySchedule = 'upfront' | 'per_interval' | 'by_interval' | 'open';
 export type LoanPay = 'none' | 'flat_rent';
 export type WorkerMode = 'owner_stays' | 'borrower_staffs';
@@ -95,6 +95,7 @@ function paymentClause(payer: string, payee: string, f: ProposeForm): Clause | n
 /** Validate a form; return a human error string, or null if it's ready to submit. */
 export function validateForm(f: ProposeForm): string | null {
   if (!f.counter) return 'Choose a counterparty nation.';
+  if (f.template === 'build_request' && f.subjectId == null) return 'Choose the facility you want to build.';
   if ((f.template === 'give' || f.template === 'loan') && f.subjectId == null) {
     return f.template === 'loan' ? 'Choose a facility to loan.' : 'Choose a piece to sell or gift.';
   }
@@ -102,7 +103,7 @@ export function validateForm(f: ProposeForm): string | null {
     if (f.durationIntervals == null || f.durationIntervals <= 0) return 'Set a loan duration (intervals).';
     if (f.loanPay === 'flat_rent' && (f.payAmount == null || f.payAmount <= 0)) return 'Set the rent amount.';
   }
-  if ((f.template === 'give' || f.template === 'trade_link' || f.template === 'build_rights')
+  if ((f.template === 'give' || f.template === 'trade_link' || f.template === 'build_rights' || f.template === 'build_request')
       && f.hasPayment && (f.payAmount == null || f.payAmount <= 0)) {
     return 'Set the payment amount (or turn payment off).';
   }
@@ -162,6 +163,8 @@ export function describeClause(c: ClauseRow): string {
     case 'grant:trade_link': return `Open a trade link with ${c.to_nation}`;
     case 'grant:build_rights': {
       // Never a cell's numbers, nor a planet's id: players know neither (founder, 2026-12-17).
+      // A right the builder asked for names its piece, and covers only that piece (20261217220000).
+      if (c.subject_id != null) return `${c.to_nation} may build ${subject(c, 'facility')} once on ${c.from_nation}'s land`;
       return `${c.to_nation} may build once on ${c.from_nation}'s land`;
     }
     case 'obligation:pay_treasury': return `${c.from_nation} pays ${c.to_nation} ${c.amount} treasury${when ? ` (${when})` : ''}`;
@@ -196,6 +199,13 @@ export function buildClauses(f: ProposeForm, myNation: string): Clause[] {
     // cells"): the grant covers the landowner's land anywhere (`has_build_rights`, 20261217110000).
     out.push({ family: 'grant', kind: 'build_rights', from_nation: myNation, to_nation: f.counter, params: {} });
     if (f.hasPayment) { const p = paymentClause(f.counter, myNation, f); if (p) out.push(p); }
+  } else if (f.template === 'build_request') {
+    // The BUILDER asks (founder, 2026-12-17: "the contract should actually come from the requesting
+    // nation, so they can choose their own piece"). Still a grant FROM the landowner (the counterparty,
+    // who accepts it) TO the builder — but it names the piece, and covers only that piece
+    // (`has_build_rights`, 20261217220000). Any payment runs the other way: the builder pays.
+    out.push({ family: 'grant', kind: 'build_rights', from_nation: f.counter, to_nation: myNation, subject_kind: 'facility', subject_id: f.subjectId ?? undefined, params: {} });
+    if (f.hasPayment) { const p = paymentClause(myNation, f.counter, f); if (p) out.push(p); }
   }
 
   return out;

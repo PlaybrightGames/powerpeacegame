@@ -179,6 +179,26 @@ describe('ContractCard', () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_mark_fulfilled', { p_contract_id: 41 }));
   });
 
+  // Founder, 2026-12-17: for an upfront or one-time payment the interval strip "is meaningless and
+  // just looks messy and confusing".
+  it('lists a one-off payment in words instead of the interval strip', () => {
+    renderSale([due({ status: 'paid', amount: 10 })]);
+    expect(screen.queryByText('Payments by interval')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Interval \d+:/)).not.toBeInTheDocument();
+    expect(screen.getByText('B pays you 10 treasury')).toBeInTheDocument();
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+  });
+
+  it('keeps the interval strip for a contract that pays every interval', () => {
+    renderCard(contract(), [due({ status: 'paid' })]);
+    expect(screen.getByText('Payments by interval')).toBeInTheDocument();
+  });
+
+  it('has no axe violations with a one-off payment listed', async () => {
+    const { container } = renderSale([due({ id: 9, due_interval: 16, status: 'overdue' })]);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('does not offer it while a payment is still outstanding', () => {
     renderSale([due({ id: 9, due_interval: 16, status: 'overdue' })]);
     expect(screen.queryByRole('button', { name: /Close as fulfilled/ })).not.toBeInTheDocument();

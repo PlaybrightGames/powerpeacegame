@@ -16,7 +16,7 @@ import {
   type NationOverview,
 } from '../adminApi';
 import { ChangeField, ColorPicker, Switch, type AdminStatus } from '../adminUi';
-import type { PieceRef } from '../disputes';
+import type { PieceRef } from '../adminApi';
 import { pieceKey, usePieces } from '../usePieces';
 
 /**
@@ -45,8 +45,8 @@ export interface NationWindowProps {
   /** The tab it opens on; Money & points unless asked. */
   initialTab?: NationWindowTab;
   /**
-   * A piece to open in the Pieces tab — the piece hit by a disputed attack, so the host can put its
-   * health right without hunting for it.
+   * A piece to open in the Pieces tab, so the host can go straight to it (the disputed-attack list that
+   * used this was removed 2026-12-17; the window still supports it).
    */
   focusPiece?: PieceRef | null;
 }

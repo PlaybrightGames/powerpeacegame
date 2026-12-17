@@ -16,7 +16,7 @@
  */
 import { axialNeighbors } from './hex';
 import type { PlanetMap } from './mapData';
-import type { TerrainType } from './terrain';
+import { isWater, type TerrainType } from './terrain';
 
 /** Tunable terrain rules for buildability. */
 export interface BuildRules {
@@ -55,10 +55,24 @@ export function isBuildable(
   return true;
 }
 
+/**
+ * Is cell `(q, r)` on the SHORE — land with water in at least one of its six neighbours? "Coast
+ * required does mean shoreline" (founder, 2026-12-17), so a body with no water (Moon Zy) has no
+ * shore at all. The cell itself must be buildable ground; this only adds the water next to it.
+ */
+export function isCoastal(map: PlanetMap, q: number, r: number): boolean {
+  const tile = map.tileAt(q, r);
+  if (!tile || isWater(tile.type)) return false;
+  return axialNeighbors({ q, r }).some((nb) => {
+    const nt = map.tileAt(nb.q, nb.r);
+    return nt !== undefined && isWater(nt.type);
+  });
+}
+
 /** Why a placement failed (or that it's allowed). */
 export type PlaceResult =
   | { ok: true }
-  | { ok: false; reason: 'off-map' | 'unbuildable-terrain' | 'occupied' | 'not-your-land' };
+  | { ok: false; reason: 'off-map' | 'unbuildable-terrain' | 'not-coast' | 'occupied' | 'not-your-land' };
 
 /** Inputs for a placement check on one planet. */
 export interface PlaceContext {
@@ -68,6 +82,8 @@ export interface PlaceContext {
   /** Optional land gate: true when the placing nation may build on this cell. */
   onOwnLand?: (q: number, r: number) => boolean;
   rules?: BuildRules;
+  /** The piece must stand on the shore ({@link isCoastal}) — a facility type's `requires_coast`. */
+  requiresCoast?: boolean;
 }
 
 /** The cell key used in the occupancy set — `"q,r"`. */
@@ -81,6 +97,7 @@ export const cellKey = (q: number, r: number): string => `${q},${r}`;
 export function canPlace(q: number, r: number, ctx: PlaceContext): PlaceResult {
   if (!ctx.map.tileAt(q, r)) return { ok: false, reason: 'off-map' };
   if (!isBuildable(ctx.map, q, r, ctx.rules)) return { ok: false, reason: 'unbuildable-terrain' };
+  if (ctx.requiresCoast && !isCoastal(ctx.map, q, r)) return { ok: false, reason: 'not-coast' };
   if (ctx.occupied?.has(cellKey(q, r))) return { ok: false, reason: 'occupied' };
   if (ctx.onOwnLand && !ctx.onOwnLand(q, r)) return { ok: false, reason: 'not-your-land' };
   return { ok: true };
@@ -101,10 +118,71 @@ export interface OwnedLandParams {
    */
   frontier?: boolean;
   /**
-   * Cells this nation holds build rights on through an active contract, as `"q,r"` keys. A build
-   * right is one-time and the server spends it, so this is display truth only — never the authority.
+   * The unused build rights this nation holds through active contracts ({@link activeBuildRights}).
+   * A build right is one-time and the server spends it, so this is display truth only — never the
+   * authority (`can_build_on_cell`).
    */
-  buildRights?: ReadonlySet<string>;
+  buildRights?: readonly BuildRight[];
+  /** The planet being built on, for a right that names one. */
+  planetId?: string | null;
+  /** The piece being placed, for a right locked to one piece. */
+  piece?: PlacingPiece | null;
+}
+
+/** A piece being placed, as a build right names one: its table and its `global_id`. */
+export interface PlacingPiece {
+  kind: string;
+  id: number;
+}
+
+/**
+ * One unused build right: the landowner who granted it, where (null = anywhere on their land), and
+ * the one piece it is for (null = any piece — the landowner's own offer).
+ */
+export interface BuildRight {
+  from: string;
+  planetId: string | null;
+  q: number | null;
+  r: number | null;
+  piece: PlacingPiece | null;
+}
+
+/** The contract rows {@link activeBuildRights} reads. */
+interface ContractRow { id: number; status: string }
+interface ClauseRow {
+  contract_id: number;
+  family: string;
+  kind: string;
+  from_nation: string | null;
+  to_nation: string | null;
+  subject_kind?: string | null;
+  subject_id?: number | null;
+  params?: Record<string, unknown> | null;
+}
+
+/**
+ * The build rights `nationId` may still use: grants to it on ACTIVE contracts, not yet spent — the
+ * same rows `has_build_rights` reads, so the board agrees with the server about where (and with
+ * which piece) this nation may build on another's land.
+ */
+export function activeBuildRights(
+  contracts: readonly ContractRow[],
+  clauses: readonly ClauseRow[],
+  nationId: string | null | undefined,
+): BuildRight[] {
+  if (!nationId) return [];
+  const active = new Set(contracts.filter((c) => c.status === 'active').map((c) => c.id));
+  const num = (v: unknown): number | null => (v === null || v === undefined || v === '' ? null : Number(v));
+  return clauses
+    .filter((cl) => active.has(cl.contract_id) && cl.family === 'grant' && cl.kind === 'build_rights'
+      && cl.to_nation === nationId && cl.from_nation != null && (cl.params?.used_by ?? null) === null)
+    .map((cl) => ({
+      from: cl.from_nation as string,
+      planetId: typeof cl.params?.planet_id === 'string' ? cl.params.planet_id : null,
+      q: num(cl.params?.q),
+      r: num(cl.params?.r),
+      piece: cl.subject_kind && cl.subject_id != null ? { kind: cl.subject_kind, id: Number(cl.subject_id) } : null,
+    }));
 }
 
 /**
@@ -120,11 +198,16 @@ export interface OwnedLandParams {
  */
 export function buildOwnedLand(params: OwnedLandParams): (q: number, r: number) => boolean {
   if (params.frontier) return () => true;
-  const { cellOwner, nationId, buildRights } = params;
+  const { cellOwner, nationId, buildRights, planetId, piece } = params;
   if (!cellOwner) return () => true;
   return (q, r) => {
     const owner = cellOwner(q, r);
     if (owner === null || owner === nationId) return true;
-    return buildRights ? buildRights.has(cellKey(q, r)) : false;
+    return (buildRights ?? []).some((g) =>
+      g.from === owner
+      && (g.planetId === null || g.planetId === planetId)
+      && (g.q === null || g.q === q)
+      && (g.r === null || g.r === r)
+      && (g.piece === null || (piece != null && g.piece.kind === piece.kind && g.piece.id === piece.id)));
   };
 }

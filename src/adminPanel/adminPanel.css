@@ -245,19 +245,6 @@
 .ap-item-meta { color: #b6bfc9; font-size: 12px; margin-top: 2px; }
 .ap-empty { color: #a8a8a8; font-size: 13px; padding: 6px 0 12px; }
 
-/* Disputed attacks: a plain list of run-sheet rows, each with its facts as label/value pairs. */
-.ap-disputes { list-style: none; margin: 0; padding: 0; }
-.ap-facts {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  column-gap: 10px;
-  row-gap: 2px;
-  margin: 6px 0 8px;
-  font-size: 12px;
-}
-.ap-facts dt { color: #a0a0a0; text-transform: uppercase; font-size: 0.65rem; letter-spacing: 0.3px; padding-top: 2px; }
-.ap-facts dd { margin: 0; color: #e7e7e7; overflow-wrap: anywhere; }
-
 /* ── Nations table: App.css table ── */
 .ap-table { width: 100%; border-collapse: collapse; }
 .ap-table th {

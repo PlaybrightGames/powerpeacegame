@@ -28,6 +28,7 @@ const DEFAULT_TITLE: Record<Template, string> = {
   loan: 'Facility loan',
   trade_link: 'Trade link',
   build_rights: 'Build rights',
+  build_request: 'Build request',
 };
 
 const LABEL: React.CSSProperties = {
@@ -104,6 +105,8 @@ export default function ContractPropose() {
     const state = unitState(u);
     return state === 'placed' || state === 'roster';
   });
+  // The facilities a build request can name: ones not on the board yet (a placed one is already built).
+  const unbuilt = allFacilities.filter((f) => f.planet_id == null);
   const hiddenUnits = allUnits.length - myUnits.length;
   const hiddenFacilities = allFacilities.length - myFacilities.length;
   const giveHidden = form.subjectKind === 'facility' ? hiddenFacilities : hiddenUnits;
@@ -130,7 +133,7 @@ export default function ContractPropose() {
   };
 
   const showFlatPayment =
-    (form.template === 'give' || form.template === 'trade_link' || form.template === 'build_rights')
+    (form.template === 'give' || form.template === 'trade_link' || form.template === 'build_rights' || form.template === 'build_request')
       ? form.hasPayment
       : form.loanPay === 'flat_rent';
 
@@ -149,6 +152,7 @@ export default function ContractPropose() {
               <option value="give">Sell or gift a facility/unit</option>
               <option value="loan">Loan a facility</option>
               <option value="build_rights">Let them build on my land (one build)</option>
+              <option value="build_request">Ask to build my facility on their land</option>
               {/* Offered, but disabled until one nation actually stands on the other's land —
                   `trade_link_available()`. Kept in the list rather than hidden so the requirement
                   is visible: a player who wants a link can see what to do to earn one. */}
@@ -276,10 +280,38 @@ export default function ContractPropose() {
             </p>
           )}
 
-          {/* GIVE / TRADE-LINK / BUILD-RIGHTS optional payment toggle */}
+          {/* BUILD REQUEST: the builder names its own facility, and the right covers only that one */}
+          {form.template === 'build_request' && (
+            <div>
+              <label style={LABEL} htmlFor="buildpiece">Facility to build on their land</label>
+              <select
+                style={CONTROL}
+                id="buildpiece"
+                value={form.subjectId ?? ''}
+                aria-describedby="buildpiece-hint"
+                onChange={(e) => set({ subjectId: e.target.value ? Number(e.target.value) : null })}
+              >
+                <option value="">{unbuilt.length === 0 ? 'No facility waiting to be built' : 'Select…'}</option>
+                {unbuilt.map((p) => (
+                  <option key={p.global_id} value={String(p.global_id)}>{p.facility_type} #{p.type_id}</option>
+                ))}
+              </select>
+              <p id="buildpiece-hint" style={HINT}>
+                Once they accept, you may build this facility — and only this one — once on any of their land.
+                Only facilities not yet on the board are listed.
+              </p>
+            </div>
+          )}
+
+          {/* GIVE / TRADE-LINK / BUILD-RIGHTS optional payment toggle; a build request pays the other way */}
           {(form.template === 'give' || form.template === 'trade_link' || form.template === 'build_rights') && (
             <div>
               <label style={CHECK_LABEL} htmlFor="haspay"><input id="haspay" type="checkbox" checked={form.hasPayment} onChange={(e) => set({ hasPayment: e.target.checked })} /> They pay me</label>
+            </div>
+          )}
+          {form.template === 'build_request' && (
+            <div>
+              <label style={CHECK_LABEL} htmlFor="haspay"><input id="haspay" type="checkbox" checked={form.hasPayment} onChange={(e) => set({ hasPayment: e.target.checked })} /> I pay them</label>
             </div>
           )}
 

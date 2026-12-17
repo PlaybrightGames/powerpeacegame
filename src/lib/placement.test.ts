@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isBuildable, canPlace, cellKey, buildOwnedLand } from './placement';
+import { isBuildable, canPlace, cellKey, buildOwnedLand, isCoastal, activeBuildRights } from './placement';
 import { loadPlanetMap, type PlanetMap } from './mapData';
 import { hexesInRange } from './hex';
 import type { TerrainType } from './terrain';
@@ -98,7 +98,7 @@ describe('buildOwnedLand', () => {
 
   it('lets a build-rights grant through on another nation’s land', () => {
     const cellOwner = painted({ '1,0': 'B', '2,0': 'B' });
-    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: new Set(['1,0']) });
+    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: [{ from: 'B', planetId: null, q: 1, r: 0, piece: null }] });
     expect(onOwnLand(1, 0)).toBe(true);  // granted
     expect(onOwnLand(2, 0)).toBe(false); // B's land, no grant for this cell
   });
@@ -108,9 +108,67 @@ describe('buildOwnedLand', () => {
     const onOwnLand = buildOwnedLand({
       nationId: 'A',
       cellOwner: () => 'B',
-      buildRights: new Set(['0,0']),
+      buildRights: [{ from: 'B', planetId: null, q: 0, r: 0, piece: null }],
     });
     expect(onOwnLand(0, 0)).toBe(true);
     expect(onOwnLand(0, 1)).toBe(false);
+  });
+});
+
+describe('isCoastal (founder, 2026-12-17: "coast required does mean shoreline")', () => {
+  const m = map();
+  it('is land with water beside it', () => {
+    expect(isCoastal(m, 2, 0)).toBe(true); // plain, next to the (3,0) ocean
+    expect(isCoastal(m, 0, 0)).toBe(false); // inland
+    expect(isCoastal(m, 3, 0)).toBe(false); // the water itself
+    expect(isCoastal(m, 9, 9)).toBe(false); // off the map
+  });
+
+  it('turns a coast-only piece away from an inland cell', () => {
+    expect(canPlace(0, 0, { map: m, requiresCoast: true })).toEqual({ ok: false, reason: 'not-coast' });
+    expect(canPlace(2, 0, { map: m, requiresCoast: true })).toEqual({ ok: true });
+    expect(canPlace(0, 0, { map: m })).toEqual({ ok: true });
+  });
+});
+
+// Founder, 2026-12-17: the builder asks, naming its own piece, and the right covers only that piece.
+describe('build rights by landowner, place and piece', () => {
+  const cellOwner = () => 'B';
+  const anywhere = { from: 'B', planetId: null, q: null, r: null, piece: null };
+  const forMill = { ...anywhere, piece: { kind: 'facility', id: 7 } };
+
+  it('lets a right naming no cell cover all of the landowner’s land, on any planet', () => {
+    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: [anywhere], planetId: 'p1' });
+    expect(onOwnLand(4, -2)).toBe(true);
+  });
+
+  it('only covers the landowner who granted it', () => {
+    const onOwnLand = buildOwnedLand({ nationId: 'A', cellOwner: () => 'C', buildRights: [anywhere] });
+    expect(onOwnLand(0, 0)).toBe(false);
+  });
+
+  it('lets a right locked to one piece cover that piece only', () => {
+    const with7 = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: [forMill], piece: { kind: 'facility', id: 7 } });
+    const with8 = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: [forMill], piece: { kind: 'facility', id: 8 } });
+    const unit7 = buildOwnedLand({ nationId: 'A', cellOwner, buildRights: [forMill], piece: { kind: 'unit', id: 7 } });
+    expect([with7(0, 0), with8(0, 0), unit7(0, 0)]).toEqual([true, false, false]);
+  });
+
+  it('reads the unused grants to this nation on active contracts, as has_build_rights does', () => {
+    const contracts = [{ id: 1, status: 'active' }, { id: 2, status: 'proposed' }];
+    const grant = { contract_id: 1, family: 'grant', kind: 'build_rights', from_nation: 'B', to_nation: 'A', params: {} };
+    const rights = activeBuildRights(contracts, [
+      { ...grant, subject_kind: 'facility', subject_id: 7 },
+      { ...grant, params: { planet_id: 'p1', q: 2, r: '3' } },
+      { ...grant, params: { used_by: 99 } },                 // spent
+      { ...grant, contract_id: 2 },                           // not yet accepted
+      { ...grant, to_nation: 'C' },                           // someone else's
+      { ...grant, kind: 'facility_use' },                     // not a build right
+    ], 'A');
+    expect(rights).toEqual([
+      { from: 'B', planetId: null, q: null, r: null, piece: { kind: 'facility', id: 7 } },
+      { from: 'B', planetId: 'p1', q: 2, r: 3, piece: null },
+    ]);
+    expect(activeBuildRights(contracts, [grant], null)).toEqual([]);
   });
 });

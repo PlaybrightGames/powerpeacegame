@@ -171,57 +171,10 @@ export async function fetchChangeLog(cycle: number, interval: number): Promise<R
   }
 }
 
-/**
- * One attack the nation that was hit has disputed: a `combat_exchanges` row with `is_disputed`, set
- * by `dispute_attack` (MILITARY_DESIGN.md §5.1 B4). The damage has already landed (founder, Q2,
- * 2026-12-15: "damage is done at once, but in the victims notification it can still show a dispute
- * option") — a dispute only flags the attack for the host, who remedies it with the tools in the
- * nation window (default D25: nothing reverses by itself).
- */
-export interface DisputedAttack {
-  id: number;
-  /** When the attack landed. */
-  created_at: string;
-  aggressor_nation: string | null;
-  victim_nation: string | null;
-  /** The attacking piece, as the server named it when the attack was made. */
-  aggressor_label: string | null;
-  damage: number | null;
-  /** The piece hit: at most one is set. The server clears it when that piece is destroyed. */
-  victim_unit: number | null;
-  victim_facility: number | null;
-  victim_settlement: number | null;
-  /**
-   * The victim's reason (`dispute_attack`'s `p_reason`). Absent — not null — when the row does
-   * not carry the column, so the panel never says "no reason given" about a reason it cannot see.
-   */
-  dispute_reason?: string | null;
-  /** What was hit, as the server named it at the time; outlives the piece. Absent when not recorded. */
-  victim_label?: string | null;
-}
-
-/** The newest disputes shown; older ones have been ruled on long since. */
-export const DISPUTES_SHOWN = 50;
-
-/**
- * The disputed attacks, newest first. Host-only in effect: `combat_exchanges` RLS shows a player
- * only the attacks their own nation made or took, and the host every one. Every column is read
- * (the row is a dozen small fields, nearly all drawn) so the reason and the label of what was hit
- * show whenever the server records them.
- */
-export async function fetchDisputedAttacks(): Promise<Result<DisputedAttack[]>> {
-  try {
-    const { data, error } = await supabase
-      .from('combat_exchanges')
-      .select('*')
-      .eq('is_disputed', true)
-      .order('id', { ascending: false })
-      .limit(DISPUTES_SHOWN);
-    if (error) return failure(error, 'Could not load the disputed attacks.');
-    return { ok: true, value: (data ?? []) as DisputedAttack[] };
-  } catch (err) {
-    return failure(err, 'Could not load the disputed attacks.');
-  }
+/** A piece the nation window can open on: which kind, and its id. */
+export interface PieceRef {
+  kind: AdminPieceKind;
+  global_id: number;
 }
 
 export async function dismissAlert(id: number): Promise<Result> {

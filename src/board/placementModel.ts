@@ -23,13 +23,15 @@
  *     the gate is not applied to its first piece — otherwise the very first placement on a
  *     home planet would be impossible. See {@link placeContextFor}.
  */
-import type { Facility, Planet, Settlement, Unit } from '../types';
+import type { Facility, FacilityType, Planet, Settlement, Unit } from '../types';
 import type { PlanetMap } from '../lib/mapData';
 import {
   buildOwnedLand,
   canPlace,
   cellKey,
+  type BuildRight,
   type PlaceContext,
+  type PlacingPiece,
   type PlaceResult,
 } from '../lib/placement';
 import { classifyRpcMessage, type RpcSeverity } from '../lib/rpcStatus';
@@ -51,6 +53,8 @@ export interface PlaceablePiece {
   typeKey: string | null;
   /** What the selector shows, e.g. `Truck #12`. */
   label: string;
+  /** Must stand on the shore — a facility whose type has `requires_coast` (Oxygen Condenser). */
+  requiresCoast?: boolean;
   /**
    * The Military Base a STORED, ACTIVATED unit is waiting in. Rule 2: "When placing, it MUST be
    * placed in a cell right next to the military base" — so a piece carrying this may only go on a
@@ -81,6 +85,8 @@ export interface PlaceableInput {
    * `null`/omitted keeps every row (used by tests and by the admin view of the data).
    */
   nationId?: string | null;
+  /** The facility types, for each facility's `requires_coast`. Omitted, no facility needs a shore. */
+  facilityTypes?: readonly Pick<FacilityType, 'facility_type' | 'requires_coast'>[];
 }
 
 /**
@@ -160,6 +166,9 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
     });
   }
 
+  const coastTypes = new Set(
+    (input.facilityTypes ?? []).filter((t) => t.requires_coast === true).map((t) => t.facility_type),
+  );
   for (const f of input.facilities ?? []) {
     if (!isUnplaced(f) || !ownedBy(f.owner_nation, nationId)) continue;
     const typeKey = typeof f.facility_type === 'string' ? f.facility_type : null;
@@ -169,6 +178,7 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
       globalId: f.global_id,
       typeKey,
       label: pieceLabel('facility', typeKey, f.global_id),
+      ...(typeKey && coastTypes.has(typeKey) ? { requiresCoast: true } : {}),
     });
   }
 
@@ -237,8 +247,13 @@ export interface PlaceContextInput {
    * planet has no painted set, which leaves every cell open — see {@link buildOwnedLand}.
    */
   cellOwner?: (q: number, r: number) => string | null;
-  /** Cells an active contract grants this nation build rights on, as `"q,r"` keys. */
-  buildRights?: ReadonlySet<string>;
+  /** The unused build rights this nation holds ({@link activeBuildRights}). */
+  buildRights?: readonly BuildRight[];
+  /** The planet being built on, and the piece being placed — for a right that names either. */
+  planetId?: string | null;
+  piece?: PlacingPiece | null;
+  /** The piece must stand on the shore (its facility type's `requires_coast`). */
+  requiresCoast?: boolean;
 }
 
 /**
@@ -253,14 +268,18 @@ export interface PlaceContextInput {
  */
 export function placeContextFor(input: PlaceContextInput): PlaceContext {
   const occupied = occupiedStructureCells(input.pieces);
-  if (input.frontier) return { map: input.map, occupied };
+  const requiresCoast = input.requiresCoast === true;
+  if (input.frontier) return { map: input.map, occupied, requiresCoast };
   return {
     map: input.map,
     occupied,
+    requiresCoast,
     onOwnLand: buildOwnedLand({
       nationId: input.nationId ?? '',
       cellOwner: input.cellOwner,
       buildRights: input.buildRights,
+      planetId: input.planetId,
+      piece: input.piece,
     }),
   };
 }
@@ -328,8 +347,8 @@ export interface PlacementIntentInput {
    * no painted set; every cell then reads as open, which is how the board behaves today.
    */
   cellOwner?: (q: number, r: number) => string | null;
-  /** Cells an active contract grants this nation build rights on, as `"q,r"` keys. */
-  buildRights?: ReadonlySet<string>;
+  /** The unused build rights this nation holds ({@link activeBuildRights}). */
+  buildRights?: readonly BuildRight[];
   /**
    * Game time now, in intervals: a piece whose journey has not arrived by then is on its way, on no
    * cell. Omitted, every piece on a journey is taken to be on its way.
@@ -406,6 +425,9 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     frontier: planet.is_frontier,
     cellOwner: input.cellOwner,
     buildRights: input.buildRights,
+    planetId: planet.planet_id,
+    piece: { kind: piece.kind, id: piece.globalId },
+    requiresCoast: piece.requiresCoast,
   });
   if (!verdict.ok) return { ok: false, status: refusalStatus(verdict.reason) };
 
@@ -465,6 +487,7 @@ type Refusal = Extract<PlaceResult, { ok: false }>['reason'];
 export const REFUSAL_MESSAGE: Record<Refusal, string> = {
   'off-map': 'That cell is off the edge of the planet.',
   'unbuildable-terrain': 'That ground cannot be built on — pick land, not ocean or open space.',
+  'not-coast': 'This has to be built on the shore — pick land right next to water. The moon has no shore.',
   occupied: 'Another structure already stands on that cell.',
   'not-your-land':
     'That cell belongs to another nation. You need a build-rights contract to build there.',

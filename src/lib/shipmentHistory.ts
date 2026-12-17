@@ -5,7 +5,7 @@
  * unloaded, so the `game_feed` rows it writes are the only lasting record that a delivery happened.
  *
  * Three event types land here:
- *   • `internal_shipment`  (+1) — you moved cargo inside your own nation
+ *   • `internal_shipment`   (0) — you moved cargo inside your own nation (was +1 until 20261217150000)
  *   • `external_shipment`  (+3) — you delivered to somebody else
  *   • `shipment_received`   (0) — somebody delivered to YOU (added 20261212200000)
  *

@@ -295,7 +295,7 @@ describe('checkPlacement', () => {
     const map = discMap(3, 'plain');
     const cellOwner = () => 'B';
     expect(
-      checkPlacement(1, 0, { ...base, map, cellOwner, buildRights: new Set(['1,0']) }),
+      checkPlacement(1, 0, { ...base, map, cellOwner, buildRights: [{ from: 'B', planetId: null, q: 1, r: 0, piece: null }] }),
     ).toEqual({ ok: true });
   });
 
@@ -439,6 +439,54 @@ describe('placementIntent', () => {
     it('glows nothing for a piece not from a base, or on another tile', () => {
       expect(baseCellsFor({ ...base })).toEqual([]);
       expect(baseCellsFor({ ...base, piece: fromBase({ planetId: 'p-other' }) })).toEqual([]);
+    });
+  });
+
+  // Founder, 2026-12-17: "coast required does mean shoreline" — Oxygen Condenser first.
+  describe('a facility that must be on the shore', () => {
+    const condenser = { key: 'facility:7', kind: 'facility', globalId: 7, typeKey: 'Oxygen Condenser', label: 'Oxygen Condenser #7', requiresCoast: true } as const;
+
+    it('may go on land touching water', () => {
+      const map = discMap(3, 'plain', { '2,0': 'ocean' });
+      expect(placementIntent({ ...base, map, piece: condenser, q: 1, r: 0 }).ok).toBe(true);
+    });
+
+    it('is refused inland, in words, before any call to the server', () => {
+      const intent = placementIntent({ ...base, piece: condenser, q: 1, r: 0 });
+      expect(intent.ok).toBe(false);
+      expect(intent.ok === false && intent.status.message).toMatch(/on the shore/);
+    });
+
+    it('is refused everywhere on a body with no water (the moon), frontier or not', () => {
+      const moon = planet('p-moon', 0);
+      const intent = placementIntent({ ...base, planets: [{ ...moon, is_frontier: true }], map: discMap(3, 'mountain'), piece: condenser, q: 1, r: 0 });
+      expect(intent.ok).toBe(false);
+    });
+
+    it('is marked from its facility type', () => {
+      const pieces = unplacedPieces({
+        ...EMPTY_ROWS,
+        facilities: [facility(7, 'A', {}, 'Oxygen Condenser'), facility(8, 'A', {}, 'Tier I Factory')],
+        facilityTypes: [{ facility_type: 'Oxygen Condenser', requires_coast: true }, { facility_type: 'Tier I Factory', requires_coast: false }],
+      });
+      expect(pieces.map((p) => [p.globalId, p.requiresCoast === true])).toEqual([[7, true], [8, false]]);
+    });
+  });
+
+  // The bug the founder hit (2026-12-17): the board never passed build rights, so a granted build on
+  // another nation's land was refused on click. placementIntent must use them, matched to the piece.
+  describe('on another nation’s land', () => {
+    const theirs = () => 'B';
+    const mine = { kind: 'facility' as const, key: 'facility:7', globalId: 7, typeKey: 'Mill', label: 'Mill #7' };
+    it('places the piece a build right names', () => {
+      const intent = placementIntent({ ...base, piece: mine, cellOwner: theirs,
+        buildRights: [{ from: 'B', planetId: null, q: null, r: null, piece: { kind: 'facility', id: 7 } }] });
+      expect(intent.ok).toBe(true);
+    });
+    it('refuses another piece under that right', () => {
+      const intent = placementIntent({ ...base, piece: { ...mine, key: 'facility:8', globalId: 8 }, cellOwner: theirs,
+        buildRights: [{ from: 'B', planetId: null, q: null, r: null, piece: { kind: 'facility', id: 7 } }] });
+      expect(intent.ok === false && intent.status.message).toMatch(/build-rights contract/);
     });
   });
 

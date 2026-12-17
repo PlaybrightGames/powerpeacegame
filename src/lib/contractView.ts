@@ -148,6 +148,47 @@ export function paymentTimeline(
   return cells;
 }
 
+/**
+ * Does this contract bill by the interval? Only then is "Payments by interval" — a coloured cell per
+ * interval — meaningful. An upfront, by-a-set-interval or anytime payment is ONE payment, and a strip
+ * of every interval in the term, most of them painted "paid" because nothing was owed in them, only
+ * confused players (founder, 2026-12-17). Those contracts list their payments instead
+ * ({@link oneTimePayments}).
+ */
+export function hasRecurringPayments(clauses: ClauseLike[]): boolean {
+  return clauses.some((c) => c.family === 'obligation' && c.schedule === 'per_interval');
+}
+
+/** One payment of a contract without a recurring schedule, in words. */
+export interface OneTimePayment {
+  id: number;
+  /** "B pays you 10 treasury" / "You pay A 20 Steel". */
+  text: string;
+  state: DueState;
+  /** "Paid", "Overdue", "Due by interval 16", … — the state in words, never colour alone. */
+  status: string;
+}
+
+/** The contract's payments as a list, oldest first: who pays whom what, and where each stands. */
+export function oneTimePayments(dues: ContractDue[], nationId: string | null | undefined, nowInterval: number): OneTimePayment[] {
+  return [...dues]
+    .sort((a, b) => (a.due_interval ?? Infinity) - (b.due_interval ?? Infinity) || a.id - b.id)
+    .map((d) => {
+      const what = `${d.amount ?? '?'} ${d.kind === 'pay_resource' ? (d.resource ?? 'resource') : 'treasury'}`;
+      const text = d.debtor_nation === nationId
+        ? `You pay ${d.creditor_nation} ${what}`
+        : d.creditor_nation === nationId
+          ? `${d.debtor_nation} pays you ${what}`
+          : `${d.debtor_nation} pays ${d.creditor_nation} ${what}`;
+      if (d.status === 'paid') return { id: d.id, text, state: 'paid', status: 'Paid' };
+      if (d.status === 'waived') return { id: d.id, text, state: 'waived', status: 'Forgiven' };
+      if (d.status === 'overdue') return { id: d.id, text, state: 'overdue', status: 'Overdue' };
+      if (d.due_interval == null) return { id: d.id, text, state: 'due', status: 'Due anytime' };
+      if (d.due_interval > nowInterval) return { id: d.id, text, state: 'future', status: `Due by interval ${d.due_interval}` };
+      return { id: d.id, text, state: 'due', status: 'Due now' };
+    });
+}
+
 /** How far through its term a contract is, 0–1. Open-ended contracts report 0. */
 export function termProgress(c: Contract, nowInterval: number): number {
   if (c.start_interval == null || c.end_interval == null) return 0;

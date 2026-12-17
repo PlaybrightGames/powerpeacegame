@@ -225,3 +225,46 @@ describe('ContractPropose — build rights', () => {
     expect(screen.queryByLabelText(/Cell r/)).not.toBeInTheDocument();
   });
 });
+
+// Founder, 2026-12-17: "the contract should actually come from the requesting nation, so they can
+// choose their own piece to include in the contract" — the right covers only that piece, and the
+// builder may offer to pay.
+describe('ContractPropose — asking to build on their land', () => {
+  beforeEach(() => {
+    mockUseGameData.mockReturnValue({
+      nationId: 'A',
+      facilities: [
+        { global_id: 9001, facility_type: 'Depot', type_id: 1, planet_id: 'p1' },        // already built
+        { global_id: 9002, facility_type: 'Oxygen Condenser', type_id: 2, planet_id: null },
+      ],
+      units: [],
+    });
+  });
+
+  it('offers only facilities not yet on the board, and sends a grant from them to me naming it, with my payment', async () => {
+    render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'build_request' } });
+    fireEvent.change(screen.getByLabelText('Counterparty'), { target: { value: 'B' } });
+    const picker = screen.getByLabelText('Facility to build on their land') as HTMLSelectElement;
+    expect([...picker.options].map((o) => o.textContent)).toEqual(['Select…', 'Oxygen Condenser #2']);
+    fireEvent.change(picker, { target: { value: '9002' } });
+    fireEvent.click(screen.getByLabelText(/I pay them/));
+    fireEvent.change(screen.getByLabelText(/Amount/), { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: /Send proposal/ }));
+
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('contract_propose', expect.anything()));
+    const call = rpc.mock.calls.find((c) => c[0] === 'contract_propose')!;
+    expect(call[1].p_clauses).toEqual([
+      { family: 'grant', kind: 'build_rights', from_nation: 'B', to_nation: 'A', subject_kind: 'facility', subject_id: 9002, params: {} },
+      expect.objectContaining({ kind: 'pay_treasury', from_nation: 'A', to_nation: 'B', amount: 30 }),
+    ]);
+  });
+
+  it('has no axe violations', async () => {
+    const { container } = render(<ContractPropose />);
+    await screen.findByRole('option', { name: 'B' });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'build_request' } });
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

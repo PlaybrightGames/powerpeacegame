@@ -36,5 +36,5 @@ export function usePieces(nationId: string | null, enabled: boolean, report: (s:
   return { pieces, reload };
 }
 
-/** One piece's key in a list — from a listed piece, or a reference to one (a disputed attack's). */
+/** One piece's key in a list — from a listed piece, or a reference to one. */
 export const pieceKey = (p: { kind: AdminPieceKind; global_id: number }) => `${p.kind}:${p.global_id}`;

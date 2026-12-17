@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useGameData } from '../GameContext';
 import { supabase } from '../supabaseClient';
-import { AttackNotices } from './AttackNotices';
 import { inNationPanel } from '../lib/notificationScope';
 
 // The table is `public.notifications` (lowercase) — see schema.sql. PostgREST is
@@ -155,10 +154,11 @@ export function NotificationWindow({ onClose }: { onClose: () => void }) {
         </div>
       )}
 
-      {/* One scroll area for everything, so the attacks and the messages never fight for room.
-          The attacks come first: they are where a player can still act (Dispute). */}
+      {/* ONE list, newest first, in the order things happened (founder, 2026-12-17: "always be in the
+          order they came in, not grouped by military/combat notifications"). Every hit already
+          sends its own Combat Report here, so attacks need no section of their own — the old
+          "Attacks on your pieces" block only existed to carry the Dispute button, now removed. */}
       <div style={{ overflowY: 'auto', padding: '10px' }}>
-        <AttackNotices />
         {filtered.length === 0 ? (
           <div style={{ textAlign: 'center', color: '#888', padding: '20px' }}>No new notifications</div>
         ) : (

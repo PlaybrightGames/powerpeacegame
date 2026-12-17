@@ -80,6 +80,7 @@ import { useCellPainting, type SlotInfo } from './useCellPainting';
 import { withLabels, labelKey, ownedCellsOnly, type LabelSet } from '../lib/cellLabels';
 import LinkLineLayer, { LinkHintOverlay } from './LinkLineLayer';
 import { canLink, hasLinkPartner, tradeLinkFrom, type LinkPiece } from '../lib/linking';
+import { activeBuildRights } from '../lib/placement';
 import { linkPreview, type StoredLink } from './linkLines';
 import {
   togglePick,
@@ -1970,8 +1971,8 @@ function BoardScene() {
 
 
   const placeable = useMemo(
-    () => unplacedPieces({ units, facilities: dbFacilities, settlements: dbSettlements, nationId }),
-    [units, dbFacilities, dbSettlements, nationId],
+    () => unplacedPieces({ units, facilities: dbFacilities, settlements: dbSettlements, nationId, facilityTypes }),
+    [units, dbFacilities, dbSettlements, nationId, facilityTypes],
   );
   // The selection is derived, never mirrored: once a piece is placed it leaves this list on
   // the next refetch, and a stale key simply resolves to "nothing selected".
@@ -2033,6 +2034,13 @@ function BoardScene() {
   // A cross-nation link needs an active trade_link contract between the two nations. Any such
   // contract has this nation as a party, so it is among the contracts this nation can read.
   const tradeLink = useMemo(() => tradeLinkFrom(contracts ?? [], contractClauses ?? []), [contracts, contractClauses]);
+  // The build rights this nation holds — the board must pass them to the placement check, or a
+  // build on another nation's land is refused on click and the server (which would allow it) is
+  // never asked (founder, 2026-12-17: "the contract to let someone build on your land isnt working").
+  const buildRights = useMemo(
+    () => activeBuildRights(contracts ?? [], contractClauses ?? [], nationId),
+    [contracts, contractClauses, nationId],
+  );
 
   /**
    * May these two sit in one link? Adjacency, one planet, not two settlements, and — across
@@ -2341,6 +2349,7 @@ function BoardScene() {
       pieces: liveBySlot[slot] ?? [],
       facing,
       cellOwner: cellOwnerFor(slot),
+      buildRights,
       now: gameNow(),   // who has arrived where: one piece per cell (20261216212000)
     });
     if (!intent.ok) {
@@ -2380,6 +2389,7 @@ function BoardScene() {
       pieces: liveBySlot[slot] ?? [],
       facing,
       cellOwner: cellOwnerFor(slot),
+      buildRights,
       now: gameNow(),   // who has arrived where: one piece per cell (20261216212000)
     });
     if (!intent.ok) {
@@ -3772,6 +3782,7 @@ function BoardScene() {
       pieces: liveBySlot[slot] ?? [],
       facing,
       cellOwner: cellOwnerFor(slot),
+      buildRights,
     });
     const at = pending && pending.slot === slot ? { q: pending.q, r: pending.r } : null;
     return { slot, cells, selected: at };

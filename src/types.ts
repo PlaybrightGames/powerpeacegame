@@ -352,6 +352,12 @@ export interface FacilityType {
      */
     holds_resources?: boolean;
     /**
+     * True = must stand on the SHORE: a land cell touching water (founder, 2026-12-17 — "coast
+     * required does mean shoreline", so never on the waterless moon). Checked by the board before
+     * placing (`canPlace`); the server does not check terrain.
+     */
+    requires_coast?: boolean;
+    /**
      * Health a new facility of this type starts with (Military Base 300, Launcher 30). Null = the
      * `facilities.health` column default — read it through `facilityMaxHealth()`.
      */

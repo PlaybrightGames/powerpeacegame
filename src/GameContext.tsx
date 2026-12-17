@@ -485,8 +485,9 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       supabase.from('shipments').select('*').eq('origin_nation', id),
       supabase.from('nation').select('*').eq('id', id).maybeSingle(),
       supabase.from('factory_orders').select('*').eq('nation_id', id),
-      // The attacks ON this nation, newest first and bounded: the only reader is the victim's
-      // "Attacks on your pieces" window (dispute, Q2). Every hit is a record, so unbounded this read
+      // The attacks ON this nation, newest first and bounded. Its one reader, the "Attacks on your
+      // pieces" block with its Dispute button, was removed 2026-12-17 (every hit already sends a
+      // Combat Report notification), so nothing reads this now. Every hit is a record, so unbounded this read
       // grew with every interval of a war — and it re-runs on every tick (review 2026-12-15, F8).
       supabase.from('combat_exchanges').select('*').eq('victim_nation', id)
         .order('id', { ascending: false }).limit(ATTACK_RECORDS_READ),

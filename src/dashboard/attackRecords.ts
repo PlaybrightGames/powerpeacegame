@@ -7,9 +7,8 @@
  * by `resolve_strikes`), already resolved: the damage has landed. The victim may still DISPUTE it
  * (`dispute_attack`), which only flags it for the host (D25) — nothing is undone by itself.
  *
- * The notification the server sends about an attack is a separate `notifications` row that does
- * not name the attack record, so the Dispute button sits on the record itself, listed in the same
- * window.
+ * 2026-12-17: the Dispute button and the "Attacks on your pieces" block that carried it are gone
+ * (founder). Every hit already sends its own Combat Report notification, so the window lists those.
  *
  * Pure: no React, no I/O.
  */

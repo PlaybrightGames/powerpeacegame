@@ -7,12 +7,9 @@ import { clockStalledBy } from '../lib/interval';
 import { chosenColorsFrom } from '../lib/nationPalette';
 import type { HostChange } from '../lib/adminAdjust';
 import { GameStatus } from '../dashboard/standings/GameStatus';
-import { fetchChangeLog, fetchNationOverview, type AdminPiece, type NationOverview } from './adminApi';
+import { fetchChangeLog, fetchNationOverview, type NationOverview, type PieceRef } from './adminApi';
 import { StatusLine, type AdminStatus } from './adminUi';
-import type { PieceRef } from './disputes';
-import { useDisputes } from './useDisputes';
 import { useMeasuredWidth } from './useMeasuredWidth';
-import { DisputedAttacks } from './sections/DisputedAttacks';
 import { GameSection } from './sections/GameSection';
 import { MakeChange } from './sections/MakeChange';
 import { NationWindow, type NationWindowTab } from './sections/NationWindow';
@@ -29,7 +26,7 @@ import './adminPanel.css';
  * tiles (the GameStatus component itself), the economy page's cards, inputs and pop-ups.
  *
  *   Game      — the game's run state (green playing / red paused), Advance, the clock, Make a change,
- *               alerts, what changed, disputed attacks; nations on the right
+ *               alerts, what changed; nations on the right
  *   Settings  — interval length, planet spin, restart
  *   a nation  — click its row: a window with everything about it (incl. switching it on/off)
  *
@@ -42,10 +39,7 @@ type Tab = 'interval' | 'nations' | 'game';
 /** Below this, the nations column becomes its own tab instead of a squeezed column. */
 const TWO_COLUMN_MIN_PX = 960;
 
-/** Before the disputes are read: no nation's pieces. */
-const NO_PIECES: ReadonlyMap<string, readonly AdminPiece[]> = new Map();
-
-/** The nation window that is open: which nation, and where it opens (a dispute opens the piece hit). */
+/** The nation window that is open: which nation, and where it opens. */
 interface OpenNation {
   id: string;
   tab?: NationWindowTab;
@@ -137,26 +131,12 @@ function AdminPanelContent() {
     };
   }, [isAdmin, cycle, interval, applyChanges]);
 
-  // ── Disputed attacks (founder, Q2: damage lands at once; the victim may dispute it) ──
-  // Re-read when a host alert arrives (a dispute alerts the host) — keyed on the alerts' ids, so a
-  // refetch that brings nothing new does not re-read them.
-  const alertKey = useMemo(
-    () =>
-      notifications
-        .filter((n) => n.is_admin === true)
-        .map((n) => n.id)
-        .join(','),
-    [notifications],
-  );
-  const { view: disputes, error: disputesError, reload: reloadDisputes } = useDisputes(isAdmin === true, alertKey);
+  // The host's "Disputed attacks" list is gone with the players' Dispute button (founder, 2026-12-17).
 
-  /**
-   * After any change: nations (treasury, points, playing, colour), the log, the game's data, and the
-   * disputes (a piece hit may just have had its health put back).
-   */
+  /** After any change: nations (treasury, points, playing, colour), the log, and the game's data. */
   const afterChange = useCallback(async () => {
-    await Promise.all([reloadNations(), reloadChanges(), refresh(), reloadDisputes()]);
-  }, [reloadNations, reloadChanges, refresh, reloadDisputes]);
+    await Promise.all([reloadNations(), reloadChanges(), refresh()]);
+  }, [reloadNations, reloadChanges, refresh]);
 
   /** Open a nation's window, remembering where focus was so closing it puts the host back there. */
   const openNationWindow = useCallback((next: OpenNation) => {
@@ -309,14 +289,6 @@ function AdminPanelContent() {
                   onChanged={afterChange}
                 />
                 <RunSheet alerts={alerts} changes={changes} changesError={changesError} report={report} onDismissed={refresh} />
-                <DisputedAttacks
-                  disputes={disputes?.disputes ?? null}
-                  piecesByNation={disputes?.piecesByNation ?? NO_PIECES}
-                  error={disputesError}
-                  onOpenNation={(nationId, piece) =>
-                    openNationWindow(piece ? { id: nationId, tab: 'pieces', piece } : { id: nationId })
-                  }
-                />
               </>
             )}
 

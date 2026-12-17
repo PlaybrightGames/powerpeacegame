@@ -195,9 +195,12 @@ export function bakePlanetField(params: FieldBakeParams, sampler: HeightColorSam
   if (!Number.isInteger(res) || res < 2) throw new Error(`bakePlanetField: bad resolution ${res}`);
   if (!(radius > 0)) throw new Error(`bakePlanetField: bad worldRadius ${radius}`);
 
-  const oceanIndex = TERRAIN_TYPES.indexOf('ocean');
+  // A point the ray misses is OFF the planet: 'space', not 'ocean'. It used to be ocean, which gave
+  // the waterless Moon Zy four "water" cells at the corners of its hex grid, where the grid reaches
+  // past the round edge of the art (founder, 2026-12-17: "did we put that water there?").
+  const offPlanetIndex = TERRAIN_TYPES.indexOf('space');
   const raw = new Array<number>(res * res).fill(Number.NaN);
-  const types = new Array<number>(res * res).fill(oceanIndex);
+  const types = new Array<number>(res * res).fill(offPlanetIndex);
   let min = Infinity;
 
   for (let row = 0; row < res; row++) {
