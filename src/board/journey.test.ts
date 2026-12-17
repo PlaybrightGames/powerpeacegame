@@ -41,6 +41,8 @@ describe('journeyOf', () => {
       // A trip that sets off from the ground and lands on it: both ramps drawn.
       fromAir: false,
       toAir: false,
+      // ...from the ground: none of its cruise yet (no exact points, no flight cruise).
+      fromLift: 0,
     });
   });
 

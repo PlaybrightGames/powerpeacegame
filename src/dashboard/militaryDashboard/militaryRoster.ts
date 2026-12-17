@@ -27,6 +27,7 @@ import {
   unitState,
   type AttachCheck,
   type AttachContext,
+  type UnitStateFields,
 } from '../../lib/militaryState';
 
 /** The unit type that converts into Troops (rule 10, default D9). A game-rule identifier. */
@@ -396,4 +397,41 @@ export async function storeEach(
 export function groupNeedsActivation(u: Pick<Unit, 'unit_type' | 'group_size'>): string {
   const these = (u.group_size ?? 1) > 1 ? `these ${u.unit_type}` : `this ${u.unit_type}`;
   return `To combine or split, activate ${these} in the base first.`;
+}
+
+// ── A base's own card on the board (founder, 2026-12-16) ────────────────────────────────────────
+// "clicking on the military base on the board should show what its holding and allow you to
+// activate/deactivate right from there".
+
+/** How many pieces a base holds, and how many of them are dormant or activated. */
+export interface StoredCounts {
+  total: number;
+  dormant: number;
+  active: number;
+}
+
+/**
+ * Count a base's stored pieces. A group (Troops ×4) is ONE piece here — it is one row, moves and is
+ * activated as one — its size is shown on its own line.
+ */
+export function storedCounts(stored: readonly UnitStateFields[]): StoredCounts {
+  let dormant = 0;
+  let active = 0;
+  for (const u of stored) {
+    const state = unitState(u);
+    if (state === 'stored_dormant') dormant += 1;
+    else if (state === 'stored_active') active += 1;
+  }
+  return { total: dormant + active, dormant, active };
+}
+
+/** "4 stored: 3 dormant, 1 active", or "Nothing stored here." */
+export function storedCountsText(c: StoredCounts): string {
+  if (c.total === 0) return 'Nothing stored here.';
+  return `${c.total} stored: ${c.dormant} dormant, ${c.active} active`;
+}
+
+/** The pieces stored in ONE base, oldest first (empty for a base that holds nothing). */
+export function storedInBase(units: readonly Unit[], facilities: readonly Facility[], baseId: number): Unit[] {
+  return groupStoredByBase(units, facilities).find((g) => g.baseId === baseId)?.stored ?? [];
 }

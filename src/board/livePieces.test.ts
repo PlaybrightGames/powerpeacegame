@@ -325,6 +325,18 @@ describe('facing', () => {
     expect(pieces).toHaveLength(1);
     expect(pieces[0].facing).toBe(180);
   });
+
+  it('a unit keeps any whole degree it points at (20261216211000); a structure still only a quarter turn', () => {
+    const pieces = boardPieces(
+      [
+        { kind: 'unit', id: 1, nation: 'A', type_key: 'Troops', planet_id: 'p-test', q: 0, r: 0, layer: 0, facing: 300 },
+        { kind: 'unit', id: 2, nation: 'A', type_key: 'Troops', planet_id: 'p-test', q: 1, r: 0, layer: 0, facing: '37' },
+        { kind: 'facility', id: 3, nation: 'A', type_key: 'Mine', planet_id: 'p-test', q: 2, r: 0, layer: 0, facing: 37 },
+      ],
+      [planet('p-test', 0)],
+    );
+    expect(pieces.map((p) => p.facing)).toEqual([300, 37, 0]);
+  });
 });
 
 // ── Military: riders, and units that are off the board (MILITARY_DESIGN §1, rule 12) ──────────

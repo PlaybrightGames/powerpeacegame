@@ -29,6 +29,8 @@ import { BiomePlanet } from './BiomePlanet';
 import { ArtPlanet } from './ArtPlanet';
 import { FittedModel } from './FittedModel';
 import { PiecePreview } from './PiecePreview';
+import { FacingGroup } from './FacingGroup';
+import { TURN_RATE_RAD_PER_S, turnToward } from '../lib/facing';
 import {
   beginPlacement,
   movePlacement,
@@ -40,6 +42,8 @@ import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, type AdminVerb } from './admi
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
 import { groupBadge } from '../lib/unitGroups';
 import { GroupBadge } from './GroupBadge';
+import { CrowdOverflowBadge, CrowdSpot } from './CrowdSpot';
+import { boardCrowds } from './pieceCrowds';
 import { BAKED_SLOTS, useBakedPlanets } from './bakedPlanets';
 import {
   stressRows,
@@ -48,7 +52,7 @@ import {
   STRESS_MIX,
   STRESS_MIX_HEAVY,
 } from './stressRows';
-import { planetCenter, planetLocalToWorld, DEFAULT_GEOMETRY, type BoardGeometry } from '../lib/boardGeometry';
+import { planetCenter, planetLocalToWorld, planetPointToWorld, DEFAULT_GEOMETRY, type BoardGeometry } from '../lib/boardGeometry';
 import { PLANET_WORLD_RADIUS, DEFAULT_HEX_CELL_SIZE, planetLayout } from '../lib/planetPresets';
 import { type GeneratedPlanet } from '../lib/generatePlanet';
 import { axialToWorld, worldToAxial, type Axial } from '../lib/hex';
@@ -100,6 +104,8 @@ import {
 } from '../lib/linkTransfer';
 import { LinkTransferPanel } from './LinkTransferPanel';
 import { PieceInspector, type InspectorAction } from './PieceInspector';
+import { BaseStoredSection } from './BaseStoredSection';
+import { MILITARY_BASE_TYPE } from '../lib/militaryState';
 import { toggleFacility } from '../dashboard/economyDashboard/facilityToggle';
 import { pieceReport } from './pieceReport';
 import {
@@ -122,6 +128,7 @@ import {
   flightStepReached,
   cruiseLift,
   startsAirborne,
+  stepPoint,
   liftEnds,
   drawnCell,
   drawnIndex,
@@ -248,6 +255,17 @@ function cellPos(planet: GeneratedPlanet, q: number, r: number): [number, number
   return [w.x, planet.field.get(q, r), w.z];
 }
 
+/**
+ * Where a standing piece is drawn on its tile: its cell's centre — or, for a unit PAUSED mid-journey,
+ * the exact point it was paused at (`LivePiece.point`, 20261216210000), on the ground there just as
+ * a moving piece is drawn, so pausing it does not move it at all.
+ */
+function restPos(planet: GeneratedPlanet, piece: { q: number; r: number; point?: { x: number; z: number } }): [number, number, number] {
+  if (!piece.point) return cellPos(planet, piece.q, piece.r);
+  const { x, z } = piece.point;
+  return [x, planet.sampleElevation(x, z) + CARGO_CLEARANCE, z];
+}
+
 // ── Live layer (real database rows) ──────────────────────────────────────────
 
 /**
@@ -265,6 +283,9 @@ function cellPos(planet: GeneratedPlanet, q: number, r: number): [number, number
  * clear of a soldier or a fighter. The badge keeps one size on screen at any zoom.
  */
 const GROUP_BADGE_LIFT = TALLEST_PIECE_WORLD_HEIGHT * 0.4;
+
+/** How high a crowded cell's "+N" floats: above the "×N" of a group drawn at the cell's centre. */
+const CROWD_BADGE_LIFT = TALLEST_PIECE_WORLD_HEIGHT * 0.65;
 
 /**
  * One REAL piece from the database, drawn as the pack's art at its planet-local hex cell.
@@ -346,7 +367,8 @@ function LivePieceMarker({
           for a few seconds"): the whole piece is drawn red until its flash ends (`hitFlash.ts`).
           Keyed on it, so the red copy is dropped and the art drawn afresh when the flash ends — a
           tint recolours a CLONE of the materials and cannot be taken back off in place. */}
-      <group rotation={[0, facingRotationY(piece.facing), 0]}>
+      {/* TURNS to a new facing (a unit that fired, or stopped) rather than snapping — FacingGroup. */}
+      <FacingGroup yaw={facingRotationY(piece.facing)}>
         {piece.hit ? (
           <FittedModel key="hit" assetRef={artRef} manifest={manifest} scale={PIECE_WORLD_SCALE} tint={HIT_RED} />
         ) : (
@@ -359,7 +381,7 @@ function LivePieceMarker({
             resourceColor={resourceColor}
           />
         )}
-      </group>
+      </FacingGroup>
       {/* A GROUP of Troops or Space Fighters is one piece with a "×N" badge (founder, 2026-12-16 —
           R2-7). Drawn in the scene, not as DOM over the canvas, and it takes no clicks: the piece's
           card and every list already name it "Troops #3 ×4". */}
@@ -471,15 +493,30 @@ function MovingPiece({
   gameNow: () => number;
 }) {
   const ref = useRef<Group>(null);
-  const pts = useMemo(() => journey.cells.map((c) => cellPos(planet, c.q, c.r)), [planet, journey.cells]);
+  // A step at an exact point (set off from where it was paused) is drawn from there; y is unused.
+  const pts = useMemo(
+    () =>
+      journey.cells.map((c, i): [number, number, number] => {
+        const p = journey.points?.[i];
+        return p ? [p.x, 0, p.z] : cellPos(planet, c.q, c.r);
+      }),
+    [planet, journey.cells, journey.points],
+  );
+  // The heading is THIS group's (along the road); the marker inside draws at 0 so the stored facing
+  // is not added on top of it. Until the first leg it shows the stored facing; once arrived it keeps
+  // the heading it came in on — the facing the server stores for it (20261216211000).
+  const travelling = useMemo(() => ({ ...piece, facing: 0 }), [piece]);
+  const reduced = usePrefersReducedMotion();
+  const turned = useRef(false);
 
-  useFrame(() => {
+  useFrame((_, delta) => {
     const g = ref.current;
     if (!g) return;
     const drawn = localDrawnAt(journey, { q: piece.q, r: piece.r }, gameNow());
     if (!drawn.segment || pts.length < 2) {
       const p = cellPos(planet, drawn.cell.q, drawn.cell.r);
       g.position.set(p[0], p[1], p[2]);
+      if (!turned.current) g.rotation.y = facingRotationY(piece.facing);
       return;
     }
     const a = pts[Math.min(drawn.segment.index, pts.length - 1)];
@@ -493,19 +530,28 @@ function MovingPiece({
     // A flight RESUMED after a pause sets off already in the air, so it must not climb away from
     // the ground again — it was never on it (founder, 2026-11-30).
     const lift = isFlying(domain)
-      ? cruiseLift(drawn.progress, AIR_CRUISE_ALTITUDE, undefined, {
+      ? cruiseLift(drawn.progress, journey.flightCruise ? FLIGHT_ALTITUDE : AIR_CRUISE_ALTITUDE, undefined, {
           climb: !journey.fromAir,
           descend: !journey.toAir,
+          // Held part-way up its climb, it carries on climbing from there (20261216210000).
+          from: journey.fromLift,
         })
       : 0;
     g.position.set(x, planet.sampleElevation(x, z) + CARGO_CLEARANCE + lift, z);
-    if (b !== a) g.rotation.y = Math.atan2(b[0] - a[0], b[2] - a[2]);
+    if (b !== a) {
+      // Faces along the step it is on, turning (not snapping) at each cell — the first leg snaps.
+      const heading = Math.atan2(b[0] - a[0], b[2] - a[2]);
+      g.rotation.y = turned.current
+        ? turnToward(g.rotation.y, heading, reduced ? Infinity : TURN_RATE_RAD_PER_S * delta)
+        : heading;
+      turned.current = true;
+    }
   });
 
   return (
     <group ref={ref}>
       <LivePieceMarker
-        piece={piece}
+        piece={travelling}
         pos={[0, 0, 0]}
         manifest={manifest}
         onPick={onPick && ((clicks: number) => onPick(drawnCell(journey, { q: piece.q, r: piece.r }, gameNow()), clicks))}
@@ -574,9 +620,11 @@ function FlightPiece({
     g.position.set(p[0], p[1], p[2]);
     if (at.heading !== null) g.rotation.y = at.heading;
   });
+  // The heading is this WORLD-space group's; the stored facing is planet-local and must not be added.
+  const travelling = useMemo(() => ({ ...piece, facing: 0 }), [piece]);
   return (
     <group ref={ref}>
-      <LivePieceMarker piece={piece} pos={[0, 0, 0]} manifest={manifest} onPick={onPick} />
+      <LivePieceMarker piece={travelling} pos={[0, 0, 0]} manifest={manifest} onPick={onPick} />
     </group>
   );
 }
@@ -777,6 +825,18 @@ function Tile({
   const groupRef = useRef<Group>(null);
   const profile = tile.slot === MOON_SLOT ? 'lunar' : 'terran';
 
+  // Troops and Tanks SHARING a cell fan out round it, not on top of each other (founder, 2026-12-16;
+  // `cellCrowd.ts`). Ghosts are laid out with the living, so a ghost stays where its piece stood.
+  const crowds = useMemo(() => boardCrowds([...live, ...(hitGhosts ?? [])]), [live, hitGhosts]);
+  /** A piece's spot in its crowd (x, y, z from its cell centre) — y keeps it on the ground there. Null = centred. */
+  const crowdOffset = (piece: LivePiece): [number, number, number] | null => {
+    const o = crowds.offsets.get(piece.key);
+    if (!o || (o[0] === 0 && o[1] === 0)) return null;
+    const [cx, , cz] = cellPos(planet, piece.q, piece.r);
+    const dy = planet.sampleElevation(cx + o[0], cz + o[1]) - planet.sampleElevation(cx, cz);
+    return [o[0], dy, o[1]];
+  };
+
   useFrame((_, delta) => {
     const group = groupRef.current;
     if (!group) return;
@@ -829,10 +889,15 @@ function Tile({
         )}
         {/* The LIVE layer: real DB rows at their stored cells. Cells outside this
             planet's generated disc are skipped rather than drawn floating in space. */}
+        {/* Each is wrapped in its CROWD SPOT (keyed by the piece, around both drawings): Troops and
+            Tanks sharing a cell fan out and ease in and out of their spots; past six, the rest are
+            counted in the cell's "+N". Every other piece's spot is its cell's centre, as always
+            (founder, 2026-12-16; `cellCrowd.ts`). */}
         {live.map((piece) =>
           // A unit on a FLIGHT is drawn in world space (FlightPiece), not on this spinning tile.
-          !piece.crossJourney && map.tileAt(piece.q, piece.r) ? (
-            piece.journey ? (
+          !piece.crossJourney && map.tileAt(piece.q, piece.r) && !crowds.hidden.has(piece.key) ? (
+            <CrowdSpot key={piece.key} offset={crowdOffset(piece)} reducedMotion={reducedMotion}>
+            {piece.journey ? (
               <MovingPiece
                 key={piece.key}
                 piece={piece}
@@ -847,18 +912,20 @@ function Tile({
               <LivePieceMarker
                 key={piece.key}
                 piece={piece}
-                pos={hovering(cellPos(planet, piece.q, piece.r), piece.hover)}
+                pos={hovering(restPos(planet, piece), piece.hover)}
                 manifest={manifest}
                 onPick={(clicks) => onCellClick(tile.slot, piece.q, piece.r, clicks, { kind: piece.kind, id: piece.globalId })}
               />
-            )
+            )}
+            </CrowdSpot>
           ) : null,
         )}
         {/* Just destroyed (R2-9): red, where each was drawn when it was hit — the same drawing as a
-            live piece, its clock held at that moment. Not clickable: the piece is gone. */}
+            live piece, its clock held at that moment, in the same crowd spot. Not clickable: the piece is gone. */}
         {(hitGhosts ?? []).map((piece) =>
-          !piece.crossJourney && map.tileAt(piece.q, piece.r) ? (
-            piece.journey ? (
+          !piece.crossJourney && map.tileAt(piece.q, piece.r) && !crowds.hidden.has(piece.key) ? (
+            <CrowdSpot key={`ghost:${piece.key}`} offset={crowdOffset(piece)} reducedMotion={reducedMotion}>
+            {piece.journey ? (
               <MovingPiece
                 key={`ghost:${piece.key}`}
                 piece={piece}
@@ -872,10 +939,21 @@ function Tile({
               <LivePieceMarker
                 key={`ghost:${piece.key}`}
                 piece={piece}
-                pos={hovering(cellPos(planet, piece.q, piece.r), piece.hover)}
+                pos={hovering(restPos(planet, piece), piece.hover)}
                 manifest={manifest}
               />
-            )
+            )}
+            </CrowdSpot>
+          ) : null,
+        )}
+        {/* "+N": more than six Troops/Tanks on one cell — the rest are counted, not drawn (`cellCrowd.ts`). */}
+        {crowds.overflow.map((o) =>
+          map.tileAt(o.at.q, o.at.r) ? (
+            <CrowdOverflowBadge
+              key={`crowd:${o.cell}`}
+              count={o.count}
+              position={hovering(cellPos(planet, o.at.q, o.at.r), CROWD_BADGE_LIFT)}
+            />
           ) : null,
         )}
         {routePreview.length > 0 && (
@@ -1622,14 +1700,20 @@ function BoardScene() {
     );
 
   /** World position of a route step at a given game time — a planet step turns with its planet. */
-  const worldPointAt = (step: { p: string | null; q: number; r: number }, gameTimeValue: number): [number, number, number] => {
+  const worldPointAt = (step: FlightStep, gameTimeValue: number): [number, number, number] => {
+    // A step at an exact point — a flight carrying on from where it was paused — is there, not at
+    // its cell's centre (20261216210000).
+    const point = stepPoint(step);
     if (step.p === null) {
-      const w = travelGrid.toWorld({ q: step.q, r: step.r });
+      const w = point ?? travelGrid.toWorld({ q: step.q, r: step.r });
       return [w.x, SPACE_ALTITUDE, w.z];
     }
     const slot = slotOfPlanet.get(step.p);
     if (slot === undefined || !planets[slot]) return [0, 0, 0];
-    const w = planetLocalToWorld({ q: step.q, r: step.r }, slot, angleAtGame(slot, gameTimeValue), planetLayout(CELL), DEFAULT_GEOMETRY);
+    const angle = angleAtGame(slot, gameTimeValue);
+    const w = point
+      ? planetPointToWorld(point, slot, angle, DEFAULT_GEOMETRY)
+      : planetLocalToWorld({ q: step.q, r: step.r }, slot, angle, planetLayout(CELL), DEFAULT_GEOMETRY);
     return [w.x, planets[slot].field.get(step.q, step.r) || 0, w.z];
   };
 
@@ -2193,6 +2277,7 @@ function BoardScene() {
       pieces: liveBySlot[slot] ?? [],
       facing,
       cellOwner: cellOwnerFor(slot),
+      now: gameNow(),   // who has arrived where: one piece per cell (20261216212000)
     });
     if (!intent.ok) {
       setStatus(intent.status);
@@ -2231,6 +2316,7 @@ function BoardScene() {
       pieces: liveBySlot[slot] ?? [],
       facing,
       cellOwner: cellOwnerFor(slot),
+      now: gameNow(),   // who has arrived where: one piece per cell (20261216212000)
     });
     if (!intent.ok) {
       setStatus(intent.status);
@@ -2306,13 +2392,13 @@ function BoardScene() {
     const carrier = boardRows.find((b) => b.kind === 'unit' && b.id === shipCarrierId);
     if (!carrier || carrier.q === null || carrier.r === null) return null;
     return routeOffer({
-      shipment: { key: 'new', shipmentId: -1, unitId: shipCarrierId, unitType: null,
+      shipment: { key: 'new', shipmentId: -1, unitId: shipCarrierId, unitType: carrier.type_key,
                   phase: 'held', cargoLabel: '', destination: null, route: null, departedAt: null },
       nationId, origin: { planetId: carrier.planet_id, q: carrier.q, r: carrier.r },
       slot: slot ?? -1, q, r, inSpace: slot === null, planets: dbPlanets,
       map: slot === null ? null : maps[slot] ?? null, domain: domainFor(carrier.type_key), tuning: DEFAULT_TUNING,
       pieces: boardRows, speed: speedFor(carrier.type_key), intervalMs: clock.intervalMs,
-      cross: crossFor(carrier.type_key), airborne: airborneNow(carrier, gameNow()),
+      cross: crossFor(carrier.type_key), airborne: airborneNow(carrier, gameNow()), now: gameNow(),
     });
   };
 
@@ -2371,7 +2457,7 @@ function BoardScene() {
       nationId, origin: from, slot: slot ?? -1, q, r, inSpace: slot === null, planets: dbPlanets,
       map: slot === null ? null : maps[slot] ?? null, domain: domainFor(unit.type_key), tuning: DEFAULT_TUNING,
       pieces: boardRows, speed: speedFor(unit.type_key), intervalMs: clock.intervalMs,
-      cross: crossFor(unit.type_key), airborne: airborneNow(unit, gameNow()),
+      cross: crossFor(unit.type_key), airborne: airborneNow(unit, gameNow()), now: gameNow(),
     });
   };
 
@@ -3343,6 +3429,20 @@ function BoardScene() {
   // A paused game offers NOTHING to do. The card still names the piece and reports what it holds —
   // looking is the whole point of a pause — but every verb is withheld rather than offered and
   // refused (founder, 2026-11-29). The server refuses them too, whatever the board shows.
+  /**
+   * "Place outside" on a base's card: hand the stored, activated unit to the ordinary place-and-
+   * confirm flow. Its `PlaceablePiece.base` already limits it to cells touching the base (rule 2),
+   * which glow (`baseGlow`); nothing is written until the player confirms.
+   */
+  const placeStoredUnit = (u: { global_id: number }) => {
+    resetShip(); // one flow at a time — this also puts the board back in 'place' mode
+    setPending(null);
+    setStatus(null);
+    setSelectedKey(`unit:${u.global_id}`);
+    if (settings.placementCollapsed) updateSettings({ placementCollapsed: false });
+    setActionStatus({ tone: 'notice', message: 'Click a glowing cell next to the base, then confirm in the placement panel.' });
+  };
+
   const inspectorActions: InspectorAction[] = [];
   if (paused) {
     // deliberately empty
@@ -3473,8 +3573,9 @@ function BoardScene() {
     }
 
     // In EVERY mode a click on a piece names it, on top of whatever the mode does with the click;
-    // a click on empty ground closes the card.
-    const hit = pieceAt(slot, q, r);
+    // a click on empty ground closes the card. A click on a piece's MODEL names THAT piece — on a
+    // crowded cell (`cellCrowd.ts`) the cell alone cannot say which of its pieces was meant.
+    const hit = (picked && boardRows.find((b) => b.kind === picked.kind && b.id === picked.id)) || pieceAt(slot, q, r);
     // While PICKING, a click on bare ground must not close the card: it carries Confirm and Cancel,
     // and closing it would strand a half-made selection with no way to finish or abandon it. A
     // military picker keeps the card too: a bare cell is often exactly what is being chosen — and so
@@ -3768,7 +3869,7 @@ function BoardScene() {
           <LivePieceMarker
             key={p.key}
             piece={p}
-            pos={hovering(worldPointOf({ p: null, q: p.q, r: p.r }), p.hover)}
+            pos={hovering(worldPointOf({ p: null, q: p.q, r: p.r, ...p.point }), p.hover)}
             manifest={manifest}
             onPick={() => pickPiece(p)}
           />
@@ -3777,7 +3878,7 @@ function BoardScene() {
           <LivePieceMarker
             key={`ghost:${p.key}`}
             piece={p}
-            pos={hovering(worldPointOf({ p: null, q: p.q, r: p.r }), p.hover)}
+            pos={hovering(worldPointOf({ p: null, q: p.q, r: p.r, ...p.point }), p.hover)}
             manifest={manifest}
           />
         ))}
@@ -3869,7 +3970,23 @@ function BoardScene() {
         actions={inspectorActions}
         actionStatus={actionStatus}
         busy={acting}
-      />
+      >
+        {/* Your own Military Base lists what it holds (founder, 2026-12-16). A rival's never does:
+            the list reads your own `units` rows only, which RLS limits to your nation anyway. */}
+        {inspectedRow &&
+          nationId &&
+          inspectedRow.nation === nationId &&
+          inspectedRow.kind === 'facility' &&
+          inspectedRow.type_key === MILITARY_BASE_TYPE &&
+          mode !== 'link' && (
+            <BaseStoredSection
+              baseId={inspectedRow.id}
+              paused={paused}
+              canPlace={(unitId) => placeable.some((p) => p.key === `unit:${unitId}`)}
+              onPlaceOutside={placeStoredUnit}
+            />
+          )}
+      </PieceInspector>
       <SettingsMenu
         settings={settings}
         onChange={updateSettings}

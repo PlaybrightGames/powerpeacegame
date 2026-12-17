@@ -32,14 +32,17 @@ import type { AssetCategory } from '../lib/assetResolver';
 import type { LoadoutRider } from '../lib/loadouts';
 import { ridersOn, unitState } from '../lib/militaryState';
 import { groupSizeOf } from '../lib/unitGroups';
+import { unitFacingOf } from '../lib/facing';
 import { SLOT_COUNT } from '../lib/boardGeometry';
 import { PLACEHOLDER_TILE_COLOR } from '../lib/boardLayout';
 import { nationColors } from '../styleConstants';
 import {
   crossJourneyOf,
+  heldPoint,
   heldRoute,
   journeyOf,
   leavesPlanet,
+  liftFrom,
   startsAirborne,
   type CrossJourney,
   type FlightStep,
@@ -92,8 +95,17 @@ export interface LivePiece {
    * mid-air waypoint it stopped at (`FlightStep.a`), so resuming it carries straight on from the
    * height it is already at instead of sinking to the ground and climbing back (founder,
    * 2026-11-30).
+   *
+   * Since 20261216210000 it hovers at the very height it was paused at: the share of its cruise it
+   * had climbed to (`FlightStep.h`), at a flight's cruise when it was held from one (`fl`).
    */
   hover?: number;
+  /**
+   * The EXACT point it is drawn at, in its own frame (the planet's local hex plane, or open space) —
+   * a unit paused mid-journey stays exactly where it was, not at its cell's centre
+   * (`pause_journey`, 20261216210000). Absent: at its cell's centre.
+   */
+  point?: { x: number; z: number };
   /**
    * The quarter-turn this piece is drawn at, in DEGREES (0/90/180/270), in the PLANET-LOCAL frame
    * — so it turns with the planet's spin rather than against it. Structures only; a unit is always
@@ -161,7 +173,8 @@ export interface BoardPieceRow {
    */
   type_id?: number | null;
   /**
-   * Quarter-turn in degrees for a structure, 0 for a unit. Optional, and read through
+   * Quarter-turn in degrees for a structure; any whole degree 0..359 for a unit (where it last
+   * stopped or fired, 20261216211000 — read through `unitFacingOf`). Optional, and read through
    * {@link facingOf}, so the board keeps working against a database where
    * `20261211100000_structure_facing.sql` has not been applied yet — those rows simply draw at 0.
    */
@@ -471,7 +484,9 @@ export function boardPieces(
     // PAUSED in mid-air: a held route (no clock) whose first step is a mid-air waypoint. It hovers
     // at the cruise of the trip it is holding — its own planet's, or the deeper one between planets.
     const held = kind === 'unit' && !journey && !crossJourney ? heldRoute(row) : null;
-    const hover = held && startsAirborne(held) ? (leavesPlanet(held) ? FLIGHT_ALTITUDE : AIR_CRUISE_ALTITUDE) : 0;
+    const cruise = held && (held[0].fl === true || leavesPlanet(held)) ? FLIGHT_ALTITUDE : AIR_CRUISE_ALTITUDE;
+    const hover = held && startsAirborne(held) ? cruise * liftFrom(held) : 0;
+    const point = held ? heldPoint(row, { planetId: at.planetId, q: at.q, r: at.r }) : null;
     const riders = kind === 'settlement' ? [] : ridersOf(row.riders);
     // A group of Troops or Space Fighters is one piece with a "×N" badge (R2-7).
     const size = kind === 'unit' ? groupSizeOf(row) : 1;
@@ -481,12 +496,15 @@ export function boardPieces(
       globalId: row.id,
       ...at,
       layer: layerOf(row.layer),
-      facing: facingOf(row.facing),
+      // A unit points any whole degree (where it last stopped or fired, 20261216211000); a structure
+      // stands at a quarter turn.
+      facing: kind === 'unit' ? unitFacingOf(row.facing) : facingOf(row.facing),
       nationId: typeKeyOf(row.nation),
       typeKey: typeKeyOf(row.type_key),
       ...(journey ? { journey } : {}),
       ...(crossJourney ? { crossJourney } : {}),
       ...(hover > 0 ? { hover } : {}),
+      ...(point ? { point } : {}),
       ...(riders.length > 0 ? { riders } : {}),
       ...(size > 1 ? { groupSize: size } : {}),
     });

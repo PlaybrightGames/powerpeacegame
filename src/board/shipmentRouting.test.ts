@@ -205,7 +205,12 @@ describe('routeOffer — open space, between the planets (founder, 2026-09-11)',
     const parked = carrier({ id: 77, type_key: 'Transport', planet_id: null, q: spot.q, r: spot.r });
     const taken = routeOffer({ ...base, shipment: held(), inSpace: true, q: spot.q, r: spot.r, cross: cross(), pieces: [parked] });
     expect(taken.ok).toBe(false);
-    if (!taken.ok) expect(taken.status.message).toMatch(/another craft/i);
+    // One piece per cell of open space (20261216212000), in route_unit's sentence.
+    if (!taken.ok) {
+      expect(taken.status.message).toBe(
+        'A Transport is already on that cell of open space. Only one piece can hold a cell of open space.',
+      );
+    }
 
     const same = routeOffer({
       ...base, shipment: held(), origin: { planetId: null, q: spot.q, r: spot.r },

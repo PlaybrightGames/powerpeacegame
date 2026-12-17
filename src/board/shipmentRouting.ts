@@ -37,6 +37,7 @@ import type { Domain } from '../lib/terrain';
 import type { Planet } from '../types';
 import type { Axial } from '../lib/hex';
 import { pathCumulativeCosts } from '../lib/pathfinding';
+import { routeEndRefusal } from '../lib/cellOccupancy';
 
 /** A cell on a specific planet. `planetId` null means the between-planets travel grid. */
 export interface RouteCell {
@@ -427,6 +428,11 @@ export interface RouteOfferInput {
   /** Everything on the board, so structures in the way can block the route. */
   pieces?: readonly BoardPieceRow[];
   /**
+   * Game time now, in intervals — which pieces have arrived where they were going, for the
+   * one-piece-per-cell rule. Omitted, every piece on a journey is taken to be on its way.
+   */
+  now?: number;
+  /**
    * What lets a unit cross BETWEEN planets. Only air units whose `unit_types.can_leave_planet` is
    * true may; `ctx` is the world a flight is measured in (every planet's map, slot and live angle).
    * Absent: the unit stays on its planet.
@@ -531,6 +537,7 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
     let best: { cell: Axial; score: number } | null = null;
     for (const n of around) {
       if (!map.tileAt(n.q, n.r) || blocked.has(`${n.q},${n.r}`)) continue;
+      if (endRefusal(input, planet.planet_id, n.q, n.r)) continue;   // one piece per cell (20261216212000)
       const [cheapest] = routeOptions(map, { q: origin.q, r: origin.r }, n, domain, tuning, {
         count: 1,
         path: pathOpts,
@@ -545,6 +552,8 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
 
   const refusal = restRefusal(domain, map, goal.q, goal.r, tuning);
   if (refusal) return notice(refusal);
+  const taken = endRefusal(input, planet.planet_id, goal.q, goal.r);
+  if (taken) return notice(taken);
 
   const destination: RouteCell = { planetId: planet.planet_id, q: goal.q, r: goal.r };
 
@@ -637,6 +646,21 @@ function occupiedCells(input: RouteOfferInput, origin: RouteCell): (id: string, 
     const k = `${id}:${q},${r}`;
     return k !== fromKey && solid.has(k);
   };
+}
+
+/**
+ * Why the travelling unit cannot END its journey on a cell — one piece per cell, Troops and Tanks
+ * excepted (founder, 2026-12-16) — in `route_unit`'s sentence; null when it can.
+ */
+function endRefusal(input: RouteOfferInput, planetId: string | null, q: number, r: number): string | null {
+  return routeEndRefusal(
+    input.pieces ?? [],
+    { id: input.shipment?.unitId, typeKey: input.shipment?.unitType ?? null },
+    planetId,
+    q,
+    r,
+    input.now,
+  );
 }
 
 /** One flight: the straight line from where the craft stands to the cell clicked. */
@@ -744,7 +768,11 @@ function flightOffer(input: RouteOfferInput, origin: RouteCell, planet: Planet, 
   const beside = structureAt(pieces, planet.planet_id, q, r);
   const goals: Axial[] = beside
     ? axialNeighbors({ q, r }).filter(
-        (n) => map.tileAt(n.q, n.r) && !blocked(planet.planet_id, n.q, n.r) && canRestOn(input.domain, map, n.q, n.r, input.tuning),
+        (n) =>
+          map.tileAt(n.q, n.r) &&
+          !blocked(planet.planet_id, n.q, n.r) &&
+          canRestOn(input.domain, map, n.q, n.r, input.tuning) &&
+          !endRefusal(input, planet.planet_id, n.q, n.r),
       )
     : [{ q, r }];
   if (beside && goals.length === 0) {
@@ -753,6 +781,8 @@ function flightOffer(input: RouteOfferInput, origin: RouteCell, planet: Planet, 
   if (!beside) {
     const refusal = restRefusal(input.domain, map, q, r, input.tuning);
     if (refusal) return notice(refusal);
+    const taken = endRefusal(input, planet.planet_id, q, r);
+    if (taken) return notice(taken);
   }
   const parked = new Set(
     pieces
@@ -785,10 +815,8 @@ function flightOffer(input: RouteOfferInput, origin: RouteCell, planet: Planet, 
  */
 function spaceOffer(input: RouteOfferInput, origin: RouteCell): RouteOffer {
   const { q, r } = input;
-  const taken = (input.pieces ?? []).some(
-    (p) => p.kind === 'unit' && p.planet_id === null && p.q === q && p.r === r && p.id !== input.shipment?.unitId,
-  );
-  if (taken) return notice('Another craft is parked there — pick an open spot.');
+  const taken = endRefusal(input, null, q, r);
+  if (taken) return notice(taken);
   const route = fly(input, origin, worldPos(q, r, 0));
   if (!route) return notice('No flight path reaches that spot.');
   return { ok: true, origin, destination: { planetId: null, q, r }, beside: null, choices: [flightChoice(input, route)] };

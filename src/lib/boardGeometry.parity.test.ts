@@ -23,6 +23,8 @@
  *   routeOffer's step costs `c` (C3)                journey_check_route accepts them C3
  *   directFlight's waypoints (C4)                   route_shape_refusal accepts them C4
  *   journeyStepsReached (where a re-route may start) journey_steps_reached          G12
+ *   journeyDrawnAt with exact points / cruiseLift   journey_drawn_at (x/z steps) /
+ *                                                   board_lift_fraction             G15
  *
  * It needs a local Postgres with the B1 functions (`supabase start` + migrations). It shells out to
  * `psql` (no new dependency) and SKIPS cleanly when they are not there, so the normal unit suite is
@@ -50,6 +52,8 @@ import {
   journeyDrawnAt,
   journeyKind,
   journeyStepsReached,
+  cruiseLift,
+  liftFrom,
   missileFlight,
   routeSpacing,
   SWEEP_GRACE_INTERVALS,
@@ -799,6 +803,88 @@ describe.skipIf(!levelsReady)('levels: board_unit_level is unitLevel (G14)', () 
     );
     const got = new Map(out.split('\n').filter(Boolean).map((line) => line.split('|') as [string, string]));
     cases.forEach((c, i) => expect(got.get(String(i)), JSON.stringify(c)).toBe(unitLevel(c)));
+  });
+});
+
+
+// ── G15: exact points and lift (20261216210000_pause_holds_position) ─────────────────────────
+// A unit paused mid-journey is held at the very point it is drawn at (a route step's `x`, `z`), and
+// a flyer at the share of its cruise it had climbed to (`h`). Where such a step is drawn — held,
+// resumed on one planet, or flying on between planets — and the climb it carries on from must be
+// the same on the board and the server, or a held piece is hit somewhere other than where it hovers.
+let pointsReady = false;
+try {
+  pointsReady = psql(
+    "select 'ok:' || count(*) from pg_proc where proname in ('journey_step_world_xz', 'board_lift_fraction', 'journey_lift_from');",
+  ).includes('ok:3');
+} catch {
+  pointsReady = false;
+}
+
+describe.skipIf(!pointsReady)('exact points: journey_drawn_at with x/z steps is journeyDrawnAt (G15)', () => {
+  it('G15 — held, resumed and flying on from a point (200 random), and the climb from h', () => {
+    const rand = mulberry32(0x210);
+    const cases: DrawCase[] = [];
+    for (let i = 0; i < 100; i += 1) {
+      const r = randomLocalRoute(rand, i % 5 === 0);
+      if (r.steps.length < 2) continue;
+      const s0 = r.steps[0];
+      const s1 = r.steps[1];
+      const a = BY_DIR.counterclockwise.hexXZ(s0.q, s0.r);
+      const b = BY_DIR.counterclockwise.hexXZ(s1.q, s1.r);
+      const f = rand() * 0.5;
+      const held = [{ ...s0, x: a.x + (b.x - a.x) * f, z: a.z + (b.z - a.z) * f, a: true }, ...r.steps.slice(1)];
+      const committed: DrawnCell = { planetId: r.planet, q: s0.q, r: s0.r };
+      const dep = Math.round(rand() * 4000 * 4) / 4;
+      const arr = dep + 0.1 + rand() * 3;
+      cases.push({ route: held, dep: null, arr: null, committed, t: dep, label: 'held at a point' });
+      cases.push({ route: held, dep, arr, committed, t: dep + (arr - dep) * rand(), label: 'resumed from a point' });
+      cases.push({ route: held, dep, arr, committed, t: dep, label: 'setting off from a point' });
+    }
+    for (let i = 0; i < 100; i += 1) {
+      const fl = randomFlight(rand, BY_DIR.counterclockwise);
+      const s0 = fl.steps[0];
+      const c = BY_DIR.counterclockwise.hexXZ(s0.q, s0.r);
+      const point = { x: c.x + (rand() - 0.5) * 1.2, z: c.z + (rand() - 0.5) * 1.2 };
+      const route = [{ ...s0, ...point, a: true, fl: true }, ...fl.steps.slice(1)];
+      cases.push({ route, dep: fl.dep, arr: fl.arr, committed: fl.committed, t: fl.t, label: 'flying on from a point' });
+      cases.push({ route, dep: null, arr: null, committed: fl.committed, t: fl.t, label: 'held mid-flight' });
+    }
+    const lifts = Array.from({ length: 300 }, (_, i) => ({
+      progress: i < 20 ? i / 19 : rand() * 1.2 - 0.1,
+      from: [0, 1, rand(), 0.4][i % 4],
+      descend: i % 3 !== 0,
+    }));
+    const a = scenario(
+      {},
+      [
+        `select 'd:' || i, (d).kind, (d).moving, (d).x, (d).z, (d).cell_planet_id, (d).cell_q, (d).cell_r
+           from (values ${cases
+             .map((c, i) => `(${i}, ${lit(c.committed.planetId)}, ${c.committed.q}, ${c.committed.r}, ${jsonb(c.route)}, ${num(c.dep)}, ${num(c.arr)}, ${f8(c.t)})`)
+             .join(',\n')}) v(i, p, q, r, route, dep, arr, t),
+                lateral (select journey_drawn_at(v.p, v.q, v.r, v.route, v.dep, v.arr, v.t) as d) s;`,
+        `select 'f:' || i, journey_lift_from(v.route) from (values ${cases
+          .map((c, i) => `(${i}, ${jsonb(c.route)})`)
+          .join(',\n')}) v(i, route);`,
+        `select 'l:' || i, board_lift_fraction(v.t, v.f, v.d) from (values ${lifts
+          .map((l, i) => `(${i}, ${f8(l.progress)}, ${f8(l.from)}, ${l.descend})`)
+          .join(',\n')}) v(i, t, f, d);`,
+      ].join('\n'),
+    );
+    cases.forEach((c, i) => {
+      const r = row(a, `d:${i}`);
+      const want = journeyDrawnAt({ route: c.route, departed_interval: c.dep, arrives_interval: c.arr }, c.committed, c.t, a.frames);
+      const what = `case ${i} (${c.label} t=${c.t})`;
+      expect(r[0], `${what} kind`).toBe(want.kind);
+      close(n(r[2]), want.x, 1e-9, `${what} x`);
+      close(n(r[3]), want.z, 1e-9, `${what} z`);
+      const cell = r[5] === '' ? null : { planetId: sOrNull(r[4]), q: Number(r[5]), r: Number(r[6]) };
+      expect(cell, `${what} cell`).toEqual(want.cell);
+      close(n(row(a, `f:${i}`)[0]), liftFrom(c.route ?? []), 1e-12, `${what} lift from`);
+    });
+    lifts.forEach((l, i) => {
+      close(n(row(a, `l:${i}`)[0]), cruiseLift(l.progress, 1, undefined, { from: l.from, descend: l.descend }), 1e-12, `lift ${i}`);
+    });
   });
 });
 

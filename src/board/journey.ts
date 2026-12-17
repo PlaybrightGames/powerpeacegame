@@ -41,6 +41,16 @@ export interface Journey {
   fromAir?: boolean;
   /** It ends in the air rather than on the ground, so it must not come down at the end. */
   toAir?: boolean;
+  /**
+   * The exact point each step stands for, in the planet's own plane, where it has one (a unit
+   * resumed or re-routed from a pause sets off from the very point it was held at); null = the
+   * cell's centre. Absent when no step has one.
+   */
+  points?: (PlanePoint | null)[];
+  /** The share of its cruise it sets off at ({@link liftFrom}): 0 on the ground, 1 in the air. */
+  fromLift?: number;
+  /** It cruises at a FLIGHT's height — carrying on a flight held over this planet (`fl`). */
+  flightCruise?: boolean;
 }
 
 /** One step of a stored route: a cell, plus the two facts only the client could know about it. */
@@ -79,6 +89,55 @@ export interface FlightStep {
    * unit was. A paused route keeps its absolute `c`; readers rebase on its first step.
    */
   c?: number;
+  /**
+   * The EXACT POINT this step stands for, in its own frame: the planet's local hex plane (as
+   * {@link BoardFrames.hexXZ}), or open space's world plane. Only the server writes it —
+   * `pause_journey` holds a unit at the very point it is drawn at, inside the cell `q`, `r` names
+   * (20261216210000; founder, 2026-12-16: "they should stay exactly where paused"), and a re-route
+   * from there keeps it. A step without one is at its cell's centre.
+   */
+  x?: number;
+  z?: number;
+  /** Held part-way up its climb (or down its descent): the share of its cruise it is at, 0–1. Absent = 1. */
+  h?: number;
+  /** Held from a flight between planets: it hovers at a FLIGHT's cruise, not a one-planet trip's. */
+  fl?: boolean;
+}
+
+/** The exact point a step carries, or null for one at its cell's centre. */
+export function stepPoint(step: FlightStep | null | undefined): PlanePoint | null {
+  if (!step || typeof step.x !== 'number' || typeof step.z !== 'number') return null;
+  if (!Number.isFinite(step.x) || !Number.isFinite(step.z)) return null;
+  return { x: step.x, z: step.z };
+}
+
+/** Where a step sits in its own frame — its exact point, or its cell's centre (`journey_step_local_xz`). */
+export function stepLocalXZ(step: FlightStep, hexXZ: (q: number, r: number) => PlanePoint): PlanePoint {
+  return stepPoint(step) ?? hexXZ(step.q, step.r);
+}
+
+/**
+ * Where a step sits in the WORLD at game time `t` (`journey_step_world_xz`): a planet's point turns
+ * with its planet; open space's never moves.
+ */
+export function stepWorldXZ(
+  step: FlightStep,
+  t: number,
+  frames: Pick<BoardFrames, 'hexXZ' | 'planetToWorld' | 'cellXZ'>,
+): PlanePoint {
+  const p = stepPoint(step);
+  if (!p) return frames.cellXZ(step.p ?? null, step.q, step.r, t);
+  return step.p == null ? p : frames.planetToWorld(step.p, p, t);
+}
+
+/**
+ * The share of its cruise a route STARTS at (`journey_lift_from`): 0 on the ground, 1 mid-air
+ * (`a`, or out in open space), or its `h` when it was held part-way up.
+ */
+export function liftFrom(steps: readonly FlightStep[]): number {
+  const s = steps[0];
+  if (!s || !(s.a === true || s.p === null)) return 0;
+  return typeof s.h === 'number' && Number.isFinite(s.h) ? Math.min(1, Math.max(0, s.h)) : 1;
 }
 
 interface JourneyRow {
@@ -134,6 +193,7 @@ export function journeyOf(row: JourneyRow, planetId: string): Journey | null {
   if (route.some((s) => !s || s.p !== planetId || !Number.isInteger(s.q) || !Number.isInteger(s.r))) {
     return null;
   }
+  const points = route.map((s) => stepPoint(s));
   return {
     cells: route.map((s) => ({ q: s.q, r: s.r })),
     spacing: routeSpacing(route),
@@ -141,6 +201,9 @@ export function journeyOf(row: JourneyRow, planetId: string): Journey | null {
     arrivesInterval,
     fromAir: startsAirborne(route),
     toAir: endsAirborne(route),
+    ...(points.some((p) => p !== null) ? { points } : {}),
+    fromLift: liftFrom(route),
+    ...(route[0]?.fl === true ? { flightCruise: true } : {}),
   };
 }
 
@@ -329,8 +392,10 @@ export function journeyDrawnAt(
     const last = journey.cells.length - 1;
     const a = journey.cells[drawn.segment.index];
     const b = journey.cells[Math.min(drawn.segment.index + 1, last)];
-    const pa = frames.hexXZ(a.q, a.r);
-    const pb = frames.hexXZ(b.q, b.r);
+    // A step at an exact point (a unit set off from where it was paused) is placed there.
+    const steps = row.route as FlightStep[];
+    const pa = stepLocalXZ({ ...steps[drawn.segment.index], q: a.q, r: a.r }, frames.hexXZ);
+    const pb = stepLocalXZ({ ...steps[Math.min(drawn.segment.index + 1, last)], q: b.q, r: b.r }, frames.hexXZ);
     const local: PlanePoint = {
       x: pa.x + (pb.x - pa.x) * drawn.segment.fraction,
       z: pa.z + (pb.z - pa.z) * drawn.segment.fraction,
@@ -356,7 +421,7 @@ export function journeyDrawnAt(
     const progress = flightProgress(flight, t);
     const first = flight.steps[0];
     const { from, to } = flightEnds(flight, t, (step, at) => {
-      const p = frames.cellXZ(step.p ?? null, step.q, step.r, at);
+      const p = stepWorldXZ(step, at, frames);
       return [p.x, 0, p.z];
     });
     const x = from[0] + (to[0] - from[0]) * progress;
@@ -365,7 +430,25 @@ export function journeyDrawnAt(
     return { kind, moving: true, progress, routeIndex: null, x, z, cell };
   }
 
+  // HELD at the exact point it was paused at (20261216210000): drawn there, on its cell.
+  const point = kind === 'held' ? heldPoint(row, committed) : null;
+  if (point) {
+    const w = committed.planetId === null ? point : frames.planetToWorld(committed.planetId, point, t);
+    return { kind, moving: false, progress: null, routeIndex: null, x: w.x, z: w.z, cell: committed };
+  }
   return place(committed, null);
+}
+
+/**
+ * The exact point a HELD unit is drawn at, in its own frame — its held route's first step's point,
+ * when that step is the cell it stands on (`journey_drawn_at`). Null for anything else, which is
+ * drawn at its cell's centre.
+ */
+export function heldPoint(row: JourneyRow, committed: DrawnCell): PlanePoint | null {
+  const held = heldRoute(row);
+  const first = held?.[0];
+  if (!first || (first.p ?? null) !== committed.planetId || first.q !== committed.q || first.r !== committed.r) return null;
+  return stepPoint(first);
 }
 
 /** How near where a flight is drawn a step must be to count as reached — the server's 4 cells (B2). */
@@ -408,7 +491,7 @@ export function journeyStepsReached(
   }
 
   const departed = intervalOf(row.departed_interval) ?? t;
-  const a = frames.cellXZ(route[0].p ?? null, route[0].q, route[0].r, departed);
+  const a = stepWorldXZ(route[0], departed, frames);
   const cells = (p: PlanePoint, q: PlanePoint) => Math.sqrt((q.x - p.x) * (q.x - p.x) + (q.z - p.z) * (q.z - p.z)) / frames.cellSpan;
   const here = { x: drawn.x, z: drawn.z };
   const reach = cells(a, here);
@@ -596,12 +679,18 @@ const FLIGHT_RAMP = 0.15;
 export interface LiftEnds {
   climb?: boolean;
   descend?: boolean;
+  /**
+   * The share of the altitude it sets off at, 0–1 — a flyer held part-way up its climb carries on
+   * climbing from there (20261216210000). Overrides `climb` when given; 1 means no climb at all.
+   */
+  from?: number;
 }
 
 /** The lift profile a route's own steps call for: no climb if it starts up, no descent if it ends up. */
 export const liftEnds = (steps: readonly FlightStep[]): LiftEnds => ({
   climb: !startsAirborne(steps),
   descend: !endsAirborne(steps),
+  from: liftFrom(steps),
 });
 
 /**
@@ -624,14 +713,16 @@ export const liftEnds = (steps: readonly FlightStep[]): LiftEnds => ({
 export function cruiseLift(progress: number, altitude: number, ramp = FLIGHT_RAMP, ends: LiftEnds = {}): number {
   const t = Math.min(1, Math.max(0, progress));
   const r = Math.min(0.5, Math.max(0, ramp));
-  const climbs = ends.climb !== false;
+  // Where the climb starts: `from` (held part-way up), else the ground or — not climbing — the top.
+  const start = typeof ends.from === 'number' ? Math.min(1, Math.max(0, ends.from)) : ends.climb === false ? 1 : 0;
+  const climbs = start < 1;
   const descends = ends.descend !== false;
   if (r === 0) {
-    if (climbs && t <= 0) return 0;
+    if (climbs && t <= 0) return altitude * start;
     if (descends && t >= 1) return 0;
     return altitude;
   }
-  if (climbs && t < r) return altitude * (t / r);
+  if (climbs && t < r) return altitude * (start + (1 - start) * (t / r));
   if (descends && t > 1 - r) return altitude * ((1 - t) / r);
   return altitude;
 }

@@ -29,6 +29,15 @@ describe('groupBadgeTexture', () => {
     expect(ctx.fillStyle).toBe('#ffffff');
   });
 
+  it('paints a crowded cell\'s "+2" in the REVERSE colours, so it never reads as a group\'s "×N"', () => {
+    const { ctx, calls } = fakeContext();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as unknown as CanvasRenderingContext2D);
+    const texture = groupBadgeTexture('+2', 'overflow');
+    expect(texture).toBeInstanceOf(CanvasTexture);
+    expect(calls.fillText.map((c) => c[0])).toEqual(['+2']);
+    expect(ctx.fillStyle).toBe('#0a0e14');
+  });
+
   it('draws nothing, rather than failing, where there is no 2D canvas', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
     expect(groupBadgeTexture('×2')).toBeNull();

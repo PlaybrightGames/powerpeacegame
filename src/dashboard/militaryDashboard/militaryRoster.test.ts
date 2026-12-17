@@ -21,6 +21,9 @@ import {
   storeBaseChoices,
   storeBlockedReason,
   storeEach,
+  storedCounts,
+  storedCountsText,
+  storedInBase,
   withoutMarker,
 } from './militaryRoster';
 
@@ -411,5 +414,38 @@ describe('activeUnitSections (R3-10)', () => {
     expect(out.inBase.map((u) => u.global_id)).toEqual([3]);
     expect(out.placed.map((u) => u.global_id)).toEqual([1, 7]);
     expect(out.notPlaced.map((u) => u.global_id)).toEqual([2]);
+  });
+});
+
+describe("a base's card on the board: what it holds (founder, 2026-12-16)", () => {
+  const base = facility({ global_id: 10, type_id: 1, facility_type: 'Military Base', planet_id: 'p1', q: 0, r: 0 });
+  const other = facility({ global_id: 11, type_id: 2, facility_type: 'Military Base', planet_id: 'p1', q: 6, r: 0 });
+  const units = [
+    unit({ global_id: 4, inactive_facility: 10, is_active: false }),
+    unit({ global_id: 2, inactive_facility: 10, is_active: false }),
+    unit({ global_id: 3, inactive_facility: 10, is_active: true }),
+    unit({ global_id: 1, inactive_facility: 10, is_active: false }),
+    unit({ global_id: 5, inactive_facility: 11, is_active: true }),
+    // A rider on a stored host is not a stored piece of its own.
+    unit({ global_id: 6, hosting: 'attachment', host_unit: 3 }),
+    // On the board.
+    unit({ global_id: 7, planet_id: 'p1', q: 1, r: 0 }),
+  ];
+
+  it('lists only the pieces stored in that base, oldest first', () => {
+    expect(storedInBase(units, [base, other], 10).map((u) => u.global_id)).toEqual([1, 2, 3, 4]);
+    expect(storedInBase(units, [base, other], 11).map((u) => u.global_id)).toEqual([5]);
+    expect(storedInBase(units, [base, other], 99)).toEqual([]);
+  });
+
+  it('counts dormant and activated pieces, and words them', () => {
+    const c = storedCounts(storedInBase(units, [base, other], 10));
+    expect(c).toEqual({ total: 4, dormant: 3, active: 1 });
+    expect(storedCountsText(c)).toBe('4 stored: 3 dormant, 1 active');
+  });
+
+  it('a group is one piece, and an empty base says so', () => {
+    expect(storedCounts([unit({ inactive_facility: 10, group_size: 4 } as Partial<Unit>)])).toEqual({ total: 1, dormant: 0, active: 1 });
+    expect(storedCountsText(storedCounts([]))).toBe('Nothing stored here.');
   });
 });

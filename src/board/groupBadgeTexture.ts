@@ -10,8 +10,21 @@ import { CanvasTexture, SRGBColorSpace } from 'three';
 const BADGE_W = 128;
 const BADGE_H = 64;
 
+/**
+ * Which pill: `group` — the "×4" on ONE piece made of several members (white on near-black); or
+ * `overflow` — the "+2" over a crowded cell, counting pieces NOT drawn there (`cellCrowd.ts`), in the
+ * reverse colours (near-black on white, well over 4.5:1) so the two never read as one another.
+ */
+export type BadgeVariant = 'group' | 'overflow';
+
+const LOOKS: Record<BadgeVariant, { fill: string; stroke: string; text: string }> = {
+  group: { fill: 'rgba(10,14,20,0.9)', stroke: 'rgba(255,255,255,0.55)', text: '#ffffff' },
+  overflow: { fill: 'rgba(245,246,248,0.95)', stroke: 'rgba(10,14,20,0.85)', text: '#0a0e14' },
+};
+
 /** Paints the pill and its text onto a fresh canvas; null where there is no 2D canvas (tests). */
-export function groupBadgeTexture(text: string): CanvasTexture | null {
+export function groupBadgeTexture(text: string, variant: BadgeVariant = 'group'): CanvasTexture | null {
+  const look = LOOKS[variant];
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   canvas.width = BADGE_W;
@@ -27,13 +40,13 @@ export function groupBadgeTexture(text: string): CanvasTexture | null {
   ctx.lineTo(4 + r, BADGE_H - 4);
   ctx.arc(4 + r, BADGE_H / 2, r, Math.PI / 2, (3 * Math.PI) / 2);
   ctx.closePath();
-  ctx.fillStyle = 'rgba(10,14,20,0.9)';
+  ctx.fillStyle = look.fill;
   ctx.fill();
   ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+  ctx.strokeStyle = look.stroke;
   ctx.stroke();
 
-  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = look.text;
   ctx.font = '700 38px system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

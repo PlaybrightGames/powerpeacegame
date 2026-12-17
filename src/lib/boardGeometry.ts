@@ -90,7 +90,20 @@ export function planetLocalToWorld(
   layout: Layout,
   geo: BoardGeometry = DEFAULT_GEOMETRY,
 ): PlanePoint {
-  const local = axialToWorld(localHex, layout);
+  return planetPointToWorld(axialToWorld(localHex, layout), slot, angle, geo);
+}
+
+/**
+ * A POINT of a planet's own plane → world XZ: spin it, then add the planet's centre. What
+ * {@link planetLocalToWorld} does for a cell's centre, for any point — a unit held part-way between
+ * two cells is drawn exactly where it was paused (`pause_journey`, 20261216210000).
+ */
+export function planetPointToWorld(
+  local: PlanePoint,
+  slot: number,
+  angle: number,
+  geo: BoardGeometry = DEFAULT_GEOMETRY,
+): PlanePoint {
   const spun = rotateXZ(local, angle);
   const center = planetCenter(slot, geo);
   return { x: spun.x + center.x, z: spun.z + center.z };

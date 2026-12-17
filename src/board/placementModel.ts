@@ -36,6 +36,7 @@ import { classifyRpcMessage, type RpcSeverity } from '../lib/rpcStatus';
 import { axialDistance, axialNeighbors, type Axial } from '../lib/hex';
 import { MILITARY_BASE_TYPE, unitState } from '../lib/militaryState';
 import { PIECE_KIND_LABEL, type LivePiece, type PieceKind } from './livePieces';
+import { cellTakenRefusal, occupantsAt } from '../lib/cellOccupancy';
 
 // ── The player's own unplaced pieces ─────────────────────────────────────────
 
@@ -201,10 +202,10 @@ export function planetForSlot(planets: readonly Planet[], slot: number): Planet 
 }
 
 /**
- * Cells a structure may not be placed on — mirrors `place_piece()`'s occupancy check, which
- * blocks structure-on-structure only. Units are deliberately excluded there (the hosting
- * model lets a unit share a cell with what it rides in), so they are excluded here too;
- * checking them client-side would refuse placements the server would happily accept.
+ * Cells a structure may not be placed on because another STRUCTURE stands there — `place_piece()`'s
+ * structure-on-structure check ("Another structure already stands on that cell."). Units on a cell
+ * are judged separately, by the one-piece-per-cell rule in {@link placementIntent}
+ * (`src/lib/cellOccupancy.ts`, 20261216212000).
  */
 export function occupiedStructureCells(pieces: readonly LivePiece[]): Set<string> {
   const cells = new Set<string>();
@@ -329,7 +330,15 @@ export interface PlacementIntentInput {
   cellOwner?: (q: number, r: number) => string | null;
   /** Cells an active contract grants this nation build rights on, as `"q,r"` keys. */
   buildRights?: ReadonlySet<string>;
+  /**
+   * Game time now, in intervals: a piece whose journey has not arrived by then is on its way, on no
+   * cell. Omitted, every piece on a journey is taken to be on its way.
+   */
+  now?: number;
 }
+
+/** `cell_taken_refusal`'s structure-on-structure answer; the board says that one its own way. */
+const STRUCTURE_ON_STRUCTURE = 'That cell is already occupied.';
 
 /** Either "don't call the server, here's why" or "call it with exactly these arguments". */
 export type PlacementIntent =
@@ -377,6 +386,18 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
 
   const fromBase = baseRefusal(piece.base, planet.planet_id, q, r);
   if (fromBase) return { ok: false, status: { tone: 'notice', message: fromBase } };
+
+  // One piece per cell — Troops and Tanks may share (founder, 2026-12-16; `place_piece` since
+  // 20261216212000), in the server's sentence. Structure-on-structure keeps its own wording below.
+  if (map.tileAt(q, r)) {
+    const taken = cellTakenRefusal(occupantsAt(pieces, planet.planet_id, q, r, input.now), {
+      kind: piece.kind,
+      typeKey: piece.typeKey,
+      level: 'ground',
+      key: piece.key,
+    });
+    if (taken && taken !== STRUCTURE_ON_STRUCTURE) return { ok: false, status: { tone: 'notice', message: taken } };
+  }
 
   const verdict = checkPlacement(q, r, {
     map,

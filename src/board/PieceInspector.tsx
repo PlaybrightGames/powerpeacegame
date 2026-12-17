@@ -20,6 +20,8 @@ export interface PieceInspectorProps {
   actionStatus?: { tone: 'success' | 'notice' | 'error'; message: string } | null;
   /** True while an action is in flight: buttons wait. */
   busy?: boolean;
+  /** Extra sections for this piece, under its facts — e.g. a Military Base's "Stored here". */
+  children?: React.ReactNode;
 }
 
 /**
@@ -33,7 +35,7 @@ export interface PieceInspectorProps {
  * and is announced politely when it changes; facts are a definition list; the close button is a
  * real button with a name.
  */
-export function PieceInspector({ report, onClose, actions = [], actionStatus = null, busy = false }: PieceInspectorProps) {
+export function PieceInspector({ report, onClose, actions = [], actionStatus = null, busy = false, children }: PieceInspectorProps) {
   if (!report) return null;
   return (
     <section aria-label={`${report.title} details`} style={WRAP}>
@@ -96,6 +98,7 @@ export function PieceInspector({ report, onClose, actions = [], actionStatus = n
           </>
         )}
         {report.note && <p style={NOTE}>{report.note}</p>}
+        {children}
       </div>
     </section>
   );

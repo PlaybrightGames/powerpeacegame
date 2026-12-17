@@ -86,7 +86,7 @@ export interface BoardHitPiece {
     piece_type: string | null;
     nation: string | null;
     layer: number | null;
-    /** The quarter-turn it stood at, in degrees (planet-local). */
+    /** The way it pointed, in degrees (planet-local): a structure's quarter turn, a unit's heading. */
     facing: number | null;
     destroyed: boolean;
     /** The level it was hit at (R3-6): on the ground, or in the air above the cell. */
