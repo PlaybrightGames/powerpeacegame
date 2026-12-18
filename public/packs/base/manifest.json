@@ -28,7 +28,8 @@
       "key": "acra_test",
       "display_name": "Acra (test art)",
       "asset_ref": "planets/acra_test",
-      "datum_diameter": 32
+      "datum_diameter": 32,
+      "added": "2026-12-17"
     },
     {
       "key": "magister_test",
