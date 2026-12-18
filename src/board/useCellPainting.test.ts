@@ -10,15 +10,15 @@ vi.mock('../supabaseClient', () => ({ supabase: { rpc } }));
 
 import { useCellPainting } from './useCellPainting';
 
-// Slot 2 has no baked art, so its map key is always `procedural-p2`.
+// Slot 2 is Quoron with its art loaded, so its map key is `quoron` (art since 2026-12-17).
 const computed = loadPlanetMap({
   planetId: 'p2',
   tiles: hexesInRange(2).map((c) => ({ q: c.q, r: c.r, height: 1, layer: 1, type: 'plain' as const })),
 });
-const SLOTS: SlotInfo[] = [{ slot: 2, planetId: 'p2', name: 'Quoron', computed, bakedLoaded: false }];
+const SLOTS: SlotInfo[] = [{ slot: 2, planetId: 'p2', name: 'Quoron', computed, bakedLoaded: true }];
 
 function savedRow(cells: string, fingerprint = terrainFingerprint(computed)) {
-  return { planet_id: 'p2', map_key: 'procedural-p2', source_fingerprint: fingerprint, cells };
+  return { planet_id: 'p2', map_key: 'quoron', source_fingerprint: fingerprint, cells };
 }
 
 async function mount(isHost = true, rows: unknown[] = []) {
@@ -39,7 +39,7 @@ describe('useCellPainting', () => {
     const { result } = await mount(false, [savedRow('0,0,ocean,A')]);
     await waitFor(() => expect(result.current.labelsFor(2)?.cells.get('0,0')?.terrain).toBe('ocean'));
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith('get_planet_cells', { p_map_keys: ['procedural-p2'] });
+    expect(rpc).toHaveBeenCalledWith('get_planet_cells', { p_map_keys: ['procedural-p2', 'quoron'] });
   });
 
   it('gives a planet with nothing saved no labels, so it plays on the computed terrain', async () => {
@@ -125,7 +125,7 @@ describe('useCellPainting', () => {
     const save = rpc.mock.calls.find(([fn]) => fn === 'save_planet_cells');
     expect(save?.[1]).toMatchObject({
       p_planet_id: 'p2',
-      p_map_key: 'procedural-p2',
+      p_map_key: 'quoron',
       p_source_fingerprint: terrainFingerprint(computed),
     });
     expect(save?.[1].p_cells).toContainEqual([0, 0, 'ocean', null]);
@@ -160,7 +160,7 @@ describe('useCellPainting', () => {
   it('imports a file into the draft for matching art only, as one undoable step', async () => {
     const { result } = await mount();
     act(() => result.current.start());
-    const seeded = seedLabels(computed, 'p2', 'procedural-p2');
+    const seeded = seedLabels(computed, 'p2', 'quoron');
     const forThisArt = {
       ...seeded,
       cells: new Map([...seeded.cells, ['1,0', { q: 1, r: 0, terrain: 'snow' as const, owner: 'Z' }]]),

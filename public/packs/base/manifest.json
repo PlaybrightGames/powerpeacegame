@@ -38,6 +38,13 @@
       "datum_diameter": 42
     },
     {
+      "key": "quoron",
+      "display_name": "Quoron",
+      "asset_ref": "planets/quoron",
+      "datum_diameter": 36,
+      "added": "2026-12-17"
+    },
+    {
       "key": "zy_test",
       "display_name": "Zy \u2014 moon (test art)",
       "asset_ref": "planets/zy_test",

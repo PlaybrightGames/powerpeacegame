@@ -19,7 +19,7 @@ import type { GeneratedPlanet } from '../lib/generatePlanet';
 export const BAKED_SLOTS: Readonly<Record<number, string>> = {
   0: 'acra_test',     // Planet Acra
   1: 'magister_test', // Planet Magister
-  // Slot 2 is Planet Quoron — no art yet, so it draws the procedural planet.
+  2: 'quoron',        // Planet Quoron
   3: 'zy_test',       // Moon Zy: the moon and the open frontier (planets.p3)
 };
 

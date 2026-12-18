@@ -25,8 +25,9 @@ describe('mapKeyForSlot', () => {
   });
 
   it('uses the procedural key for a slot with no art at all', () => {
-    expect(BAKED_SLOTS[2]).toBeUndefined();
-    expect(mapKeyForSlot(2, true)).toBe('procedural-p2');
+    // Every board slot has art since Quoron's landed (2026-12-17), so take the first slot without.
+    const noArt = [0, 1, 2, 3, 4, 5].find((s) => BAKED_SLOTS[s] === undefined)!;
+    expect(mapKeyForSlot(noArt, true)).toBe(proceduralMapKey(noArt));
   });
 });
 

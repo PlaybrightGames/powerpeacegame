@@ -10,15 +10,15 @@ vi.mock('../supabaseClient', () => ({ supabase: { rpc } }));
 
 import { usePlanetHeights } from './usePlanetHeights';
 
-// Slot 2 (Quoron) has no baked art: its map is always `procedural-p2`. Slot 0 (Acra) has art.
+// Slot 2 is Quoron with its art loaded (map `quoron`); Acra is still drawing its stand-in.
 const computed = loadPlanetMap({
   planetId: 'p2',
   tiles: hexesInRange(2).map((c) => ({ q: c.q, r: c.r, height: 0, layer: c.q === 0 ? 3 : 0, type: 'plain' as const })),
 });
 const FP = heightsFingerprint(heightCells(computed));
-const QUORON: SlotInfo = { slot: 2, planetId: 'p2', name: 'Quoron', computed, bakedLoaded: false };
+const QUORON: SlotInfo = { slot: 2, planetId: 'p2', name: 'Quoron', computed, bakedLoaded: true };
 const ACRA_LOADING: SlotInfo = { slot: 0, planetId: 'p0', name: 'Acra', computed, bakedLoaded: false };
-const row = (fingerprint = FP) => ({ planet_id: 'p2', map_key: 'procedural-p2', heights_fingerprint: fingerprint, cell_count: 19, is_active: true });
+const row = (fingerprint = FP) => ({ planet_id: 'p2', map_key: 'quoron', heights_fingerprint: fingerprint, cell_count: 19, is_active: true });
 
 describe('usePlanetHeights', () => {
   let warn: ReturnType<typeof vi.spyOn>;
@@ -33,9 +33,9 @@ describe('usePlanetHeights', () => {
     const { result } = renderHook(() => usePlanetHeights([QUORON], true, true));
     await waitFor(() => expect(result.current.rows).toHaveLength(1));
     expect(rpc).toHaveBeenCalledTimes(1);
-    expect(rpc).toHaveBeenCalledWith('get_planet_height_sets', { p_map_keys: ['procedural-p2'] });
+    expect(rpc).toHaveBeenCalledWith('get_planet_height_sets', { p_map_keys: ['procedural-p2', 'quoron'] });
     expect(result.current.statuses).toEqual([
-      { slot: 2, tone: 'success', message: 'Heights: saved for this art (Quoron, procedural-p2).' },
+      { slot: 2, tone: 'success', message: 'Heights: saved for this art (Quoron, quoron).' },
     ]);
     expect(serverHasHeights(result.current.rows, result.current.slots[0])).toBe(true);
     expect(warn).not.toHaveBeenCalled();

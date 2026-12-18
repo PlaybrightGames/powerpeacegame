@@ -1,0 +1,1524 @@
+{
+  "planetId": "quoron",
+  "tiles": [
+    {
+      "q": -8,
+      "r": 0,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -8,
+      "r": 1,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -8,
+      "r": 2,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -8,
+      "r": 3,
+      "height": 0.5058,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -8,
+      "r": 4,
+      "height": 0.522,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -8,
+      "r": 5,
+      "height": 0.45180000000000003,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -8,
+      "r": 6,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -8,
+      "r": 7,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -8,
+      "r": 8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -7,
+      "r": -1,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -7,
+      "r": 0,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -7,
+      "r": 1,
+      "height": 0.2664,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 2,
+      "height": 0.5166,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 3,
+      "height": 0.5292,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 4,
+      "height": 0.504,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 5,
+      "height": 0.4428,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 6,
+      "height": 0.558,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -7,
+      "r": 7,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -7,
+      "r": 8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -6,
+      "r": -2,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -6,
+      "r": -1,
+      "height": 0.34199999999999997,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 0,
+      "height": 0.046799999999999994,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 1,
+      "height": 0.1674,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 2,
+      "height": 0.5166,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 3,
+      "height": 0.6012,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 4,
+      "height": 0.6894,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 5,
+      "height": 0.7344,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 6,
+      "height": 0.6516000000000001,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 7,
+      "height": 0.9359999999999999,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -6,
+      "r": 8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -5,
+      "r": -3,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -5,
+      "r": -2,
+      "height": 1.0008,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": -1,
+      "height": 0.32580000000000003,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 0,
+      "height": 0.11159999999999999,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 1,
+      "height": 0.2412,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 2,
+      "height": 0.5166,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 3,
+      "height": 0.5598,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 4,
+      "height": 0.7524,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 5,
+      "height": 0.5616,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 6,
+      "height": 0.8856,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 7,
+      "height": 1.0368,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -5,
+      "r": 8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -4,
+      "r": -4,
+      "height": 0.5508,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": -3,
+      "height": 0.38880000000000003,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": -2,
+      "height": 0.33299999999999996,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": -1,
+      "height": 0.135,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 0,
+      "height": 0.023399999999999997,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 1,
+      "height": 0.28259999999999996,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 2,
+      "height": 0.3294,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 3,
+      "height": 0.2556,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 4,
+      "height": 0.5616,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 5,
+      "height": 0.17820000000000003,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 6,
+      "height": 1.125,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 7,
+      "height": 1.3608,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -4,
+      "r": 8,
+      "height": 1.0368,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": -5,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -3,
+      "r": -4,
+      "height": 0.34559999999999996,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": -3,
+      "height": 0.14220000000000002,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": -2,
+      "height": 0.135,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": -1,
+      "height": 0.1368,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 0,
+      "height": 0.31500000000000006,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 1,
+      "height": 1.1898000000000002,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 2,
+      "height": 1.3374000000000001,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 3,
+      "height": 1.3392,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 4,
+      "height": 1.44,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 5,
+      "height": 1.395,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 6,
+      "height": 1.5012,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 7,
+      "height": 1.6848,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -3,
+      "r": 8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -2,
+      "r": -6,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -2,
+      "r": -5,
+      "height": 1.2618,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": -4,
+      "height": 0.3078,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": -3,
+      "height": 0.16920000000000002,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": -2,
+      "height": 0.1908,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": -1,
+      "height": 0.3024,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 0,
+      "height": 1.1718000000000002,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 1,
+      "height": 1.9368,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 2,
+      "height": 3.7476,
+      "layer": 4,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 3,
+      "height": 1.7172,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 4,
+      "height": 1.5066,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 5,
+      "height": 0.2016,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 6,
+      "height": 1.44,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 7,
+      "height": 1.1502,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -2,
+      "r": 8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": -1,
+      "r": -7,
+      "height": 0.2754,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -6,
+      "height": 0.3798,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -5,
+      "height": 0.2484,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -4,
+      "height": 0.29700000000000004,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -3,
+      "height": 0.46799999999999997,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -2,
+      "height": 0.45899999999999996,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": -1,
+      "height": 0.7578,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 0,
+      "height": 2.6226,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 1,
+      "height": 3.3587999999999996,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 2,
+      "height": 4.0536,
+      "layer": 4,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 3,
+      "height": 1.0224,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 4,
+      "height": 1.2204,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 5,
+      "height": 1.0638,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 6,
+      "height": 1.3554000000000002,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 7,
+      "height": 1.0872,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": -1,
+      "r": 8,
+      "height": 0.9594,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -8,
+      "height": 0.504,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -7,
+      "height": 0.504,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -6,
+      "height": 0.621,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -5,
+      "height": 0.7164,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -4,
+      "height": 1.134,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -3,
+      "height": 2.3202,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -2,
+      "height": 2.6603999999999997,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": -1,
+      "height": 2.8242000000000003,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 0,
+      "height": 4.9914,
+      "layer": 5,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 1,
+      "height": 4.1778,
+      "layer": 4,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 2,
+      "height": 1.7424,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 3,
+      "height": 0.747,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 4,
+      "height": 0.23040000000000002,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 5,
+      "height": 0.9198,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 6,
+      "height": 0.9378,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 7,
+      "height": 0.9324,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 0,
+      "r": 8,
+      "height": 0.9324,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -8,
+      "height": 0.7128000000000001,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -7,
+      "height": 0.7146,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -6,
+      "height": 0.7164,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -5,
+      "height": 0.8856,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -4,
+      "height": 1.6326,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -3,
+      "height": 2.349,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -2,
+      "height": 2.691,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": -1,
+      "height": 4.8006,
+      "layer": 5,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 0,
+      "height": 4.865399999999999,
+      "layer": 5,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 1,
+      "height": 3.2093999999999996,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 2,
+      "height": 0.5796,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 3,
+      "height": 0.4356,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 4,
+      "height": 0.8837999999999999,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 5,
+      "height": 0.9702000000000001,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 6,
+      "height": 0.9198,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 1,
+      "r": 7,
+      "height": 1.0313999999999999,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 2,
+      "r": -7,
+      "height": 0.7362,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -6,
+      "height": 0.8982,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -5,
+      "height": 1.8,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -4,
+      "height": 1.7748,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -3,
+      "height": 1.1754,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -2,
+      "height": 1.9584,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": -1,
+      "height": 2.439,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 0,
+      "height": 2.6603999999999997,
+      "layer": 3,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 1,
+      "height": 1.9728,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 2,
+      "height": 0.2772,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 3,
+      "height": 0.6264,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 4,
+      "height": 0.7146,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 5,
+      "height": 0.5796,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 2,
+      "r": 6,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 3,
+      "r": -8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 3,
+      "r": -7,
+      "height": 0.99,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -6,
+      "height": 1.458,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -5,
+      "height": 1.575,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -4,
+      "height": 1.0116,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -3,
+      "height": 0.7578,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -2,
+      "height": 1.0206,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": -1,
+      "height": 2.3832,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": 0,
+      "height": 3.915,
+      "layer": 4,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": 1,
+      "height": 1.5479999999999998,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": 2,
+      "height": 1.2510000000000001,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": 3,
+      "height": 0.7307999999999999,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": 4,
+      "height": 0.7164,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 3,
+      "r": 5,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 4,
+      "r": -8,
+      "height": 0.7326,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -7,
+      "height": 0.9594,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -6,
+      "height": 1.3481999999999998,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -5,
+      "height": 0.9468,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -4,
+      "height": 0.6714,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -3,
+      "height": 0.6768000000000001,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -2,
+      "height": 0.9594,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": -1,
+      "height": 2.4174,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 0,
+      "height": 2.4138,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 1,
+      "height": 2.3327999999999998,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 2,
+      "height": 1.4418000000000002,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 3,
+      "height": 0.7074,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 4,
+      "r": 4,
+      "height": 0.6192,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 5,
+      "r": -7,
+      "height": 0.7344,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -6,
+      "height": 0.9972,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -5,
+      "height": 0.7614,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -4,
+      "height": 0.6083999999999999,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -3,
+      "height": 0.6354,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -2,
+      "height": 1.6992,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": -1,
+      "height": 2.4804,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": 0,
+      "height": 2.3760000000000003,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": 1,
+      "height": 1.5606,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": 2,
+      "height": 0.5958,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 5,
+      "r": 3,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 6,
+      "r": -8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 6,
+      "r": -7,
+      "height": 0.6822,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -6,
+      "height": 0.6192,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -5,
+      "height": 0.504,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -4,
+      "height": 0.5184,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -3,
+      "height": 0.5202,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -2,
+      "height": 1.1682,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": -1,
+      "height": 2.3832,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": 0,
+      "height": 1.746,
+      "layer": 2,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": 1,
+      "height": 0.5166,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 6,
+      "r": 2,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 7,
+      "r": -8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 7,
+      "r": -7,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 7,
+      "r": -6,
+      "height": 0.6192,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -5,
+      "height": 0.5868,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -4,
+      "height": 0.5796,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -3,
+      "height": 0.4482,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -2,
+      "height": 0.5022,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": -1,
+      "height": 0.5724,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 7,
+      "r": 0,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 7,
+      "r": 1,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 8,
+      "r": -8,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 8,
+      "r": -7,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 8,
+      "r": -6,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 8,
+      "r": -5,
+      "height": 0.6246,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 8,
+      "r": -4,
+      "height": 0.43920000000000003,
+      "layer": 0,
+      "type": "snow"
+    },
+    {
+      "q": 8,
+      "r": -3,
+      "height": 0.5489999999999999,
+      "layer": 1,
+      "type": "snow"
+    },
+    {
+      "q": 8,
+      "r": -2,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 8,
+      "r": -1,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    },
+    {
+      "q": 8,
+      "r": 0,
+      "height": 0,
+      "layer": 0,
+      "type": "space"
+    }
+  ]
+}
