@@ -38,6 +38,13 @@
       "datum_diameter": 42
     },
     {
+      "key": "magister",
+      "display_name": "Magister",
+      "asset_ref": "planets/magister",
+      "datum_diameter": 42,
+      "added": "2026-12-24"
+    },
+    {
       "key": "quoron",
       "display_name": "Quoron",
       "asset_ref": "planets/quoron",

@@ -28,7 +28,7 @@ import type { AssetEntry, PackManifest } from '../lib/assetResolver';
  */
 
 /** Manifest `planets[].key`s to show, left to right. Edit to change the lineup. */
-const LINEUP = ['acra_test', 'magister_test', 'zy_test'];
+const LINEUP = ['acra_test', 'magister', 'quoron', 'zy_test'];
 
 /** Empty space between neighbouring planets, in board units. */
 const GAP = 6;
