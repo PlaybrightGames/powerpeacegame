@@ -12,6 +12,7 @@ import type { ThreeElements } from '@react-three/fiber';
 import { DoubleSide, Group, type Mesh, type Object3D } from 'three';
 import { applyTint } from './applyTint';
 import { applyTeamColor } from './teamColor';
+import { indexMeshesForClicks } from './clickIndex';
 
 /**
  * Transform/props accepted by a `<group>` — R3F v9 exposes these via
@@ -177,6 +178,7 @@ function GltfModel({
   teamColor,
   resourceColor,
   doubleSided,
+  indexForClicks,
   ...props
 }: GroupProps & {
   url: string;
@@ -184,6 +186,7 @@ function GltfModel({
   teamColor?: string;
   resourceColor?: string | null;
   doubleSided?: boolean;
+  indexForClicks?: boolean;
 }) {
   const { scene } = useGLTF(url);
   const ref = useRef<Group>(null);
@@ -202,6 +205,9 @@ function GltfModel({
   useLayoutEffect(() => {
     if (ref.current && doubleSided) showBothSides(ref.current);
   }, [doubleSided, scene]);
+  useLayoutEffect(() => {
+    if (ref.current && indexForClicks) indexMeshesForClicks(ref.current);
+  }, [indexForClicks, scene]);
   return (
     <group ref={ref}>
       <Clone object={scene} {...props} />
@@ -241,6 +247,12 @@ export interface AssetModelProps extends GroupProps {
    * {@link showBothSides}. Off by default: culling is worth keeping where the art earns it.
    */
   doubleSided?: boolean;
+  /**
+   * Build a triangle index so click-tests against this model are fast — see
+   * {@link indexMeshesForClicks}. For heavy clickable art (the planets); pieces are light enough
+   * without it.
+   */
+  indexForClicks?: boolean;
 }
 
 /**
@@ -256,6 +268,7 @@ export function AssetModel({
   teamColor,
   resourceColor,
   doubleSided,
+  indexForClicks,
   ...props
 }: AssetModelProps) {
   const resolved = manifest ? resolveAsset(manifest, assetRef, baseUrl) : null;
@@ -278,6 +291,7 @@ export function AssetModel({
           teamColor={teamColor}
           resourceColor={resourceColor}
           doubleSided={doubleSided}
+          indexForClicks={indexForClicks}
           {...props}
         />
       </Suspense>

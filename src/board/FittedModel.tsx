@@ -65,6 +65,8 @@ interface FittedModelBaseProps {
    * sculpted art sits above the mesh's lowest geometry (`PlanetFieldData.baseOffset`).
    */
   lift?: number;
+  /** Build a triangle index so click-tests are fast (heavy clickable art) — see `clickIndex.ts`. */
+  indexForClicks?: boolean;
   /**
    * Reports the model's own extents once loaded, in the units it was exported in.
    *
@@ -101,6 +103,7 @@ export function FittedModel({
   resourceColor,
   doubleSided,
   lift = 0,
+  indexForClicks,
   onMeasure,
 }: FittedModelProps) {
   const outer = useRef<Group>(null);
@@ -187,6 +190,7 @@ export function FittedModel({
           teamColor={teamColor}
           resourceColor={resourceColor}
           doubleSided={doubleSided}
+          indexForClicks={indexForClicks}
         />
       </group>
     </group>

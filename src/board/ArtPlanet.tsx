@@ -59,6 +59,10 @@ export function ArtPlanet({
       // inward-wound triangles, and culled they tear visible holes in the mountains close up. The
       // bake already reads this art double-sided; the renderer now matches it.
       doubleSided
+      // The whole planet is clickable, and the 3D library click-tests it on every scroll tick as
+      // well as every click; without an index that read all 3.5M of Magister's triangles each time
+      // and zooming stuttered (`clickIndex.ts`).
+      indexForClicks
       lift={-sink}
       onMeasure={onMeasure}
     />

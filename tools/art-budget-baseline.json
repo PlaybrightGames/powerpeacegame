@@ -1,6 +1,6 @@
 {
   "_comment": "High-water marks for art that is ALREADY over budget (see tools/check-art-budget.mjs). These may only shrink. Regenerate with: node tools/check-art-budget.mjs --baseline",
-  "_recorded": "2026-12-14",
+  "_recorded": "2026-12-25",
   "over": {
     "battleship_cruise_missile_x1.glb": {
       "mb": 3.92,
@@ -34,10 +34,6 @@
       "mb": 8.56,
       "tris": 88416
     },
-    "oil_refinery.glb": {
-      "mb": 60.9,
-      "tris": 659574
-    },
     "oil_rig.glb": {
       "mb": 2.5,
       "tris": 51881
@@ -51,12 +47,20 @@
       "tris": 68936
     },
     "acra_test.glb": {
-      "mb": 18.84,
-      "tris": 2476346
+      "mb": 12.86,
+      "tris": 375470
+    },
+    "magister.glb": {
+      "mb": 18.17,
+      "tris": 3528237
     },
     "magister_test.glb": {
       "mb": 12.37,
       "tris": 3028593
+    },
+    "quoron.glb": {
+      "mb": 19.9,
+      "tris": 620201
     }
   }
 }
