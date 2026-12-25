@@ -3,6 +3,7 @@ import { findPath, reachable, pathCost, pathCumulativeCosts } from './pathfindin
 import { loadPlanetMap, type PlanetMap } from './mapData';
 import { hexesInRange, type Axial } from './hex';
 import { DEFAULT_TUNING } from './tuning';
+import { buildBridgeIndex } from './bridges';
 import type { TerrainType } from './terrain';
 
 const T = DEFAULT_TUNING;
@@ -162,5 +163,58 @@ describe('pathCumulativeCosts', () => {
     expect(
       pathCumulativeCosts(map, [{ q: 0, r: 0 }, { q: 1, r: 0 }], 'surface', T),
     ).toBeNull();
+  });
+});
+
+describe('bridges — a driving piece crosses a complete bridge, ends only', () => {
+  // A river two cells wide (q = 0, 1) across a plain disc, banks one layer up.
+  const river = makeMap(4, (q) => (q === 0 || q === 1 ? { type: 'ocean', layer: 0 } : { type: 'plain', layer: 1 }));
+  const sections = [
+    { key: 'a', q: 0, r: 0, facing: 30 },
+    { key: 'b', q: 1, r: 0, facing: 30 },
+  ];
+
+  it('without a bridge a truck cannot cross the river at all', () => {
+    expect(findPath(river, { q: -2, r: 0 }, { q: 3, r: 0 }, 'surface', T)).toBeNull();
+  });
+
+  it('with a complete bridge it drives over, getting on and off at the ends, a flat step per cell', () => {
+    const bridges = buildBridgeIndex(sections, river);
+    const path = findPath(river, { q: -2, r: 0 }, { q: 3, r: 0 }, 'surface', T, { bridges })!;
+    expect(path).not.toBeNull();
+    expect(path.cells).toEqual([
+      { q: -2, r: 0 }, { q: -1, r: 0 }, { q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 },
+    ]);
+    // every step flat: the climb back up onto the far bank is free on a bridge
+    expect(path.cost).toBe(5 * T.hexStepCost);
+    expect(pathCost(river, path.cells, 'surface', T, { bridges })).toBe(path.cost);
+  });
+
+  it('never gets on from the side', () => {
+    const bridges = buildBridgeIndex(sections, river);
+    // (−1,1) is land beside the bridge's first section; stepping onto (0,0) from it is sideways
+    expect(pathCost(river, [{ q: -1, r: 1 }, { q: 0, r: 0 }], 'surface', T, { bridges })).toBeNull();
+  });
+
+  it('an unfinished bridge carries nothing', () => {
+    const bridges = buildBridgeIndex([sections[0]], river);
+    expect(findPath(river, { q: -2, r: 0 }, { q: 3, r: 0 }, 'surface', T, { bridges })).toBeNull();
+  });
+
+  it('a truck standing on the deck can drive off it; a boat sails under as if it were not there', () => {
+    const bridges = buildBridgeIndex(sections, river);
+    expect(findPath(river, { q: 0, r: 0 }, { q: -2, r: 0 }, 'surface', T, { bridges })).not.toBeNull();
+    const withBridge = findPath(river, { q: 0, r: -3 }, { q: 0, r: 3 }, 'sea', T, { bridges });
+    const without = findPath(river, { q: 0, r: -3 }, { q: 0, r: 3 }, 'sea', T);
+    expect(withBridge).toEqual(without);
+    expect(withBridge!.cells.some((c) => c.q === 0 && c.r === 0)).toBe(true);
+  });
+
+  it('reachable() agrees', () => {
+    const bridges = buildBridgeIndex(sections, river);
+    const cells = reachable(river, { q: -1, r: 0 }, 'surface', T, 10 * T.hexStepCost, { bridges });
+    expect(has(cells.map((c) => ({ q: c.q, r: c.r })), 2, 0)).toBe(true);
+    const none = reachable(river, { q: -1, r: 0 }, 'surface', T, 10 * T.hexStepCost);
+    expect(has(none.map((c) => ({ q: c.q, r: c.r })), 2, 0)).toBe(false);
   });
 });

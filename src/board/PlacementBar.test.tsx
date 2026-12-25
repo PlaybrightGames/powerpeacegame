@@ -451,3 +451,19 @@ describe('aiming a launch or an attack (rules 8, 9, 11)', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('PlacementBar — rotating', () => {
+  it('says a quarter turn for ordinary pieces', () => {
+    setup({ selectedKey: 'facility:2', facing: 90 });
+    expect(screen.getByText('Rotate 90° — facing 90°')).toBeInTheDocument();
+  });
+
+  it('says a sixth of a turn for a bridge, which faces the six hex directions', async () => {
+    const { container, props } = setup({ selectedKey: 'facility:2', facing: 30, rotateStep: 60 });
+    const button = screen.getByRole('button', { name: /Currently facing 30 degrees/ });
+    expect(button).toHaveTextContent('Rotate 60° — facing 30°');
+    fireEvent.click(button);
+    expect(props.onRotate).toHaveBeenCalledTimes(1);
+    expect(await axe(container)).toHaveNoViolations();
+  });
+});

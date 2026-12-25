@@ -420,6 +420,15 @@
       "team_color_note": "almost the whole model (92.95% of texels)"
     },
     {
+      "key": "Bridge",
+      "display_name": "Bridge",
+      "asset_ref": "pieces/bridge",
+      "added": "2026-12-24",
+      "source": "artist",
+      "team_color": false,
+      "team_color_note": "no marker \u2014 every nation uses a bridge. One whole bridge; the board cuts it into 1-cell sections (src/lib/bridgeGeometry.ts)"
+    },
+    {
       "key": "Barn",
       "display_name": "Barn",
       "asset_ref": "pieces/barn",

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BRIDGE_DEMO_WIDTH, BridgeDemoRow } from './BridgeDemo';
 import type { CSSProperties } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Grid, Html, OrbitControls, useProgress } from '@react-three/drei';
@@ -79,6 +80,9 @@ const PER_ROW = 6;
 /** Row pitch as a multiple of the cell pitch — the slack is where a group's heading sits. */
 const ROW_PITCH = 1.3;
 
+/** Rows of space between the last family and the bridge sections. */
+const BRIDGE_ROW_GAP = 1.5;
+
 /**
  * Closest the orbit controls allow, and the floor on any computed pose, so the two agree.
  *
@@ -123,6 +127,8 @@ interface Layout {
   width: number;
   /** Full depth (Z). Much the larger of the two: the lineup is rows, not a square. */
   depth: number;
+  /** Where the row of bridge sections ({@link BridgeDemoRow}) runs, below the last family. */
+  bridgeZ: number;
 }
 
 /**
@@ -136,7 +142,8 @@ function layOut(manifest: PackManifest | null): Layout {
   const step = DEFAULT_HEX_CELL_SIZE * 2 + GAP;
   const rowStep = step * ROW_PITCH;
   const rows = groups.reduce((n, g) => n + Math.ceil(g.pieces.length / PER_ROW), 0);
-  const depth = Math.max(rows - 1, 0) * rowStep;
+  // One more row and a half below the families, for the bridge sections.
+  const depth = Math.max(rows - 1, 0) * rowStep + BRIDGE_ROW_GAP * rowStep;
 
   const slots: Slot[] = [];
   const headings: Heading[] = [];
@@ -172,7 +179,8 @@ function layOut(manifest: PackManifest | null): Layout {
   return {
     slots,
     headings,
-    width: Math.max((widest - 1) * step + DEFAULT_HEX_CELL_SIZE * 2, DEFAULT_HEX_CELL_SIZE * 2),
+    bridgeZ: depth / 2,
+    width: Math.max((widest - 1) * step + DEFAULT_HEX_CELL_SIZE * 2, DEFAULT_HEX_CELL_SIZE * 2, BRIDGE_DEMO_WIDTH),
     depth: Math.max(
       depth + step * 0.62 * 2 + DEFAULT_HEX_CELL_SIZE * 2,
       DEFAULT_HEX_CELL_SIZE * 2,
@@ -349,6 +357,7 @@ function LineupScene({
   headings,
   width,
   depth,
+  bridgeZ,
   manifest,
   teamColor,
   yawDeg,
@@ -359,6 +368,8 @@ function LineupScene({
 }: {
   slots: Slot[];
   headings: Heading[];
+  /** Where the row of bridge sections runs. */
+  bridgeZ: number;
   /** How much ground the lineup covers, so the camera can frame all of it. */
   width: number;
   depth: number;
@@ -451,6 +462,10 @@ function LineupScene({
         </group>
       ))}
 
+      {/* The bridge is drawn section by section from one model (lib/bridgeGeometry.ts), so the
+          ways a section can look are shown together below the lineup. */}
+      {!focused && <BridgeDemoRow manifest={manifest} z={bridgeZ} />}
+
       <OrbitControls ref={controls} minDistance={MIN_ORBIT} maxDistance={400} makeDefault />
       <CameraRig focused={focused !== null} width={width} depth={depth} controls={controls} />
     </>
@@ -518,7 +533,7 @@ export default function PieceDemo() {
     setShowAbout(!narrow);
   }
 
-  const { slots, headings, width, depth } = useMemo(() => layOut(manifest), [manifest]);
+  const { slots, headings, width, depth, bridgeZ } = useMemo(() => layOut(manifest), [manifest]);
   const report = useMemo(() => missingArt(manifest, keys), [manifest, keys]);
   const yawDeg = YAW_STEPS[yawStep % YAW_STEPS.length];
   const focused = focusIndex === null ? null : (slots[focusIndex] ?? null);
@@ -556,6 +571,7 @@ export default function PieceDemo() {
           headings={headings}
           width={width}
           depth={depth}
+          bridgeZ={bridgeZ}
           manifest={manifest}
           teamColor={nationColors[nation]}
           yawDeg={yawDeg}

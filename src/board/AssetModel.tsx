@@ -127,7 +127,7 @@ export function FallbackPlaceholder({
 // we need a real error boundary to swap in the fallback instead of unmounting
 // the whole Canvas.
 
-class AssetErrorBoundary extends Component<
+export class AssetErrorBoundary extends Component<
   { fallback: ReactNode; onError?: (e: unknown) => void; children: ReactNode },
   { failed: boolean }
 > {

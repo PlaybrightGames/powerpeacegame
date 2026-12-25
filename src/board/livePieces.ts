@@ -27,6 +27,7 @@
  *   - a unit that is stored in a Military Base, attached to a host or carried as cargo is NOT on
  *     the board (rule 12) — it is drawn as part of its host, whose `riders` say what it carries.
  */
+import { isBridgeFacing } from '../lib/bridges';
 import type { Facility, Planet, Settlement, Unit } from '../types';
 import type { AssetCategory } from '../lib/assetResolver';
 import type { LoadoutRider } from '../lib/loadouts';
@@ -446,13 +447,14 @@ export const PIECE_CATEGORY: Readonly<Record<PieceKind, AssetCategory>> = {
 export const FACINGS = [0, 90, 180, 270] as const;
 
 /**
- * Read a row's `facing` defensively. Anything that is not one of the four quarter-turns becomes 0:
- * a row written before the column existed, a unit (always 0), or a numeric that arrived as a
- * string over the wire. Drawing a piece at its default beats refusing to draw it.
+ * Read a row's `facing` defensively. Anything that is not one of the four quarter-turns — or one of
+ * the six hex directions a BRIDGE section faces (`bridges.ts`) — becomes 0: a row written before the
+ * column existed, a unit (always 0), or a numeric that arrived as a string over the wire. Drawing a
+ * piece at its default beats refusing to draw it.
  */
 export function facingOf(value: number | string | null | undefined): number {
   const n = typeof value === 'string' ? Number(value) : value;
-  return typeof n === 'number' && (FACINGS as readonly number[]).includes(n) ? n : 0;
+  return typeof n === 'number' && ((FACINGS as readonly number[]).includes(n) || isBridgeFacing(n)) ? n : 0;
 }
 
 /**

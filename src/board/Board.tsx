@@ -38,6 +38,9 @@ import {
   shouldDropPending,
   type PendingPlacement,
 } from './pendingPlacement';
+import { bridgeFacingOf, buildBridgeIndex, isBridgeType, nextBridgeFacing, type BridgeSectionInfo } from '../lib/bridges';
+import { boatSink, bridgeSectionsFromLive, deckPlacement, roadWorldY } from './bridgeBoard';
+import { BridgeSection } from './BridgeSection';
 import { adminVerbsFor, nextFacingOf, ADMIN_LABEL, hostControlsOn, placingBlockedByPause, showsPausedNotice, type AdminVerb } from './adminActions';
 import { AIR_CRUISE_ALTITUDE, FLIGHT_ALTITUDE, PIECE_WORLD_SCALE, TALLEST_PIECE_WORLD_HEIGHT } from './pieceScale';
 import { linkPoints, memberOffsets } from './groupMembers';
@@ -250,6 +253,9 @@ const NO_GHOST_PIECES: ReadonlyMap<string, LivePiece> = new Map();
  */
 const CARGO_CLEARANCE = CELL * 0.02;
 
+/** World distance between neighbouring cell centres — one bridge section's length (flat hex layout). */
+const CELL_STEP = Math.sqrt(3) * CELL;
+
 
 /** Planet-local world position (x, ground-y, z) of a hex cell — child of the spin group. */
 function cellPos(planet: GeneratedPlanet, q: number, r: number): [number, number, number] {
@@ -312,6 +318,8 @@ function LivePieceMarker({
   pos,
   manifest,
   onPick,
+  sinkFor,
+  onHeight,
 }: {
   piece: LivePiece;
   pos: [number, number, number];
@@ -329,11 +337,28 @@ function LivePieceMarker({
    */
   /** Called with the click count, so a double-click can mean something else. */
   onPick?: (clicks: number) => void;
+  /**
+   * How far to LOWER the model, given its drawn height in world units — a boat under a bridge, so
+   * it never looks like it is ploughing through the deck (founder, 2026-12-24). Absent: not lowered.
+   */
+  sinkFor?: (height: number) => number;
+  /** Told the model's drawn height, in world units, once it has loaded. */
+  onHeight?: (height: number) => void;
 }) {
+  const [height, setHeight] = useState<number | null>(null);
   // A host carrying riders draws the artist's COMBINATION art for exactly that load (a Battleship
   // with two Cruise Missiles); one with no riders, or a load nobody has drawn, draws its own art.
   const artRef = manifest ? pieceArtRef(manifest, piece) : null;
   if (!artRef) return null;
+  const measure =
+    sinkFor || onHeight
+      ? (m: { y: number }) => {
+          const h = m.y * PIECE_WORLD_SCALE;
+          setHeight(h);
+          onHeight?.(h);
+        }
+      : undefined;
+  const sink = sinkFor && height !== null ? sinkFor(height) : 0;
 
   // A GROUP is drawn as its members, close together and linked (founder, 2026-12-17 — replaces the
   // "×N" badge); a single unit or a structure is one member on its spot (`groupMembers.ts`).
@@ -377,7 +402,15 @@ function LivePieceMarker({
         {members.map(([x, z], i) => (
           <group key={i} position={[x, 0, z]}>
             {piece.hit ? (
-              <FittedModel key="hit" assetRef={artRef} manifest={manifest} scale={PIECE_WORLD_SCALE} tint={HIT_RED} />
+              <FittedModel
+                key="hit"
+                assetRef={artRef}
+                manifest={manifest}
+                scale={PIECE_WORLD_SCALE}
+                tint={HIT_RED}
+                lift={-sink}
+                onMeasure={measure}
+              />
             ) : (
               <FittedModel
                 key="art"
@@ -386,6 +419,8 @@ function LivePieceMarker({
                 scale={PIECE_WORLD_SCALE}
                 teamColor={color}
                 resourceColor={resourceColor}
+                lift={-sink}
+                onMeasure={measure}
               />
             )}
           </group>
@@ -488,6 +523,7 @@ function MovingPiece({
   domain,
   onPick,
   gameNow,
+  adjustY,
 }: {
   piece: LivePiece;
   journey: Journey;
@@ -499,8 +535,14 @@ function MovingPiece({
   onPick?: (cell: Axial, clicks: number) => void;
   /** The time the GAME is at — frozen while paused, so a truck stops dead on its road. */
   gameNow: () => number;
+  /**
+   * Where it is drawn when a bridge is under it, given where it would be and its drawn height: up on
+   * the deck for a driving piece, lowered beneath it for a boat. Absent: the ground decides.
+   */
+  adjustY?: (x: number, z: number, y: number, height: number) => number;
 }) {
   const ref = useRef<Group>(null);
+  const height = useRef(0);
   // A step at an exact point (set off from where it was paused) is drawn from there; y is unused.
   const pts = useMemo(
     () =>
@@ -523,7 +565,7 @@ function MovingPiece({
     const drawn = localDrawnAt(journey, { q: piece.q, r: piece.r }, gameNow());
     if (!drawn.segment || pts.length < 2) {
       const p = cellPos(planet, drawn.cell.q, drawn.cell.r);
-      g.position.set(p[0], p[1], p[2]);
+      g.position.set(p[0], adjustY ? adjustY(p[0], p[2], p[1], height.current) : p[1], p[2]);
       if (!turned.current) g.rotation.y = facingRotationY(piece.facing);
       return;
     }
@@ -545,7 +587,8 @@ function MovingPiece({
           from: journey.fromLift,
         })
       : 0;
-    g.position.set(x, planet.sampleElevation(x, z) + CARGO_CLEARANCE + lift, z);
+    const y = planet.sampleElevation(x, z) + CARGO_CLEARANCE + lift;
+    g.position.set(x, adjustY && lift === 0 ? adjustY(x, z, y, height.current) : y, z);
     if (b !== a) {
       // Faces along the step it is on, turning (not snapping) at each cell — the first leg snaps.
       const heading = Math.atan2(b[0] - a[0], b[2] - a[2]);
@@ -563,6 +606,7 @@ function MovingPiece({
         pos={[0, 0, 0]}
         manifest={manifest}
         onPick={onPick && ((clicks: number) => onPick(drawnCell(journey, { q: piece.q, r: piece.r }, gameNow()), clicks))}
+        onHeight={adjustY && ((h: number) => (height.current = h))}
       />
     </group>
   );
@@ -836,6 +880,80 @@ function Tile({
   // Troops and Tanks SHARING a cell fan out round it, not on top of each other (founder, 2026-12-16;
   // `cellCrowd.ts`). Ghosts are laid out with the living, so a ghost stays where its piece stood.
   const crowds = useMemo(() => boardCrowds([...live, ...(hitGhosts ?? [])]), [live, hitGhosts]);
+
+  // BRIDGES (founder, 2026-12-24; `lib/bridges.ts`). DRAWN from the living and the just-destroyed, so
+  // a section flashing red still meets its neighbours until the flash ends and the gap opens; RIDDEN
+  // from the living only — nothing stands on a section that is gone.
+  const bridgesDrawn = useMemo(
+    () => buildBridgeIndex(bridgeSectionsFromLive([...live, ...(hitGhosts ?? [])]), map),
+    [live, hitGhosts, map],
+  );
+  const bridgesRidden = useMemo(() => buildBridgeIndex(bridgeSectionsFromLive(live), map), [live, map]);
+  const deckOf = useCallback(
+    (info: BridgeSectionInfo) => deckPlacement(info, (q, r) => planet.field.get(q, r), CELL_STEP, PIECE_WORLD_SCALE),
+    [planet],
+  );
+  /**
+   * Where a unit at planet-local (x, z) is drawn when a bridge is over its cell, given the height `y`
+   * it would have and its drawn `height`: a driving piece rides the deck — level across it, down the
+   * ramps at its ends — and a boat is lowered just enough to pass beneath. Anything else, and any
+   * unit on a cell with no bridge, keeps `y`.
+   */
+  const bridgeY = useCallback(
+    (domain: Domain, x: number, z: number, y: number, height: number): number => {
+      if (bridgesRidden.sections.length === 0 || (domain !== 'surface' && domain !== 'sea')) return y;
+      const cell = worldToAxial({ x, z }, planetLayout(CELL));
+      const info = bridgesRidden.at(cell.q, cell.r);
+      if (!info) return y;
+      const deck = deckOf(info);
+      if (domain === 'sea') return y - boatSink(deck, y, height);
+      if (!info.complete) return y;
+      const c = axialToWorld(cell, planetLayout(CELL));
+      const next = axialToWorld({ q: cell.q + info.axis.q, r: cell.r + info.axis.r }, planetLayout(CELL));
+      const along = ((x - c.x) * (next.x - c.x) + (z - c.z) * (next.z - c.z)) / CELL_STEP;
+      return roadWorldY(deck, along);
+    },
+    [bridgesRidden, deckOf],
+  );
+  /** `bridgeY` for one unit type, or undefined when no bridge can matter to it. */
+  const bridgeYFor = (typeKey: string | null) => {
+    if (bridgesRidden.sections.length === 0) return undefined;
+    const domain = domainFor(typeKey);
+    if (domain !== 'surface' && domain !== 'sea') return undefined;
+    return (x: number, z: number, y: number, height: number) => bridgeY(domain, x, z, y, height);
+  };
+  /** Where a STANDING piece is drawn: its rest position, up on the deck if it is a truck on a bridge. */
+  const standingPos = (piece: LivePiece): [number, number, number] => {
+    const p = hovering(restPos(planet, piece), piece.hover);
+    if (piece.kind !== 'unit' || piece.hover || domainFor(piece.typeKey) !== 'surface') return p;
+    return [p[0], bridgeY('surface', p[0], p[2], p[1], 0), p[2]];
+  };
+  /** How far to lower a standing BOAT under a bridge, by its height — or undefined: not under one. */
+  const sinkFor = (piece: LivePiece) => {
+    if (piece.kind !== 'unit' || domainFor(piece.typeKey) !== 'sea' || !bridgesRidden.at(piece.q, piece.r)) return undefined;
+    const [x, y, z] = restPos(planet, piece);
+    return (height: number) => y - bridgeY('sea', x, z, y, height);
+  };
+  /** A bridge section, drawn as its joined shape on its cell — or null when it is not one. */
+  const bridgeSection = (piece: LivePiece, opts: { tint?: string; onPick?: (clicks: number) => void }) => {
+    if (piece.kind !== 'facility' || !isBridgeType(piece.typeKey)) return null;
+    const info = bridgesDrawn.at(piece.q, piece.r);
+    if (!info) return null;
+    const deck = deckOf(info);
+    const c = axialToWorld({ q: piece.q, r: piece.r }, planetLayout(CELL));
+    return (
+      <BridgeSection
+        manifest={manifest}
+        position={[c.x, deck.base, c.z]}
+        deck={deck}
+        facing={piece.facing}
+        tint={opts.tint}
+        onPick={opts.onPick}
+        name={`live-${piece.key}`}
+        userData={{ live: piece }}
+      />
+    );
+  };
   /** A piece's spot in its crowd (x, y, z from its cell centre) — y keeps it on the ground there. Null = centred. */
   const crowdOffset = (piece: LivePiece): [number, number, number] | null => {
     const o = crowds.offsets.get(piece.key);
@@ -915,15 +1033,21 @@ function Tile({
                 domain={domainFor(piece.typeKey)}
                 onPick={(cell, clicks) => onCellClick(tile.slot, cell.q, cell.r, clicks, { kind: piece.kind, id: piece.globalId })}
                 gameNow={gameNow}
+                adjustY={bridgeYFor(piece.typeKey)}
               />
             ) : (
-              <LivePieceMarker
-                key={piece.key}
-                piece={piece}
-                pos={hovering(restPos(planet, piece), piece.hover)}
-                manifest={manifest}
-                onPick={(clicks) => onCellClick(tile.slot, piece.q, piece.r, clicks, { kind: piece.kind, id: piece.globalId })}
-              />
+              bridgeSection(piece, {
+                onPick: (clicks) => onCellClick(tile.slot, piece.q, piece.r, clicks, { kind: piece.kind, id: piece.globalId }),
+              }) ?? (
+                <LivePieceMarker
+                  key={piece.key}
+                  piece={piece}
+                  pos={standingPos(piece)}
+                  manifest={manifest}
+                  onPick={(clicks) => onCellClick(tile.slot, piece.q, piece.r, clicks, { kind: piece.kind, id: piece.globalId })}
+                  sinkFor={sinkFor(piece)}
+                />
+              )
             )}
             </CrowdSpot>
           ) : null,
@@ -944,12 +1068,14 @@ function Tile({
                 gameNow={heldAt(piece.frozenAt ?? 0)}
               />
             ) : (
-              <LivePieceMarker
-                key={`ghost:${piece.key}`}
-                piece={piece}
-                pos={hovering(restPos(planet, piece), piece.hover)}
-                manifest={manifest}
-              />
+              bridgeSection(piece, { tint: HIT_RED }) ?? (
+                <LivePieceMarker
+                  key={`ghost:${piece.key}`}
+                  piece={piece}
+                  pos={hovering(restPos(planet, piece), piece.hover)}
+                  manifest={manifest}
+                />
+              )
             )}
             </CrowdSpot>
           ) : null,
@@ -1982,6 +2108,10 @@ function BoardScene() {
   // The selection is derived, never mirrored: once a piece is placed it leaves this list on
   // the next refetch, and a stale key simply resolves to "nothing selected".
   const selected = placeable.find((p) => p.key === selectedKey) ?? null;
+  // A bridge section turns through the six hex directions, not quarter turns (`lib/bridges.ts`), so
+  // the bar's facing is read as the nearest legal one for it.
+  const selectedIsBridge = selected?.kind === 'facility' && isBridgeType(selected.typeKey);
+  const placeFacing = selectedIsBridge ? bridgeFacingOf(facing) : facing;
   // The pause blocks placing — except a facility, for the host with their controls on (2026-12-17).
   const placeBlocked = placingBlockedByPause({ paused, hostControls, kind: selected?.kind });
 
@@ -2315,10 +2445,10 @@ function BoardScene() {
     const copy = liveBySlot.map((pieces) => pieces);
     const slot = pending.slot;
     if (slot < 0 || slot >= copy.length) return liveBySlot;
-    const ghost = pendingLivePiece(pending, nationId ?? null, facing);
+    const ghost = pendingLivePiece(pending, nationId ?? null, placeFacing);
     copy[slot] = [...copy[slot], { ...ghost, color: pieceColor(ghost.nationId, chosenColors) }];
     return copy;
-  }, [liveBySlot, pending, nationId, facing, chosenColors]);
+  }, [liveBySlot, pending, nationId, placeFacing, chosenColors]);
 
   /**
    * Place the selected piece on the clicked cell.
@@ -2352,7 +2482,7 @@ function BoardScene() {
       r,
       map: maps[slot],
       pieces: liveBySlot[slot] ?? [],
-      facing,
+      facing: placeFacing,
       cellOwner: cellOwnerFor(slot),
       buildRights,
       now: gameNow(),   // who has arrived where: one piece per cell (20261216212000)
@@ -2392,7 +2522,7 @@ function BoardScene() {
       r,
       map: maps[slot],
       pieces: liveBySlot[slot] ?? [],
-      facing,
+      facing: placeFacing,
       cellOwner: cellOwnerFor(slot),
       buildRights,
       now: gameNow(),   // who has arrived where: one piece per cell (20261216212000)
@@ -2478,6 +2608,7 @@ function BoardScene() {
       map: slot === null ? null : maps[slot] ?? null, domain: domainFor(carrier.type_key), tuning: DEFAULT_TUNING,
       pieces: boardRows, speed: speedFor(carrier.type_key), intervalMs: clock.intervalMs,
       cross: crossFor(carrier.type_key), airborne: airborneNow(carrier, gameNow()), now: gameNow(),
+      domainOf: domainFor,
     });
   };
 
@@ -2537,6 +2668,7 @@ function BoardScene() {
       map: slot === null ? null : maps[slot] ?? null, domain: domainFor(unit.type_key), tuning: DEFAULT_TUNING,
       pieces: boardRows, speed: speedFor(unit.type_key), intervalMs: clock.intervalMs,
       cross: crossFor(unit.type_key), airborne: airborneNow(unit, gameNow()), now: gameNow(),
+      domainOf: domainFor,
     });
   };
 
@@ -2967,7 +3099,8 @@ function BoardScene() {
         p_q: row.q,
         p_r: row.r,
         p_layer: row.layer ?? 0,
-        p_facing: nextFacingOf(row.facing),
+        // A bridge section turns to the next of its six hex directions; everything else a quarter.
+        p_facing: isBridgeType(row.type_key) ? nextBridgeFacing(facingOf(row.facing)) : nextFacingOf(row.facing),
       });
       setActionStatus(statusFromRpc(data, error));
       await refresh();
@@ -3641,7 +3774,7 @@ function BoardScene() {
     for (const verb of adminVerbsFor({ role: hostControls ? profile?.role : null, piece: row, paused })) {
       inspectorActions.push({
         key: `admin-${verb}`,
-        label: ADMIN_LABEL[verb],
+        label: verb === 'rotate' && isBridgeType(row.type_key) ? 'Rotate 60°' : ADMIN_LABEL[verb],
         onClick: run[verb],
         disabled: placing,
       });
@@ -3791,7 +3924,7 @@ function BoardScene() {
       planets: dbPlanets,
       map: maps[slot],
       pieces: liveBySlot[slot] ?? [],
-      facing,
+      facing: placeFacing,
       cellOwner: cellOwnerFor(slot),
       buildRights,
     });
@@ -4276,8 +4409,9 @@ function BoardScene() {
       ) : (
       <PlacementBar
         mode={mode}
-        facing={facing}
-        onRotate={() => setFacing(nextFacing)}
+        facing={placeFacing}
+        onRotate={() => setFacing((f) => (selectedIsBridge ? nextBridgeFacing(bridgeFacingOf(f)) : nextFacing(f)))}
+        rotateStep={selectedIsBridge ? 60 : 90}
         pendingPlacement={pending !== null}
         onConfirmPlacement={confirmPlacement}
         onCancelPlacement={() => {
@@ -4292,7 +4426,7 @@ function BoardScene() {
               // A unit is always previewed at 0°. It cannot be turned before placing (its heading
               // comes from its route), so showing it at the facing the player last chose for a
               // BUILDING would be showing them something the board is not about to do.
-              facing={selected.kind === 'unit' ? 0 : facing}
+              facing={selected.kind === 'unit' ? 0 : placeFacing}
               nationId={nationId ?? null}
               chosenColors={chosenColors}
               manifest={manifest}

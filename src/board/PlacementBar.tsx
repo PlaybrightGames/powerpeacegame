@@ -91,8 +91,13 @@ export interface PlacementBarProps {
    * board owns the canvas; the bar only decides where it sits and when it is shown.
    */
   preview?: React.ReactNode;
-  /** Step to the next quarter-turn. */
+  /** Step to the next facing. */
   onRotate: () => void;
+  /**
+   * How far one press turns the piece, in degrees: 90 for buildings, 60 for a bridge section, which
+   * faces any of the six hex directions (`lib/bridges.ts`). Default 90.
+   */
+  rotateStep?: number;
   /**
    * True once the player has put the piece on a cell but not yet confirmed it.
    *
@@ -168,6 +173,7 @@ export function PlacementBar({
   onCollapsedChange,
   facing,
   onRotate,
+  rotateStep = 90,
   preview,
   pendingPlacement = false,
   onConfirmPlacement,
@@ -265,7 +271,7 @@ export function PlacementBar({
                   style={ROTATE_STYLE}
                   aria-label={`Rotate the piece before placing it. Currently facing ${facing} degrees.`}
                 >
-                  Rotate 90° — facing {facing}°
+                  Rotate {rotateStep}° — facing {facing}°
                 </button>
               )}
               {/* CONFIRM PLACEMENT. Shown only once the piece is standing on a cell, because until

@@ -37,7 +37,9 @@ import type { Domain } from '../lib/terrain';
 import type { Planet } from '../types';
 import type { Axial } from '../lib/hex';
 import { pathCumulativeCosts } from '../lib/pathfinding';
-import { routeEndRefusal } from '../lib/cellOccupancy';
+import { routeEndRefusal, type DomainOf } from '../lib/cellOccupancy';
+import { isBridgeType, onBridgeDeck, NO_BRIDGES, type BridgeIndex } from '../lib/bridges';
+import { bridgesOnPlanet } from './bridgeBoard';
 
 /** A cell on a specific planet. `planetId` null means the between-planets travel grid. */
 export interface RouteCell {
@@ -142,7 +144,9 @@ export function adjacentCarriers(
 }
 
 /**
- * Cells a convoy cannot drive through: every STRUCTURE standing on this planet.
+ * Cells a convoy cannot drive through: every STRUCTURE standing on this planet — except a BRIDGE,
+ * which is not in the way but the way itself: trucks cross it by its own rules (`bridgeStep`, ends
+ * only) and boats pass under it.
  *
  * The founder's rule — "it can overlap with trucks but it can't drive through buildings". Units are
  * deliberately absent: two vehicles sharing a cell is fine, a lorry inside a warehouse is not. All
@@ -161,6 +165,7 @@ export function blockedCells(
   const out = new Set<string>();
   for (const p of pieces) {
     if (p.kind === 'unit') continue; // vehicles share ground
+    if (isBridgeType(p.type_key)) continue; // crossed or sailed under, never driven around
     if (p.planet_id !== planetId || p.q === null || p.r === null) continue;
     const key = `${p.q},${p.r}`;
     if (!spared.has(key)) out.add(key);
@@ -168,14 +173,21 @@ export function blockedCells(
   return out;
 }
 
-/** The facility or settlement standing on a cell, if any. */
+/**
+ * The facility or settlement standing on a cell, if any — a BRIDGE excepted: a unit sent to a bridge
+ * goes onto it (a truck) or under it (a boat), not to the cell beside it.
+ */
 export function structureAt(
   pieces: readonly BoardPieceRow[],
   planetId: string | null,
   q: number,
   r: number,
 ): BoardPieceRow | null {
-  return pieces.find((p) => p.kind !== 'unit' && p.planet_id === planetId && p.q === q && p.r === r) ?? null;
+  return (
+    pieces.find(
+      (p) => p.kind !== 'unit' && !isBridgeType(p.type_key) && p.planet_id === planetId && p.q === q && p.r === r,
+    ) ?? null
+  );
 }
 
 /**
@@ -431,6 +443,11 @@ export interface RouteOfferInput {
   /** Everything on the board, so structures in the way can block the route. */
   pieces?: readonly BoardPieceRow[];
   /**
+   * Each unit type's movement domain (`unit_types.domain`), so a truck on a bridge's deck and a boat
+   * beneath it are not taken to be in each other's way (`cellTakenRefusal`).
+   */
+  domainOf?: DomainOf;
+  /**
    * Game time now, in intervals — which pieces have arrived where they were going, for the
    * one-piece-per-cell rule. Omitted, every piece on a journey is taken to be on its way.
    */
@@ -520,7 +537,9 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
   // "go to it", answered with the cheapest free cell next to it.
   const pieces = input.pieces ?? [];
   const blocked = blockedCells(pieces, planet.planet_id, [origin]);
-  const pathOpts = { blocked: (bq: number, br: number) => blocked.has(`${bq},${br}`) };
+  // Bridges: a truck crosses a complete one, on and off at its ends (`bridgeStep`).
+  const bridges = bridgesOnPlanet(pieces, planet.planet_id, map);
+  const pathOpts = { blocked: (bq: number, br: number) => blocked.has(`${bq},${br}`), bridges };
 
   const beside = structureAt(pieces, planet.planet_id, q, r);
   let goal: Axial = { q, r };
@@ -540,6 +559,7 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
     let best: { cell: Axial; score: number } | null = null;
     for (const n of around) {
       if (!map.tileAt(n.q, n.r) || blocked.has(`${n.q},${n.r}`)) continue;
+      if (restRefusal(domain, map, n.q, n.r, tuning, bridges)) continue;
       if (endRefusal(input, planet.planet_id, n.q, n.r)) continue;   // one piece per cell (20261216212000)
       const [cheapest] = routeOptions(map, { q: origin.q, r: origin.r }, n, domain, tuning, {
         count: 1,
@@ -553,7 +573,7 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
     goal = best.cell;
   }
 
-  const refusal = restRefusal(domain, map, goal.q, goal.r, tuning);
+  const refusal = restRefusal(domain, map, goal.q, goal.r, tuning, bridges);
   if (refusal) return notice(refusal);
   const taken = endRefusal(input, planet.planet_id, goal.q, goal.r);
   if (taken) return notice(taken);
@@ -603,14 +623,14 @@ export function routeOffer(input: RouteOfferInput): RouteOffer {
   // nothing to time it by.
   const choices: RouteChoice[] = [];
   for (const f of found) {
-    const costs = pathCumulativeCosts(map, f.cells, domain, tuning);
+    const costs = pathCumulativeCosts(map, f.cells, domain, tuning, { bridges });
     if (!costs) continue;
     choices.push({
       cells: f.cells,
       // Steps, not just cells, so the water flag reaches the server (`routeShipmentArgs` used to
       // stamp a bare planet id over the cells and lose it), and so does each step's cost.
       steps: withCosts(
-        tagNoRest(f.cells.map((c) => ({ p: planet.planet_id, q: c.q, r: c.r })), () => map, domain, tuning),
+        tagNoRest(f.cells.map((c) => ({ p: planet.planet_id, q: c.q, r: c.r })), () => map, domain, tuning, bridges),
         costs,
       ),
       cost: f.cost,
@@ -663,6 +683,7 @@ function endRefusal(input: RouteOfferInput, planetId: string | null, q: number, 
     q,
     r,
     input.now,
+    input.domainOf,
   );
 }
 
@@ -684,17 +705,26 @@ function restRefusal(
   q: number,
   r: number,
   tuning: MovementTuning,
+  bridges: BridgeIndex = NO_BRIDGES,
 ): string | null {
   const tile = map?.tileAt(q, r);
   if (!tile || canRest(domain, tile.type, tuning)) return null;
+  // A truck may stop on a finished bridge's deck, whatever lies beneath it.
+  if (domain === 'surface' && onBridgeDeck(bridges, q, r)) return null;
   if (domain === 'sea') return 'A boat can only stop on water — pick a cell at sea.';
   if (isWater(tile.type)) return 'Nothing can land on water — pick somewhere on land.';
   return 'That is not ground this unit can stop on.';
 }
 
 /** True when this unit could be left standing on this cell. */
-const canRestOn = (domain: Domain, map: PlanetMap | null, q: number, r: number, tuning: MovementTuning): boolean =>
-  restRefusal(domain, map, q, r, tuning) === null;
+const canRestOn = (
+  domain: Domain,
+  map: PlanetMap | null,
+  q: number,
+  r: number,
+  tuning: MovementTuning,
+  bridges: BridgeIndex = NO_BRIDGES,
+): boolean => restRefusal(domain, map, q, r, tuning, bridges) === null;
 
 /**
  * Mark every step of a route this unit may NOT be left standing on — water, for anything that
@@ -707,9 +737,10 @@ function tagNoRest(
   mapOf: (planetId: string) => PlanetMap | null,
   domain: Domain,
   tuning: MovementTuning,
+  bridges: BridgeIndex = NO_BRIDGES,
 ): RouteStep[] {
   return steps.map((step) =>
-    step.p !== null && !canRestOn(domain, mapOf(step.p), step.q, step.r, tuning)
+    step.p !== null && !canRestOn(domain, mapOf(step.p), step.q, step.r, tuning, bridges)
       ? { ...step, w: true }
       : step,
   );

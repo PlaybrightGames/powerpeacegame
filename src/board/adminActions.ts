@@ -89,6 +89,7 @@ export function nextFacingOf(current: number | string | null | undefined): numbe
 
 /** The words on the buttons, so the card and its tests agree on them. */
 export const ADMIN_LABEL: Record<AdminVerb, string> = {
+  // A bridge section turns 60° a press (six hex directions); the board labels it as such.
   rotate: 'Rotate 90°',
   move: 'Move',
   unplace: 'Take off board',

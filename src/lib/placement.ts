@@ -32,6 +32,12 @@ export interface BuildRules {
 const DEFAULT_NON_BUILDABLE: readonly TerrainType[] = ['ocean', 'space'];
 
 /**
+ * A BRIDGE section may go on any cell of a planet, water included — spanning water is the point of
+ * it (founder, 2026-12-24: "Any cell type is fine"). Only the void between planets is out.
+ */
+export const BRIDGE_BUILD_RULES: BuildRules = { nonBuildableTypes: ['space'] };
+
+/**
  * True when cell `(q, r)` is valid GROUND to build on: it exists, its terrain type is buildable,
  * and (if `maxSlope` is set) it isn't too steep relative to its neighbours. This is terrain only —
  * occupancy and land ownership are separate ({@link canPlace}).

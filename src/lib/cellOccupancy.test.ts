@@ -77,3 +77,38 @@ describe('who is on a cell', () => {
     expect(routeEndRefusal(rows, { id: 9, typeKey: 'Truck' }, 'p1', 1, 0)).toBe(`A Bomber is already on that cell. ${SHARE}`);
   });
 });
+
+describe('a bridge cell — a driving piece on the deck, a boat beneath (founder, 2026-12-24)', () => {
+  const DOMAINS: Record<string, string> = { Truck: 'surface', Tank: 'surface', Barge: 'sea', Frigate: 'sea', Plane: 'air' };
+  const domainOf = (t: string | null) => (t ? DOMAINS[t] ?? null : null);
+  const bridge = { kind: 'facility' as const, typeKey: 'Bridge', level: 'ground' as const, key: 'facility:1' };
+  const unit = (typeKey: string, key: string) => ({ kind: 'unit' as const, typeKey, level: 'ground' as const, key });
+  const arriving = (typeKey: string) => ({ kind: 'unit' as const, typeKey, level: 'ground' as const });
+
+  it('a truck may drive onto the bridge, and a boat sail under it', () => {
+    expect(cellTakenRefusal([bridge], arriving('Truck'), domainOf)).toBeNull();
+    expect(cellTakenRefusal([bridge], arriving('Barge'), domainOf)).toBeNull();
+  });
+
+  it('a truck on the deck and a boat beneath do not get in each other\'s way', () => {
+    expect(cellTakenRefusal([bridge, unit('Truck', 'unit:2')], arriving('Barge'), domainOf)).toBeNull();
+    expect(cellTakenRefusal([bridge, unit('Barge', 'unit:3')], arriving('Truck'), domainOf)).toBeNull();
+  });
+
+  it('but each level of the bridge still holds one piece', () => {
+    expect(cellTakenRefusal([bridge, unit('Truck', 'unit:2')], arriving('Truck'), domainOf)).toMatch(/Only Troops and Tanks/);
+    expect(cellTakenRefusal([bridge, unit('Barge', 'unit:3')], arriving('Frigate'), domainOf)).toMatch(/Only Troops and Tanks/);
+  });
+
+  it('a flyer cannot land on a bridge, and no building goes on one', () => {
+    expect(cellTakenRefusal([bridge], arriving('Plane'), domainOf)).toMatch(/Units cannot stand on a building/);
+    expect(cellTakenRefusal([bridge], { kind: 'facility', typeKey: 'Oil Rig', level: 'ground' }, domainOf)).toBe(
+      'That cell is already occupied.',
+    );
+  });
+
+  it('any other building is still solid to every unit', () => {
+    const rig = { kind: 'facility' as const, typeKey: 'Oil Rig', level: 'ground' as const, key: 'facility:9' };
+    expect(cellTakenRefusal([rig], arriving('Barge'), domainOf)).toMatch(/Units cannot stand on a building/);
+  });
+});

@@ -18,6 +18,7 @@
 import { axialNeighbors, type Axial } from './hex';
 import { canEnter, stepCost } from './cost';
 import { edgeCrossesWater } from './waterEdges';
+import { bridgeStep, onBridgeDeck, type BridgeIndex } from './bridges';
 import type { Domain } from './terrain';
 import type { MapTile, PlanetMap } from './mapData';
 import type { MovementTuning } from './tuning';
@@ -65,6 +66,12 @@ export interface PathOptions {
    * The GOAL is, so a caller wanting to arrive AT a structure must exclude that one cell itself.
    */
   blocked?: (q: number, r: number) => boolean;
+  /**
+   * The bridges on this planet (`./bridges.ts`). A DRIVING piece may then cross a complete bridge —
+   * on and off at its ends only, a flat step per cell whatever lies under it — and is kept off any
+   * section from the side. Boats and flyers ignore bridges. Omitted: no bridges.
+   */
+  bridges?: BridgeIndex;
 }
 
 /** A found route: the cells start→goal inclusive, plus its total travel-point cost. */
@@ -151,6 +158,40 @@ function edgeCost(
 }
 
 /**
+ * The weight of one step for a DRIVING piece where a bridge has a say (`bridgeStep`): a flat step
+ * along a complete bridge, `Infinity` onto or off one from the side, or `null` to let the terrain
+ * decide as usual.
+ */
+function bridgeWeight(
+  bridges: BridgeIndex | undefined,
+  from: Axial,
+  to: Axial,
+  domain: Domain,
+  tuning: MovementTuning,
+): number | null {
+  if (!bridges || domain !== 'surface') return null;
+  const verdict = bridgeStep(bridges, from, to);
+  if (verdict === 'free') return tuning.hexStepCost;
+  if (verdict === 'blocked') return Infinity;
+  return null;
+}
+
+/** May a piece of `domain` stand on `(q, r)` to set off — its terrain, or a complete bridge's deck. */
+function canStand(
+  map: PlanetMap,
+  q: number,
+  r: number,
+  domain: Domain,
+  tuning: MovementTuning,
+  bridges: BridgeIndex | undefined,
+): boolean {
+  const tile = map.tileAt(q, r);
+  if (!tile) return false;
+  if (canEnter(domain, tile.type, tuning)) return true;
+  return domain === 'surface' && bridges !== undefined && onBridgeDeck(bridges, q, r);
+}
+
+/**
  * Minimum-cost route from `from` to `goal` on one planet for a unit of `domain`, or `null` if
  * the goal is unreachable (off-map, walled off, or — with `maxCost` — beyond budget).
  *
@@ -169,11 +210,12 @@ export function findPath(
   const maxCost = options.maxCost ?? Infinity;
   const penalty = options.cellPenalty;
   const blocked = options.blocked;
+  const bridges = options.bridges;
 
   const startTile = map.tileAt(from.q, from.r);
   const goalTile = map.tileAt(goal.q, goal.r);
   if (!startTile || !goalTile) return null;
-  if (!canEnter(domain, startTile.type, tuning)) return null;
+  if (!canStand(map, from.q, from.r, domain, tuning, bridges)) return null;
 
   const startKey = key(from.q, from.r);
   const goalKey = key(goal.q, goal.r);
@@ -197,9 +239,11 @@ export function findPath(
       const nbTile = map.tileAt(nb.q, nb.r);
       if (!nbTile) continue; // off the baked extent
       if (blocked && blocked(nb.q, nb.r)) continue; // something is standing there
-      // Water too thin for the grid still separates the land it runs between.
-      if (crossesWater(uTile, dir, domain, tuning)) continue;
-      const w = edgeCost(uTile, nbTile, domain, tuning, flightLayer);
+      // A bridge decides any step that touches one; otherwise water too thin for the grid still
+      // separates the land it runs between.
+      const onBridge = bridgeWeight(bridges, u, nb, domain, tuning);
+      if (onBridge === null && crossesWater(uTile, dir, domain, tuning)) continue;
+      const w = onBridge ?? edgeCost(uTile, nbTile, domain, tuning, flightLayer);
       if (!Number.isFinite(w)) continue; // impassable
       // A toll makes a cell unattractive, never impassable: an alternative route search must not
       // be able to cut the map in two and report "no route" for somewhere plainly walkable.
@@ -239,12 +283,13 @@ export function reachable(
   domain: Domain,
   tuning: MovementTuning,
   budget: number,
-  options: Pick<PathOptions, 'flightLayer'> = {},
+  options: Pick<PathOptions, 'flightLayer' | 'bridges'> = {},
 ): ReachableCell[] {
   const flightLayer = options.flightLayer ?? 0;
+  const bridges = options.bridges;
 
   const startTile = map.tileAt(from.q, from.r);
-  if (!startTile || !canEnter(domain, startTile.type, tuning)) return [];
+  if (!startTile || !canStand(map, from.q, from.r, domain, tuning, bridges)) return [];
 
   const startKey = key(from.q, from.r);
   const dist = new Map<string, number>([[startKey, 0]]);
@@ -262,7 +307,7 @@ export function reachable(
     for (const nb of axialNeighbors(u)) {
       const nbTile = map.tileAt(nb.q, nb.r);
       if (!nbTile) continue;
-      const w = edgeCost(uTile, nbTile, domain, tuning, flightLayer);
+      const w = bridgeWeight(bridges, u, nb, domain, tuning) ?? edgeCost(uTile, nbTile, domain, tuning, flightLayer);
       if (!Number.isFinite(w)) continue;
       const nd = d + w;
       if (nd > budget) continue;
@@ -296,13 +341,12 @@ export function pathCumulativeCosts(
   cells: readonly Axial[],
   domain: Domain,
   tuning: MovementTuning,
-  options: Pick<PathOptions, 'flightLayer'> = {},
+  options: Pick<PathOptions, 'flightLayer' | 'bridges'> = {},
 ): number[] | null {
   const flightLayer = options.flightLayer ?? 0;
   if (cells.length === 0) return null;
 
-  const first = map.tileAt(cells[0].q, cells[0].r);
-  if (!first || !canEnter(domain, first.type, tuning)) return null;
+  if (!canStand(map, cells[0].q, cells[0].r, domain, tuning, options.bridges)) return null;
 
   const cumulative = [0];
   for (let i = 1; i < cells.length; i++) {
@@ -310,7 +354,7 @@ export function pathCumulativeCosts(
     const b = map.tileAt(cells[i].q, cells[i].r);
     if (!a || !b) return null;
     if (!areAdjacent(cells[i - 1], cells[i])) return null;
-    const w = edgeCost(a, b, domain, tuning, flightLayer);
+    const w = bridgeWeight(options.bridges, cells[i - 1], cells[i], domain, tuning) ?? edgeCost(a, b, domain, tuning, flightLayer);
     if (!Number.isFinite(w)) return null;
     cumulative.push(cumulative[i - 1] + w);
   }
@@ -326,7 +370,7 @@ export function pathCost(
   cells: readonly Axial[],
   domain: Domain,
   tuning: MovementTuning,
-  options: Pick<PathOptions, 'flightLayer'> = {},
+  options: Pick<PathOptions, 'flightLayer' | 'bridges'> = {},
 ): number | null {
   const cumulative = pathCumulativeCosts(map, cells, domain, tuning, options);
   return cumulative === null ? null : cumulative[cumulative.length - 1];

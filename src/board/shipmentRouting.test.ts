@@ -824,3 +824,58 @@ describe('every route step carries its cost so far, c (MILITARY_GEOMETRY.md C3)'
     rising(cs);
   });
 });
+
+describe('routeOffer — bridges (founder, 2026-12-24)', () => {
+  // A river two cells wide (q = 0, 1) splits the planet; a truck stands on the west bank.
+  const river: PlanetMap = loadPlanetMap({
+    planetId: 'p0',
+    tiles: hexesInRange(5).map(({ q, r }) => ({
+      q, r, height: 0, layer: 0, type: (q === 0 || q === 1 ? 'ocean' : 'plain') as TerrainType,
+    })),
+  });
+  const base = {
+    nationId: 'A', slot: 0, planets, map: river, domain: 'surface' as const,
+    tuning: T, speed: SPEED, intervalMs: INTERVAL,
+    origin: { planetId: 'p0', q: -3, r: 0 },
+  };
+  const section = (id: number, q: number, nation = 'B'): BoardPieceRow => ({
+    kind: 'facility', id, nation, type_key: 'Bridge', planet_id: 'p0', q, r: 0, layer: 0, facing: 30,
+  });
+  const DOMAINS: Record<string, string> = { Truck: 'surface', Barge: 'sea' };
+  const domainOf = (t: string | null) => (t ? DOMAINS[t] ?? null : null);
+
+  it('with no bridge a truck has no way across', () => {
+    const offer = routeOffer({ ...base, shipment: held(), q: 3, r: 0, pieces: [carrier()] });
+    expect(offer.ok).toBe(false);
+  });
+
+  it('drives across anyone\'s finished bridge, over both its sections', () => {
+    const pieces = [carrier(), section(1, 0), section(2, 1)];
+    const offer = routeOffer({ ...base, shipment: held(), q: 3, r: 0, pieces, domainOf });
+    expect(offer.ok).toBe(true);
+    if (!offer.ok) return;
+    const cells = offer.choices[0]!.steps!.map((s) => `${s.q},${s.r}`);
+    expect(cells).toContain('0,0');
+    expect(cells).toContain('1,0');
+  });
+
+  it('may be sent to stop ON the deck — the bridge is not a building to park beside', () => {
+    const pieces = [carrier(), section(1, 0), section(2, 1)];
+    const offer = routeOffer({ ...base, shipment: held(), q: 0, r: 0, pieces, domainOf });
+    expect(offer.ok).toBe(true);
+    if (offer.ok) expect(offer.destination).toEqual({ planetId: 'p0', q: 0, r: 0 });
+  });
+
+  it('a boat beneath the deck does not stop a truck stopping on it', () => {
+    const barge: BoardPieceRow = { kind: 'unit', id: 77, nation: 'B', type_key: 'Barge', planet_id: 'p0', q: 0, r: 0, layer: 0 };
+    const pieces = [carrier(), section(1, 0), section(2, 1), barge];
+    const offer = routeOffer({ ...base, shipment: held(), q: 0, r: 0, pieces, domainOf });
+    expect(offer.ok).toBe(true);
+  });
+
+  it('an unfinished bridge carries nothing', () => {
+    const pieces = [carrier(), section(1, 0)];
+    const offer = routeOffer({ ...base, shipment: held(), q: 3, r: 0, pieces, domainOf });
+    expect(offer.ok).toBe(false);
+  });
+});

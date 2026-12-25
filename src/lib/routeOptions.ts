@@ -43,8 +43,8 @@ export interface RouteOptionsConfig {
    * route wearing a hat. Default 0.6 — at 60% shared cells two routes read as one on the board.
    */
   maxOverlap?: number;
-  /** Passed through to `findPath` (`flightLayer`, `maxCost`, `blocked`). */
-  path?: Pick<PathOptions, 'flightLayer' | 'maxCost' | 'blocked'>;
+  /** Passed through to `findPath` (`flightLayer`, `maxCost`, `blocked`, `bridges`). */
+  path?: Pick<PathOptions, 'flightLayer' | 'maxCost' | 'blocked' | 'bridges'>;
 }
 
 const key = (c: Axial): string => `${c.q},${c.r}`;
@@ -107,7 +107,7 @@ export function routeOptions(
     }
 
     // The search ran under a toll, so its `cost` is fiction. Price the route as walked.
-    // Priced as a plain walk: `pathCost` takes only `flightLayer`, so the toll AND the blocking
+    // Priced as a plain walk: `pathCost` takes only `flightLayer` and `bridges`, so the toll AND the blocking
     // predicate are both out of the number, which is what makes the ranking honest.
     const trueCost = pathCost(map, candidate.cells, domain, tuning, pathOpts);
     if (trueCost === null) break; // not reachable as a plain walk — should not happen, so stop

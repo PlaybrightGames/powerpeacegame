@@ -12,10 +12,15 @@
  *   - No unit stands on a building; no building goes where a unit stands. A flyer in the air above
  *     a cell does not conflict with what is on the ground.
  *   - A piece on its way somewhere is not on any cell yet: it counts where it ends up.
+ *   - A BRIDGE section's cell is the exception (founder, 2026-12-24): one driving piece may stand on
+ *     its deck and one boat beneath it, each still alone on its own level of the bridge. It needs the
+ *     units' movement domains, which `domainOf` supplies; without it a unit may still go onto a
+ *     bridge, but two units are judged as on any other cell (the server decides).
  *
  * Pure: no React, no three.js.
  */
 import { crowds } from './cellCrowd';
+import { isBridgeType } from './bridges';
 
 export type CellLevel = 'ground' | 'air';
 export type OccupantKind = 'unit' | 'facility' | 'settlement';
@@ -53,22 +58,42 @@ function structureType(o: CellOccupant): string {
   return o.kind === 'settlement' ? 'Settlement' : 'Facility';
 }
 
+/** A unit type's movement domain (`unit_types.domain`: surface / sea / air), or null when unknown. */
+export type DomainOf = (typeKey: string | null) => string | null | undefined;
+
+/** The domains that use a bridge: driving pieces on its deck, boats beneath it. */
+const BRIDGE_DOMAINS: ReadonlySet<string> = new Set(['surface', 'sea']);
+
 /**
  * Why `arriving` cannot end up on a cell holding `occupants`, in the server's sentence — or null.
  * Occupants on the other level are ignored. Structures are checked before units, as the server does.
+ * `domainOf` lets a bridge cell hold a driving piece and a boat at once (see the module comment).
  */
-export function cellTakenRefusal(occupants: readonly CellOccupant[], arriving: Arriving): string | null {
+export function cellTakenRefusal(
+  occupants: readonly CellOccupant[],
+  arriving: Arriving,
+  domainOf?: DomainOf,
+): string | null {
   const here = occupants
     .filter((o) => o.level === arriving.level && (arriving.key === undefined || o.key !== arriving.key))
     .sort((a, b) => Number(a.kind === 'unit') - Number(b.kind === 'unit'));
+  const bridgeHere = here.some((o) => o.kind === 'facility' && isBridgeType(o.typeKey));
+  const domain = (typeKey: string | null): string | null => domainOf?.(typeKey) ?? null;
   for (const o of here) {
     if (arriving.kind !== 'unit') {
       if (o.kind === 'unit') return `${occupantPhrase(o.typeKey)} on that cell. A building needs a cell with no unit on it.`;
       return 'That cell is already occupied.';
     }
     if (o.kind !== 'unit') {
+      // A driving piece goes onto a bridge, a boat beneath it.
+      const usesBridge = !domainOf || BRIDGE_DOMAINS.has(domain(arriving.typeKey) ?? '');
+      if (arriving.level === 'ground' && isBridgeType(o.typeKey) && usesBridge) continue;
       return `${occupantPhrase(structureType(o)).replace(/ is$/, '')} stands on that cell. Units cannot stand on a building.`;
     }
+    // On a bridge's cell the deck and the water beneath are different places.
+    const mine = domain(arriving.typeKey);
+    const theirs = domain(o.typeKey);
+    if (bridgeHere && mine !== null && theirs !== null && mine !== theirs) continue;
     if (arriving.level === 'ground' && crowds(arriving.typeKey) && crowds(o.typeKey)) continue;
     if (arriving.inSpace) {
       return `${occupantPhrase(o.typeKey)} already on that cell of open space. Only one piece can hold a cell of open space.`;
@@ -179,6 +204,7 @@ export function routeEndRefusal(
   q: number,
   r: number,
   now?: number,
+  domainOf?: DomainOf,
 ): string | null {
   return cellTakenRefusal(rowOccupantsAt(rows, planetId, q, r, now), {
     kind: 'unit',
@@ -186,5 +212,5 @@ export function routeEndRefusal(
     level: planetId === null ? 'air' : 'ground',
     inSpace: planetId === null,
     key: unit.id == null ? undefined : `unit:${unit.id}`,
-  });
+  }, domainOf);
 }

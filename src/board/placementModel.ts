@@ -26,6 +26,7 @@
 import type { Facility, FacilityType, Planet, Settlement, Unit } from '../types';
 import type { PlanetMap } from '../lib/mapData';
 import {
+  BRIDGE_BUILD_RULES,
   buildOwnedLand,
   canPlace,
   cellKey,
@@ -39,6 +40,8 @@ import { axialDistance, axialNeighbors, type Axial } from '../lib/hex';
 import { MILITARY_BASE_TYPE, WORKER_TYPE, unitState } from '../lib/militaryState';
 import { PIECE_KIND_LABEL, type LivePiece, type PieceKind } from './livePieces';
 import { cellTakenRefusal, occupantsAt } from '../lib/cellOccupancy';
+import { bridgeFacingOf, chainLengthIfPlaced, isBridgeType, MAX_BRIDGE_SECTIONS } from '../lib/bridges';
+import { bridgeSectionsFromLive } from './bridgeBoard';
 
 // ── The player's own unplaced pieces ─────────────────────────────────────────
 
@@ -257,6 +260,8 @@ export interface PlaceContextInput {
   piece?: PlacingPiece | null;
   /** The piece must stand on the shore (its facility type's `requires_coast`). */
   requiresCoast?: boolean;
+  /** The piece is a bridge section, which may stand on water ({@link BRIDGE_BUILD_RULES}). */
+  bridge?: boolean;
 }
 
 /**
@@ -272,11 +277,13 @@ export interface PlaceContextInput {
 export function placeContextFor(input: PlaceContextInput): PlaceContext {
   const occupied = occupiedStructureCells(input.pieces);
   const requiresCoast = input.requiresCoast === true;
-  if (input.frontier) return { map: input.map, occupied, requiresCoast };
+  const rules = input.bridge ? BRIDGE_BUILD_RULES : undefined;
+  if (input.frontier) return { map: input.map, occupied, requiresCoast, rules };
   return {
     map: input.map,
     occupied,
     requiresCoast,
+    rules,
     onOwnLand: buildOwnedLand({
       nationId: input.nationId ?? '',
       cellOwner: input.cellOwner,
@@ -379,8 +386,11 @@ export type PlacementIntent =
 export function placementIntent(input: PlacementIntentInput): PlacementIntent {
   const { piece, nationId, slot, planets, q, r, map, pieces } = input;
   // A unit is always sent as 0: `place_piece()` ignores facing for units, and sending the bar's
-  // dialled-up value would imply the board stores something it does not.
-  const facing = input.piece?.kind === 'unit' ? 0 : normaliseFacing(input.facing);
+  // dialled-up value would imply the board stores something it does not. A bridge section faces one
+  // of the six hex directions instead of a quarter turn.
+  const bridge = input.piece?.kind === 'facility' && isBridgeType(input.piece.typeKey);
+  const facing =
+    input.piece?.kind === 'unit' ? 0 : bridge ? bridgeFacingOf(input.facing ?? 0) : normaliseFacing(input.facing);
 
   if (!nationId) {
     return {
@@ -431,8 +441,23 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     planetId: planet.planet_id,
     piece: { kind: piece.kind, id: piece.globalId },
     requiresCoast: piece.requiresCoast,
+    bridge,
   });
   if (!verdict.ok) return { ok: false, status: refusalStatus(verdict.reason) };
+
+  // A bridge joins the sections along its line, up to three (`place_piece` counts the same way).
+  if (bridge) {
+    const sections = bridgeSectionsFromLive(pieces.filter((p) => p.planetId === planet.planet_id));
+    if (chainLengthIfPlaced(sections, q, r, facing, piece.key) > MAX_BRIDGE_SECTIONS) {
+      return {
+        ok: false,
+        status: {
+          tone: 'notice',
+          message: `A bridge can be at most ${MAX_BRIDGE_SECTIONS} sections long — this one would join a bridge that is already that long.`,
+        },
+      };
+    }
+  }
 
   return {
     ok: true,
