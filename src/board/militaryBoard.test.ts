@@ -32,6 +32,7 @@ import {
 import { boardRowsFromOwnTables, type BoardPieceRow } from './livePieces';
 import { loadPlanetMap, type PlanetMap } from '../lib/mapData';
 import { hexesInRange, type Axial } from '../lib/hex';
+import { hexRadiusCells } from '../lib/planetPresets';
 import { parseManifest } from '../lib/assetResolver';
 import type { TerrainType } from '../lib/terrain';
 import type { Facility, HostingCompat, Unit, UnitType } from '../types';
@@ -382,16 +383,17 @@ describe('detachPicker', () => {
   // PLANET taken. The server used to count the cells past the edge as free (ring 1), so the picker
   // offered nothing; both now look one ring out, and only at cells of the planet.
   it('a host on the edge of the planet: the cells past it do not count, so the ring moves out', () => {
+    const E = hexRadiusCells(); // the planet's outermost ring, as the server counts it
     const disc = loadPlanetMap({
       planetId: P,
-      tiles: hexesInRange(11).map((h) => ({ ...h, height: 0, layer: 2, type: 'plain' as TerrainType })),
+      tiles: hexesInRange(E).map((h) => ({ ...h, height: 0, layer: 2, type: 'plain' as TerrainType })),
     });
-    const blockers = [at(3, 'Tank', 11, -1), at(4, 'Tank', 10, 0), at(5, 'Tank', 10, 1)];
-    const picker = detachPicker(1, ctx([rider, at(2, 'Battleship', 11, 0), ...blockers], [], { map: disc }));
+    const blockers = [at(3, 'Tank', E, -1), at(4, 'Tank', E - 1, 0), at(5, 'Tank', E - 1, 1)];
+    const picker = detachPicker(1, ctx([rider, at(2, 'Battleship', E, 0), ...blockers], [], { map: disc }));
     const cells = picker?.options.map((o) => o.at) ?? [];
     expect(cells.length).toBeGreaterThan(0);
-    expect(cells.every((c) => Math.max(Math.abs(c.q - 11), Math.abs(c.r), Math.abs(c.q - 11 + c.r)) === 2)).toBe(true);
-    expect(cells.every((c) => Math.max(Math.abs(c.q), Math.abs(c.r), Math.abs(c.q + c.r)) <= 11)).toBe(true);
+    expect(cells.every((c) => Math.max(Math.abs(c.q - E), Math.abs(c.r), Math.abs(c.q - E + c.r)) === 2)).toBe(true);
+    expect(cells.every((c) => Math.max(Math.abs(c.q), Math.abs(c.r), Math.abs(c.q + c.r)) <= E)).toBe(true);
   });
 
   it('a map missing cells of the disc: the server sees free cells the map lacks, so no ring out', () => {

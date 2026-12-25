@@ -3,7 +3,8 @@
  * at that moment").
  *
  * The expected numbers are the anchors of `MILITARY_GEOMETRY.md` §4.3 (G7–G10): values the board's
- * own code and the server's SQL both produced. `journeyDrawnAt` must keep producing them, or the
+ * own code and the server's SQL both produced — re-taken from the server's `journey_drawn_at`,
+ * `missile_plan` and `missile_xz_at` when the cell shrank to 1.125 (2026-12-24). `journeyDrawnAt` must keep producing them, or the
  * server would hit pieces somewhere other than where every player sees them.
  */
 import { describe, it, expect } from 'vitest';
@@ -95,11 +96,11 @@ describe('G7 — a truck across one planet, moved along by its stored step costs
     const d = draw(100.25);
     expect(d.routeIndex).toBe(1);
     expect(d.cell).toEqual(at('p0', 1, 0));
-    expectXZ(d, -35.680865177, -36.801699567);
+    expectXZ(d, -36.135648883, -36.976274675);
     const e = draw(100.6);
     expect(e.routeIndex).toBe(2);
     expect(e.cell).toEqual(at('p0', 2, 0));
-    expectXZ(e, -32.873631153, -36.816837285);
+    expectXZ(e, -34.030223365, -36.987627964);
   });
 
   it('is in the planet’s own frame what the board draws inside the spinning tile', () => {
@@ -112,8 +113,8 @@ describe('G7 — a truck across one planet, moved along by its stored step costs
     expect(local.routeIndex).toBe(1);
     expect(local.segment!.index).toBe(0);
     expect(local.segment!.fraction).toBeCloseTo(0.75, 12);
-    expect(a.x + (b.x - a.x) * local.segment!.fraction).toBeCloseTo(1.6875, 9);
-    expect(a.z + (b.z - a.z) * local.segment!.fraction).toBeCloseTo(0.974279, 6);
+    expect(a.x + (b.x - a.x) * local.segment!.fraction).toBeCloseTo(1.265625, 9);
+    expect(a.z + (b.z - a.z) * local.segment!.fraction).toBeCloseTo(0.730709, 6);
   });
 
   it('names the nearer step, ties to the lower one', () => {
@@ -183,21 +184,22 @@ describe('G8 — flights', () => {
     const d = (t: number, committed = home) => journeyDrawnAt(row, committed, t, frames);
     for (const t of [99, 100]) {
       expect(d(t)).toMatchObject({ kind: 'flight', moving: true, cell: home });
-      expectXZ(d(t), -28.5, -37.5);
+      expectXZ(d(t), -30.75, -37.5);
     }
-    expectXZ(d(100.75), -12.471509332, -34.708351034);
-    expect(d(100.75).cell).toEqual(at(null, -5, -11));
-    expectXZ(d(101.5), 6.194528437, -32.097123602);
-    expect(d(101.5).cell).toEqual(at(null, 3, -14));
-    expectXZ(d(102.9), 45.436700389, -33.366018237);
+    // A quarter of the way it is still over Acra: the start cell is nearer Acra's centre than at 1.5.
+    expectXZ(d(100.75), -14.041131999, -35.406263275);
+    expect(d(100.75).cell).toEqual(at('p0', 12, 0));
+    expectXZ(d(101.5), 4.645896328, -33.447842701);
+    expect(d(101.5).cell).toEqual(at(null, 3, -19));
+    expectXZ(d(102.9), 42.827525292, -34.399513678);
     expect(d(102.9).cell).toEqual(at('p1', -3, 4));
-    expectXZ(d(103), 48.234075299, -33.890342472);
-    expectXZ(d(103.5), 48.82415778, -37.384023373);
+    expectXZ(d(103), 45.550556474, -34.792756854);
+    expectXZ(d(103.5), 45.993118335, -37.41301753);
     expect(d(103).cell).toEqual(at('p1', -3, 5));
     expect(d(103.5).cell).toEqual(at('p1', -3, 5));
     // C1(b): a whole interval after arrival, with the row still at the start, it is the committed cell.
     expect(d(104).cell).toEqual(home);
-    expectXZ(d(104), -44.781152949, -42.790067271);
+    expectXZ(d(104), -42.960864712, -41.467550453);
   });
 
   it('F1: stopped short by the sweep, it is drawn where it was put — not at its destination', () => {
@@ -209,13 +211,13 @@ describe('G8 — flights', () => {
   it('F2: from open space down to a planet', () => {
     const row = { route: [{ p: null, q: -10, r: 3 }, { p: 'p3', q: -7, r: 2 }], departed_interval: 15, arrives_interval: 17.5 };
     const d = (t: number) => journeyDrawnAt(row, at(null, -10, 3), t, frames);
-    expectXZ(d(15), -22.5, -5.196152423);
+    expectXZ(d(15), -16.875, -3.897114317);
     expect(d(15).cell).toEqual(at(null, -10, 3));
-    expectXZ(d(16), 7.513073593, 9.440394142);
-    expect(d(16).cell).toEqual(at(null, 3, 2));
-    expectXZ(d(17.25), 37.181679478, 19.778581224);
-    expect(d(17.25).cell).toEqual(at('p3', -8, 5));
-    expectXZ(d(17.5), 41.397114317, 21.75);
+    expectXZ(d(16), 9.384805195, 10.830295606);
+    expect(d(16).cell).toEqual(at(null, 5, 3));
+    expectXZ(d(17.25), 36.323759608, 23.271435918);
+    expect(d(17.25).cell).toEqual(at('p3', -8, 6));
+    expectXZ(d(17.5), 40.422835738, 25.6875);
     expect(d(17.5).cell).toEqual(at('p3', -7, 2));
   });
 
@@ -223,13 +225,13 @@ describe('G8 — flights', () => {
     const dur = 2.688132179396;
     const row = { route: [{ p: 'p0', q: 6, r: 0 }, { p: 'p1', q: -6, r: 0 }], departed_interval: 3692, arrives_interval: 3692 + dur };
     const d = (f: number) => journeyDrawnAt(row, at('p0', 6, 0), 3692 + f * dur, frames);
-    expectXZ(d(0.1), -20.540591791, -45.664680464);
+    expectXZ(d(0.1), -22.905443844, -43.623510348);
     expect(d(0.1).cell).toEqual(at('p0', 5, 4));
-    expectXZ(d(0.5), 5.84480136, -34.921305522);
-    expect(d(0.5).cell).toEqual(at(null, 3, -15));
-    expectXZ(d(0.85), 35.446252039, -28.113027886);
-    expect(d(0.85).cell).toEqual(at('p1', -1, -3));
-    expectXZ(d(1), 49.224104384, -27.226472058, 7);
+    expectXZ(d(0.5), 4.38360102, -35.565979142);
+    expect(d(0.5).cell).toEqual(at(null, 3, -20));
+    expectXZ(d(0.85), 33.147189029, -30.459770914);
+    expect(d(0.85).cell).toEqual(at('p1', 0, -4));
+    expectXZ(d(1), 46.293078288, -29.794854043, 7);
     expect(d(1).cell).toEqual(at('p1', -6, 0));
   });
 
@@ -253,7 +255,7 @@ describe('a unit standing still, or holding a paused route', () => {
   it('is drawn on its committed cell, wherever that is', () => {
     const still = journeyDrawnAt({ route: null }, at('p2', 3, 5), 3692.25, frames);
     expect(still).toMatchObject({ kind: 'none', moving: false, progress: null, routeIndex: null, cell: at('p2', 3, 5) });
-    expectXZ(still, -19.764485078, 33.474890006);
+    expectXZ(still, -24.198363809, 34.481167504);
     const held = journeyDrawnAt(
       { route: [{ p: 'p0', q: 1, r: 0 }, { p: 'p0', q: 2, r: 0 }], departed_interval: null, arrives_interval: null },
       at('p0', 1, 0),
@@ -281,20 +283,20 @@ describe('restingCell — one arrival rule for both kinds of journey (C1b)', () 
 describe('G10 — a missile in the air', () => {
   const t0 = 3692;
   const launch = frames.cellXZ('p0', 8, 0, t0);
-  const impact = 3695.345168777;
+  const impact = 3696.778901652;
   const strike = {
     kind: 'strike', from_x: launch.x, from_z: launch.z, launched_interval: String(t0),
     impact_interval: String(impact), planet_id: 'p1', q: -8, r: 0,
   };
 
   it('launches from the host’s drawn spot', () => {
-    expectXZ(launch, -22.054024859, -51.407618485);
+    expectXZ(launch, -25.915518644, -47.930713864);
   });
 
   it('flies from that fixed point at its target cell as the target turns', () => {
     const expected = [
-      [-22.054025, -51.407618], [-8.762028, -42.985903], [9.921451, -34.296705],
-      [33.106655, -29.450779], [57.314554, -31.224377],
+      [-25.915519, -47.930714], [-10.40061, -41.440691], [10.593015, -36.575116],
+      [33.19449, -38.284865], [50.417258, -46.226078],
     ];
     [0, 0.25, 0.5, 0.75, 1].forEach((f, i) => {
       const p = missileXZAt(strike, t0 + f * (impact - t0), frames)!;
@@ -308,7 +310,7 @@ describe('G10 — a missile in the air', () => {
 
   it('is over open space half-way (TV22)', () => {
     const mid = missileXZAt(strike, t0 + 0.5 * (impact - t0), frames)!;
-    expect(frames.cellUnder(mid, t0 + 0.5 * (impact - t0))).toEqual(at(null, 4, -15));
+    expect(frames.cellUnder(mid, t0 + 0.5 * (impact - t0))).toEqual(at(null, 6, -22));
   });
 
   it('flies from the fixed launch point, never from a moving host', () => {

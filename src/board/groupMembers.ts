@@ -1,6 +1,6 @@
 /**
  * groupMembers.ts — how a GROUP of Troops or Space Fighters is drawn. Pure: no React, no three.js.
- * Distances are world units at the board's cell size.
+ * Distances are world units, tuned at a 1.5 cell and scaled with the board's cell (`CELL_SCALE`).
  *
  * Founder, 2026-12-17: "instead of showing the x2 or x4 on groups of combat, it should actually just
  * show the actual number of pieces on the cell with some link between, like how it shows it before
@@ -8,12 +8,13 @@
  * the group's spot, joined by a thin line in the nation's colour — the line is what says "one piece"
  * where two separate Troops on a cell would stand apart with nothing between them.
  */
+import { CELL_SCALE } from '../lib/planetPresets';
 
-/** Space between two neighbouring members: a little under a Troops' width (0.49), so they read as a unit. */
-export const MEMBER_SPACING = 0.42;
+/** Space between two neighbouring members: a little under a Troops' width, so they read as a unit. */
+export const MEMBER_SPACING = 0.42 * CELL_SCALE;
 
 /** The smallest cluster, so two members still stand apart. */
-export const MIN_CLUSTER = 0.24;
+export const MIN_CLUSTER = 0.24 * CELL_SCALE;
 
 /**
  * Where each member of a group of `size` stands, as (x, z) from the group's spot: evenly round a

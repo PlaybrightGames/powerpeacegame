@@ -24,6 +24,10 @@ import {
   type UnitState,
 } from './militaryState';
 import { hexesInRange, type Axial } from './hex';
+import { hexRadiusCells } from './planetPresets';
+
+/** The planet's outermost ring (15 at the 1.125 cell; the server's board_planet_ring()). */
+const EDGE = hexRadiusCells();
 import type { HostingCompat } from '../types';
 
 // The live hosting_compat table (prod, 2026-12-15), so the gates are tested against the real rules.
@@ -612,9 +616,9 @@ describe('serverClosestFreeRing — piece_closest_free_ring (rule 5, default D5)
   // the edge whose touching cells ON the planet were all blocked was told ring 1 — and detach_rider
   // put the rider off the board.
   it('counts only cells of the planet: at the edge, the cells past it are not free', () => {
-    const edge: Axial = { q: 11, r: 0 }; // ring 11: (12,0), (12,-1), (11,1) are past the edge
-    expect(serverClosestFreeRing(edge, [{ q: 11, r: -1 }, { q: 10, r: 0 }, { q: 10, r: 1 }])).toBe(2);
-    expect(serverClosestFreeRing(edge, [{ q: 11, r: -1 }, { q: 10, r: 0 }])).toBe(1);
+    const edge: Axial = { q: EDGE, r: 0 }; // (EDGE+1,0), (EDGE+1,-1), (EDGE,1) are past the edge
+    expect(serverClosestFreeRing(edge, [{ q: EDGE, r: -1 }, { q: EDGE - 1, r: 0 }, { q: EDGE - 1, r: 1 }])).toBe(2);
+    expect(serverClosestFreeRing(edge, [{ q: EDGE, r: -1 }, { q: EDGE - 1, r: 0 }])).toBe(1);
   });
 
   it('is null when no cell of the planet is free', () => {
@@ -654,13 +658,13 @@ describe('detachCells — the server’s ring, the cells of it the player can us
   });
 
   it('a host at the edge: only cells of the planet count, so the ring moves out past blocked ones (F13)', () => {
-    const edgeHost: Axial = { q: 11, r: 0 };
-    const disc = hexesInRange(11);
-    const touching = [{ q: 11, r: -1 }, { q: 10, r: 0 }, { q: 10, r: 1 }];
+    const edgeHost: Axial = { q: EDGE, r: 0 };
+    const disc = hexesInRange(EDGE);
+    const touching = [{ q: EDGE, r: -1 }, { q: EDGE - 1, r: 0 }, { q: EDGE - 1, r: 1 }];
     const out = detachCells(edgeHost, touching, touching, [], disc);
     expect(out.ring).toBe(2);
     expect(out.cells.length).toBeGreaterThan(0);
-    expect(out.cells.every((c) => Math.max(Math.abs(c.q), Math.abs(c.r), Math.abs(c.q + c.r)) <= 11)).toBe(true);
+    expect(out.cells.every((c) => Math.max(Math.abs(c.q), Math.abs(c.r), Math.abs(c.q + c.r)) <= EDGE)).toBe(true);
   });
 
   it('no free cell on the planet at all: no ring and nothing to offer', () => {

@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { hexRadiusCells } from '../lib/planetPresets';
 import {
   hexSpiral,
   stressRows,
@@ -22,10 +23,10 @@ describe('hexSpiral', () => {
     expect(keys.size).toBe(200);
   });
 
-  it('stays well inside a planet disc (~16 rings at cell 1.5 / radius 25)', () => {
-    // Cube distance from the origin is the ring index; 50 cells must not exceed ring 15.
+  it('stays well inside a planet disc (hexRadiusCells() rings: 15 at the 1.125 cell)', () => {
+    // Cube distance from the origin is the ring index; 50 cells must stay on the planet.
     const ring = (q: number, r: number) => Math.max(Math.abs(q), Math.abs(r), Math.abs(-q - r));
-    for (const c of hexSpiral(50)) expect(ring(c.q, c.r)).toBeLessThanOrEqual(15);
+    for (const c of hexSpiral(50)) expect(ring(c.q, c.r)).toBeLessThanOrEqual(hexRadiusCells());
   });
 });
 

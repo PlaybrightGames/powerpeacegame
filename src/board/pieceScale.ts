@@ -27,13 +27,19 @@
  *
  * Pure: no three.js, no React.
  */
-import { DEFAULT_HEX_CELL_SIZE, PLANET_WORLD_RADIUS } from '../lib/planetPresets';
+import { CELL_SCALE, DEFAULT_HEX_CELL_SIZE, PLANET_WORLD_RADIUS } from '../lib/planetPresets';
 
 /** Authored units across the reference planet's terrain (Magister, 2026-09-09 export). */
 export const REFERENCE_PLANET_AUTHORED_DIAMETER = 2112;
 
-/** World units per authored unit, applied identically to every piece. */
-export const PIECE_WORLD_SCALE = (PLANET_WORLD_RADIUS * 2) / REFERENCE_PLANET_AUTHORED_DIAMETER;
+/**
+ * World units per authored unit, applied identically to every piece.
+ *
+ * Magister's scale, times {@link CELL_SCALE}: pieces shrink WITH the cells (founder, 2026-12-24 —
+ * the cell went from 1.5 to 1.125 and every piece went 25% smaller, so a piece fills the same share
+ * of its cell as before). Still ONE number for every piece.
+ */
+export const PIECE_WORLD_SCALE = ((PLANET_WORLD_RADIUS * 2) / REFERENCE_PLANET_AUTHORED_DIAMETER) * CELL_SCALE;
 
 /**
  * The tallest piece the board draws, in AUTHORED units: the Bomber carrying an ICBM (2026-12-15
@@ -54,7 +60,7 @@ export const TALLEST_PIECE_WORLD_HEIGHT = TALLEST_PIECE_AUTHORED_HEIGHT * PIECE_
  * The scale to draw a piece at on a planet whose hex cells are not the board's default size.
  *
  * The board tiles cells at `DEFAULT_HEX_CELL_SIZE` and draws every piece at `PIECE_WORLD_SCALE`.
- * The demo planets (`HeroPlanet`) tile much smaller cells — 0.4 against the board's 1.5 — so a
+ * The demo planets (`HeroPlanet`) tile much smaller cells — 0.4 against the board's 1.125 — so a
  * piece drawn at the raw constant there would be nearly four times its cell.
  *
  * This is NOT a per-piece size, which the founder's ruling forbids: it rescales the ONE constant
@@ -75,8 +81,8 @@ export function pieceScaleForCellSize(cellSize: number): number {
  * Set from the art, not by eye: "as long as it is higher than each mountain and building its fine"
  * (founder, 2026-11-29). Mountains look after themselves — the lift is measured from the ground
  * directly below, so a flight rises with the terrain it crosses. BUILDINGS do not: they stand on
- * that ground and have height of their own, and the tallest of them — the City — is 3.04 units of
- * it. An earlier 2.40 cruise flew a whisker UNDER the Tier IV Factory's roof. Half again over the
+ * that ground and have height of their own, and the tallest of them — the City — is 2.28 units of
+ * it (3.04 before pieces shrank with the cells, 2026-12-24). An earlier 2.40 cruise flew a whisker UNDER the Tier IV Factory's roof. Half again over the
  * tallest piece leaves it clearly above everything on the board, and it tracks the art: the number
  * is derived, so new, taller art raises the cruise instead of flying through it.
  *
@@ -89,7 +95,7 @@ export const AIR_CRUISE_ALTITUDE = TALLEST_PIECE_WORLD_HEIGHT * 1.6;
  * The world-unit span of ONE board cell, in each axis.
  *
  * The board tiles FLAT-TOP hexes (`planetPresets.planetLayout`), which are not square: corner to
- * corner across X is `2·size`, flat to flat across Z is `√3·size` — 3.00 by 2.60 at the default cell
+ * corner across X is `2·size`, flat to flat across Z is `√3·size` — 2.25 by 1.95 at the default cell
  * size. A piece judged against a single number is judged against the wrong one in one of the two
  * axes, which is how a piece that looks fine on a plan view ends up overhanging its neighbours.
  */

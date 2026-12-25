@@ -22,8 +22,9 @@ import type { BoardPieceRow } from './livePieces';
  *
  * Pieces have to land INSIDE a planet's disc or the tile drops them before they draw (`tileAt`
  * returns undefined off the disc) — and a stress test that silently draws nothing is worse than
- * no stress test. A spiral guarantees the cells are contiguous and centred: at cell size 1.5 and
- * world radius 25 the disc is ~16 rings, so anything up to ring 15 is safely on the planet.
+ * no stress test. A spiral guarantees the cells are contiguous and centred: at the board's cell
+ * (`DEFAULT_HEX_CELL_SIZE`) and world radius 25 the disc is `hexRadiusCells()` rings — 15, 721 cells
+ * — so a spiral of up to that many cells is on the planet.
  */
 export function hexSpiral(count: number): Array<{ q: number; r: number }> {
   const out: Array<{ q: number; r: number }> = [];

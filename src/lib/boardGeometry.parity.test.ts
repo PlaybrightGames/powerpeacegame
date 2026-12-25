@@ -305,8 +305,8 @@ describe.skipIf(!ready)('board geometry: the board and the server agree (MILITAR
           .map((c, i) => `(${i}, ${lit(c.planetId)}, ${c.q}, ${c.r}, ${f8(c.t)})`)
           .join(', ')}) v(i, p, q, r, t), lateral board_position_xz(v.p, v.q, v.r, v.t) w;`,
         `select 'spacecells', count(*), coalesce(string_agg(q || ',' || r, ';' order by q, r), '')
-           from generate_series(-40, 40) q, generate_series(-50, 50) r where board_is_space_cell(q, r);`,
-        `select 'planetcells', count(*) from generate_series(-15, 15) q, generate_series(-15, 15) r where board_is_planet_cell(q, r);`,
+           from generate_series(-55, 55) q, generate_series(-70, 70) r where board_is_space_cell(q, r);`,
+        `select 'planetcells', count(*) from generate_series(-20, 20) q, generate_series(-20, 20) r where board_is_planet_cell(q, r);`,
       ].join('\n'),
     );
     for (let s = 0; s < 4; s += 1) {
@@ -335,8 +335,8 @@ describe.skipIf(!ready)('board geometry: the board and the server agree (MILITAR
     });
     const [count, list] = row(a, 'spacecells');
     const mine: string[] = [];
-    for (let q = -40; q <= 40; q += 1) for (let r = -50; r <= 50; r += 1) if (a.frames.isSpaceCell(q, r)) mine.push(`${q},${r}`);
-    expect(Number(count)).toBe(2509);
+    for (let q = -55; q <= 55; q += 1) for (let r = -70; r <= 70; r += 1) if (a.frames.isSpaceCell(q, r)) mine.push(`${q},${r}`);
+    expect(Number(count)).toBe(4413);
     expect(list.split(';')).toEqual(mine);
     expect(Number(row(a, 'planetcells')[0])).toBe(PLANET_CELLS.length);
   });
@@ -497,7 +497,7 @@ describe.skipIf(!ready)('board geometry: the board and the server agree (MILITAR
       return { from, target, dir, t: rand() * 4000, speed: [6, 10, 4][Math.floor(rand() * 3)] };
     });
     shots.push({ from: { planetId: 'p0', q: 8, r: 0 }, target: { planetId: 'p1', q: -8, r: 0 }, dir: 'counterclockwise', t: 3692, speed: 6 });
-    shots.push({ from: { planetId: 'p0', q: 8, r: 0 }, target: { planetId: null, q: 0, r: -14 }, dir: 'counterclockwise', t: 3692, speed: 6 });
+    shots.push({ from: { planetId: 'p0', q: 8, r: 0 }, target: { planetId: null, q: 0, r: -19 }, dir: 'counterclockwise', t: 3692, speed: 6 });
     const launch = (s: (typeof shots)[number]) => BY_DIR.counterclockwise.cellXZ(s.from.planetId, s.from.q, s.from.r, s.t);
     const slotOf = (p: string | null) => (p === null ? null : PLANET_IDS.indexOf(p as PlanetId));
     const samples = shots.map((_, i) => ({ f: [0, 0.25, 0.5, 0.75, 1, -0.1, 1.3][i % 7] }));
@@ -534,11 +534,11 @@ describe.skipIf(!ready)('board geometry: the board and the server agree (MILITAR
     });
     // The anchors, so a change that moved BOTH sides the same way is still caught.
     const tv7 = row(a, `m:${shots.length - 2}`).map(Number);
-    close(tv7[0], 20.071012662, 1e-8, 'TV7c range');
-    close(tv7[2], 3695.345168777, 1e-8, 'TV7c impact');
+    close(tv7[0], 28.673409914, 1e-8, 'TV7c range');
+    close(tv7[2], 3696.778901652, 1e-8, 'TV7c impact');
     const space = row(a, `m:${shots.length - 1}`).map(Number);
-    close(space[0], 10.273430327, 1e-8, 'space target range');
-    close(space[2], 3693.712238388, 1e-8, 'space target impact');
+    close(space[0], 14.429976662, 1e-8, 'space target range');
+    close(space[2], 3694.40499611, 1e-8, 'space target impact');
   });
 
   it('G11 — interception: the golden cases, held to the board’s own drawing of the missile', () => {
@@ -743,11 +743,11 @@ try {
 
 describe.skipIf(!losReady)('line of sight: board_hex_line is axialLine (G13)', () => {
   it('G13 — every line from the centre and from a ring cell, plus 1500 random pairs', () => {
-    const ring = hexesInRange(11);
+    const ring = hexesInRange(RING);
     const rnd = mulberry32(0x105);
     const pairs: [{ q: number; r: number }, { q: number; r: number }][] = [];
     for (const b of ring) pairs.push([{ q: 0, r: 0 }, b]);
-    for (const b of ring) pairs.push([{ q: -11, r: 5 }, b]);
+    for (const b of ring) pairs.push([{ q: -RING, r: 5 }, b]);
     for (let i = 0; i < 1500; i++) {
       pairs.push([ring[Math.floor(rnd() * ring.length)], ring[Math.floor(rnd() * ring.length)]]);
     }
@@ -959,8 +959,8 @@ function serverMissileXZ(m: typeof TV7C, t: number): PlanePoint {
   );
   close(x, board.x, 1e-9, 'TV14 H x');
   close(z, board.z, 1e-9, 'TV14 H z');
-  close(x, 5.624671921, 1e-8, 'TV14 H x anchor');
-  close(z, -35.902406246, 1e-8, 'TV14 H z anchor');
+  close(x, -5.499230281, 1e-8, 'TV14 H x anchor');
+  close(z, -39.790629232, 1e-8, 'TV14 H z anchor');
   return { x, z };
 }
 
@@ -1028,38 +1028,43 @@ interface InterceptCase {
 
 const CCW = BY_DIR.counterclockwise;
 const A_LAUNCH = CCW.cellXZ('p0', 8, 0, 3692);
-const TV7C = { from: A_LAUNCH, tL: 3692, tI: 3695.345168777, slot: 1, dir: 'counterclockwise' as SpinDirection, q: -8, r: 0, s: 6, R: 24 };
-const TV9 = { from: A_LAUNCH, tL: 3692, tI: 3693.712238388, slot: null, dir: null, q: 0, r: -14, R: 24 };
-const TV9_H = () => ({ x: 18, z: -36.37306695894642 });
+/**
+ * Re-taken from the server when the cell shrank to 1.125 (2026-12-24). Reaches stayed in cells, so
+ * the same spots are farther in cells: where a case would have lost the branch its name pins, its
+ * reach (R), the defender's cell or the interceptor's speed was changed instead — never its outcome.
+ */
+const TV7C = { from: A_LAUNCH, tL: 3692, tI: 3696.778901652, slot: 1, dir: 'counterclockwise' as SpinDirection, q: -8, r: 0, s: 6, R: 24 };
+const TV9 = { from: A_LAUNCH, tL: 3692, tI: 3694.40499611, slot: null, dir: null, q: 0, r: -19, R: 24 };
+const TV9_H = () => ({ x: 18, z: -37.02258601178475 });
 
 /** The §4.3 G11 table. Times the table rounds are recomputed where the server needs the exact double. */
 const INTERCEPTS: InterceptCase[] = [
-  { ...TV7C, name: 'TV10 defender on the target planet', H: () => CCW.cellXZ('p1', -6, 3, 3693.5), t0: 3693.5,
-    want: { ok: true, meetT: 3694.440084511, meetX: 31.100258766, meetZ: -29.622233523, start: 15.737710135, N: 11.071012662, M: 5.640507064 } },
+  { ...TV7C, name: 'TV10 defender on the target planet', H: () => CCW.cellXZ('p1', -6, 3, 3693.5), t0: 3693.5, R: 30,
+    want: { ok: true, meetT: 3695.164324222, meetX: 25.497985431, meetZ: -36.811938747, start: 25.690927551, N: 19.673409914, M: 9.985945333 } },
   { ...TV7C, name: 'TV11 tail chase', H: () => CCW.cellXZ('p0', 6, 0, 3693.5), t0: 3693.5,
-    want: { ok: false, reason: 'too_slow', N: 11.071012662, M: 38.05601066, start: 18.440546059 } },
+    want: { ok: false, reason: 'too_slow', N: 19.673409914, M: 45.770551953, start: 17.710472406 } },
   { ...TV7C, name: 'TV12 out of range', H: () => CCW.cellXZ('p2', 0, 0, 3693.5), t0: 3693.5,
-    want: { ok: false, reason: 'out_of_range', start: 32.767758704 } },
-  { ...TV7C, name: 'TV13 host on the target cell', H: () => CCW.cellXZ('p1', -8, 0, 3693.5), t0: 3693.5,
-    want: { ok: true, meetT: 3694.462207242, M: 5.773243451 } },
+    want: { ok: false, reason: 'out_of_range', start: 42.930942744 } },
+  { ...TV7C, name: 'TV13 host on the target cell', H: () => CCW.cellXZ('p1', -8, 0, 3693.5), t0: 3693.5, R: 30,
+    want: { ok: true, meetT: 3695.194343271, M: 10.166059626 } },
   // H is where the SERVER has the missile at t0, to the last bit: one ulp off and the interceptor,
   // no faster than the missile it chases, would never close the gap (h > 0 throughout).
   { ...TV7C, name: 'TV14 coincident', H: () => serverMissileXZ(TV7C, 3693.5), t0: 3693.5,
     want: { ok: true, meetT: 3693.5, M: 0 } },
-  { ...TV7C, name: 'TV15 already landed', H: () => ({ x: 0, z: 0 }), t0: 3695.355168777, want: { ok: false, reason: 'landed' } },
-  { ...TV7C, name: 'TV16 interceptor on Zy', H: () => CCW.cellXZ('p3', -1, 10, 3694), t0: 3694,
-    want: { ok: false, reason: 'too_slow', N: 8.071012662, M: 19.32206325 } },
-  { name: 'TV17 cross-planet', from: CCW.cellXZ('p3', -6, -4, 3692), tL: 3692, tI: 3695.998444453, slot: 1, dir: 'counterclockwise', q: -10, r: 7,
-    H: () => CCW.cellXZ('p3', -2, -3, 3692.25), t0: 3692.25, s: 6, R: 24,
-    want: { ok: true, meetT: 3692.873910698, meetX: 22.973204703, meetZ: 31.267446829, start: 3.496338833, M: 3.743464189 } },
-  { ...TV7C, name: 'TV18 the endpoint-only test is wrong', H: () => CCW.cellXZ(null, -6, -15, 0), t0: 3692.25,
-    want: { ok: true, meetT: 3692.418245243, M: 1.00947146 } },
-  { ...TV7C, name: 'TV20 target planet clockwise', dir: 'clockwise', tI: 3696.118270816, H: () => ({ x: 45.435101, z: -26.578271 }), t0: 3693.5, R: 30,
-    want: { ok: true, meetT: 3694.713567689, meetX: 30.081223414, meetZ: -37.62978, start: 17.35723275, M: 7.281406133 } },
-  { ...TV9, name: 'TV9 open space, s 10', H: TV9_H, t0: 3692, s: 10, want: { ok: true, meetT: 3693.047027226, M: 10.470272265 } },
+  { ...TV7C, name: 'TV15 already landed', H: () => ({ x: 0, z: 0 }), t0: 3696.788901652, want: { ok: false, reason: 'landed' } },
+  { ...TV7C, name: 'TV16 interceptor on Zy', H: () => CCW.cellXZ('p3', -1, 10, 3694), t0: 3694, R: 40,
+    want: { ok: false, reason: 'too_slow', N: 16.673409914, M: 35.793277362 } },
+  { name: 'TV17 cross-planet', from: CCW.cellXZ('p3', -6, -4, 3692), tL: 3692, tI: 3697.544700064, slot: 1, dir: 'counterclockwise', q: -10, r: 7,
+    H: () => CCW.cellXZ('p3', -1, -4, 3692.25), t0: 3692.25, s: 6, R: 24,
+    want: { ok: true, meetT: 3692.7047877, meetX: 24.212008007, meetZ: 34.756676439, start: 3.483532426, M: 2.7287262 } },
+  { ...TV7C, name: 'TV18 the endpoint-only test is wrong', H: () => CCW.cellXZ(null, -8, -20, 0), t0: 3692.25,
+    want: { ok: true, meetT: 3692.672931214, M: 2.537587282 } },
+  { ...TV7C, name: 'TV20 target planet clockwise', dir: 'clockwise', tI: 3697.716227337, H: () => ({ x: 45.435101, z: -26.578271 }), t0: 3693.5, R: 30,
+    want: { ok: true, meetT: 3695.681937643, meetX: 20.755344591, meetZ: -33.032615645, start: 28.153442433, M: 13.09162586 } },
+  { ...TV9, name: 'TV9 open space, s 10', H: TV9_H, t0: 3692, s: 10, want: { ok: true, meetT: 3693.461885776, M: 14.618857762 } },
   { ...TV9, name: 'TV9 open space, s 6 (a = 0)', H: TV9_H, t0: 3692, s: 6,
-    want: { ok: true, meetT: 3693.412495436, meetX: -3.860758263, meetZ: -39.005002373, M: 8.474972618 } },
-  { ...TV9, name: 'TV9 open space, s 4', H: TV9_H, t0: 3692, s: 4, want: { ok: false, reason: 'too_slow', N: 6.848953551, M: 6.92820323 } },
+    want: { ok: true, meetT: 3693.958654654, meetX: -4.809642008, meetZ: -39.047017422, M: 11.751927927 } },
+  { ...TV9, name: 'TV9 open space, s 3', H: TV9_H, t0: 3692, s: 3, want: { ok: false, reason: 'too_slow', N: 7.214988331, M: 9.237604307 } },
   { ...TV9, name: 'TV9 open space, s 2', H: TV9_H, t0: 3692, s: 2, want: { ok: false, reason: 'too_slow' } },
-  { ...TV9, name: 'TV9 later click', H: TV9_H, t0: 3692.3, s: 6, want: { ok: true, meetT: 3693.57255287, M: 7.635317219 } },
+  { ...TV9, name: 'TV9 later click', H: TV9_H, t0: 3692.3, s: 6, want: { ok: true, meetT: 3694.112625584, M: 10.875753505 } },
 ];

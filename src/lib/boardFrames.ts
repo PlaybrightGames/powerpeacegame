@@ -59,7 +59,7 @@ export interface FramePlanet {
 
 /** The world as a function of game time. */
 export interface BoardFrames {
-  /** The hex layout every frame shares (flat-top, cell size 1.5). */
+  /** The hex layout every frame shares (flat-top, cell size `DEFAULT_HEX_CELL_SIZE`, 1.125). */
   layout: Layout;
   /** One cell of distance in world units — neighbour centre spacing, `size · √3`. */
   cellSpan: number;
@@ -80,7 +80,7 @@ export interface BoardFrames {
    * planet not on the board.
    */
   xzCell(planetId: string | null, p: PlanePoint, t: number): Axial | null;
-  /** True for a cell of a planet's grid: within `hexRadiusCells()` rings of its centre (397 cells). */
+  /** True for a cell of a planet's grid: within `hexRadiusCells()` rings of its centre (721 cells). */
   isPlanetCell(q: number, r: number): boolean;
   /** True for a cell of open space: inside the board box and off every planet's disc. */
   isSpaceCell(q: number, r: number): boolean;
@@ -94,7 +94,7 @@ export interface BoardFrames {
 export interface BoardFramesOptions {
   /**
    * Which cells a planet has, for `cellUnder`. Default: the full disc of `hexRadiusCells()` rings
-   * (397 cells) — what the server's `board_is_planet_cell` assumes. The board passes its baked maps,
+   * (721 cells) — what the server's `board_is_planet_cell` assumes. The board passes its baked maps,
    * which the parity work found to be full discs too (`MILITARY_GEOMETRY.md` E4).
    */
   mapFor?: (planetId: string, slot: number) => PlanetMap | null | undefined;

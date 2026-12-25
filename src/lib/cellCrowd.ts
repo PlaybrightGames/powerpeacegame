@@ -22,8 +22,10 @@
  * Visual only: hits are resolved on the server by CELL, so where a piece sits inside its cell
  * changes nothing in the game.
  *
- * Pure: no React, no three.js. Distances are in world units at the board's cell size (1.5).
+ * Pure: no React, no three.js. Distances are in world units, tuned at a 1.5 cell and scaled with the
+ * board's cell (`CELL_SCALE`), since pieces shrink with it.
  */
+import { CELL_SCALE } from './planetPresets';
 
 /** The only unit types that may share a cell (founder, 2026-12-16), and so the only ones that crowd. */
 export const CROWD_TYPES: readonly string[] = ['Troops', 'Tank'];
@@ -40,10 +42,10 @@ export const MAX_SPREAD = 6;
  * Distance between neighbours on the ring — about a Troops' width (0.49 world units) and a half, so
  * soldiers stand clear and tanks (0.91 long) overlap only a little.
  */
-export const CROWD_SPACING = 0.75;
+export const CROWD_SPACING = 0.75 * CELL_SCALE;
 
 /** The smallest ring, so even two read as two at a glance. */
-export const MIN_RING = 0.45;
+export const MIN_RING = 0.45 * CELL_SCALE;
 
 /** One piece as the crowd layout reads it. */
 export interface CrowdMember {

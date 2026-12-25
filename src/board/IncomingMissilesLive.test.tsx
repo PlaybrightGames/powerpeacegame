@@ -50,9 +50,11 @@ const ctx: Omit<CombatContext, 'now'> = {
 
 const strike: MissileStrike = {
   id: 50, nation_id: 'B', missile_type: 'Cruise Missile', kind: 'strike', target_strike_id: null,
-  host_kind: 'unit', host_id: 77, host_type: 'Battleship', from_x: -37.5, from_z: -37.5,
+  // From Acra's eastern edge (as in combatBoard.test.ts): from Acra's centre the missile would be
+  // out of a Cruise Missile's 24-cell reach at the 1.125 cell, leaving nothing to shoot with.
+  host_kind: 'unit', host_id: 77, host_type: 'Battleship', from_x: -12.5, from_z: -37.5,
   launched_interval: '10', impact_interval: '14', meet_interval: null, meet_x: null, meet_z: null,
-  planet_id: P, q: 0, r: 0, speed: 6, cost_cells: 28.87, damage: 25, splash_damage: 0, splash_radius: 0,
+  planet_id: P, q: 0, r: 0, speed: 6, cost_cells: 25.66, damage: 25, splash_damage: 0, splash_radius: 0,
   status: 'flying', resolved_interval: null, created_at: '2026-12-15T00:00:00Z',
 };
 

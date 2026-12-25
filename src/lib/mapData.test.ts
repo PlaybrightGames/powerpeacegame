@@ -59,6 +59,23 @@ describe('loadPlanetMap', () => {
     expect(() => loadPlanetMap(bad)).toThrow(/duplicate cell/);
   });
 
+  // REGRESSION (2026-12-24): the channel marks were dropped here, so no route ever saw one and a
+  // truck still crossed a thin river on an unpainted planet (founder's report, 2026-12-12).
+  it('keeps a tile\'s channel marks, and ignores a mask that is not six whole bits', () => {
+    const map = loadPlanetMap({
+      planetId: 'terra',
+      tiles: [
+        { q: 0, r: 0, height: 0, layer: 0, type: 'plain', waterEdges: 0b000101 },
+        { q: 1, r: 0, height: 0, layer: 0, type: 'plain', waterEdges: 0 },
+        { q: 2, r: 0, height: 0, layer: 0, type: 'plain', waterEdges: 64 },
+        { q: 3, r: 0, height: 0, layer: 0, type: 'plain', waterEdges: 1.5 },
+        { q: 4, r: 0, height: 0, layer: 0, type: 'plain' },
+      ],
+    });
+    expect(map.tileAt(0, 0)?.waterEdges).toBe(0b000101);
+    for (const q of [1, 2, 3, 4]) expect(map.tileAt(q, 0)?.waterEdges).toBeUndefined();
+  });
+
   it('rejects an empty planetId', () => {
     expect(() => loadPlanetMap({ planetId: '', tiles: [] })).toThrow(/planetId/);
   });

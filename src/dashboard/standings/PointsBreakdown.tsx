@@ -5,8 +5,16 @@ import type { EventType } from '../../types';
 import { InfoTooltip } from '../InfoTooltip';
 import '../../styles/economyStyles.css';
 
-/** Human names for the scoring events; the DB keys are not for players to read. */
-const eventNatName: Record<string, string> = {
+/**
+ * The events that SCORE, by their human names; the DB keys are not for players to read.
+ *
+ * The game logs other events too — `attack_made`, `missile_launched`, `missile_intercepted`,
+ * `contract_breached`, `shipment_received` — as history for the feed. They are worth 0 points (the
+ * `event_types` catalogue says so, every call logs them with `p_custom_pv = false`, and players can
+ * only read that catalogue), so they are not part of anyone's score and are not listed here:
+ * founder, 2026-12-24 — they showed at the bottom under their raw underscored keys.
+ */
+const SCORING_EVENTS: Record<string, string> = {
   'internal_shipment': 'Internal Shipments',
   'external_shipment': 'External Shipments',
   'unit_lost': 'Units Lost',
@@ -128,9 +136,9 @@ export function PointsBreakdown() {
         <div className='score-pill' style={{borderColor: nationColor(nation?.id ?? null, chosenColorsFrom(nationScores)), margin: '10px'}}> Total Points: {grandTotal} </div>
 
         <div style={{paddingTop: '10px', paddingLeft: '20px'}}>
-          {eventTypes.map((event: EventType) => {
+          {eventTypes.filter((event: EventType) => event.event_type in SCORING_EVENTS).map((event: EventType) => {
               const score = scoreBreakdown[event.event_type] || 0;
-              const displayName = eventNatName[event.event_type] || event.event_type;
+              const displayName = SCORING_EVENTS[event.event_type];
 
               const textColor = score > 0
                 ? additiveTextColor

@@ -23,8 +23,24 @@ export const PLANET_WORLD_RADIUS = 25;
 /** World-Y units per vertical gameplay layer at bake time. */
 export const PLANET_LAYER_SIZE = 1;
 
-/** Default hex cell size (world units) — the adjustable grid knob. Smaller = finer grid. */
-export const DEFAULT_HEX_CELL_SIZE = 1.5;
+/**
+ * Default hex cell size (world units) — the adjustable grid knob. Smaller = finer grid.
+ *
+ * 1.125 since 2026-12-24 (founder: "we need to decrease the cell size by 25%"), from 1.5: a planet
+ * is 15 rings (721 cells) instead of 11 (397). The server holds the same number in
+ * `public.board_cell_size()` (migration 20261225051818) — change both together, never one.
+ */
+export const DEFAULT_HEX_CELL_SIZE = 1.125;
+
+/**
+ * The cell the piece art's ONE scale was set against (`pieceScale.ts`), and the cell every
+ * world-unit spacing tuned to a piece's size (crowds, groups, bursts) was measured at. Pieces shrink
+ * with the cells (founder, 2026-12-24), so those all scale by {@link CELL_SCALE}.
+ */
+export const ART_REFERENCE_CELL_SIZE = 1.5;
+
+/** How much smaller the board's cell is than {@link ART_REFERENCE_CELL_SIZE}: 0.75. */
+export const CELL_SCALE = DEFAULT_HEX_CELL_SIZE / ART_REFERENCE_CELL_SIZE;
 
 /** The hex layout for a given cell size (flat-top). Orientation is fixed; size is the knob. */
 export function planetLayout(cellSize: number = DEFAULT_HEX_CELL_SIZE): Layout {

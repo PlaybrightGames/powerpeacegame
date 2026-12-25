@@ -239,11 +239,12 @@ describe('launchView — rules 8, 9 (D17, D27, E11)', () => {
   });
 
   it('says how many cells closer the host must come when the target is out of range (another planet)', () => {
-    // Magister's centre to Zy's centre: 75 units = 28.87 cells, rounded up to 29; the missile reaches 24.
+    // Magister's centre to Zy's centre: 75 units = 38.49 cells at the 1.125 cell, rounded up to 39;
+    // the missile reaches 24.
     const v = launchView(2, { planetId: 'p3', q: 0, r: 0 }, ctx());
     expect(v.verdict).toEqual({
       ok: false,
-      text: 'Out of range: the target is 29 cells away and this missile reaches 24. Move 5 cells closer.',
+      text: 'Out of range: the target is 39 cells away and this missile reaches 24. Move 15 cells closer.',
     });
     expect(v.call).toBeNull();
   });
@@ -259,11 +260,12 @@ describe('launchView — rules 8, 9 (D17, D27, E11)', () => {
   });
 
   it('can aim at a cell of open space', () => {
-    const v = launchView(2, { planetId: null, q: 0, r: 0 }, ctx());
+    // (13, −6): open space 21.3 cells from Magister's centre (the board's centre is 27.2, past 24).
+    const v = launchView(2, { planetId: null, q: 13, r: -6 }, ctx());
     expect(v.target?.where).toBe('a cell of open space, empty right now');
     expect(v.verdict?.ok).toBe(true);
     // Open space is all air (R3-6).
-    expect(v.call?.args).toEqual({ p_shots: [{ missile_id: 2, planet_id: null, q: 0, r: 0, level: 'air' }] });
+    expect(v.call?.args).toEqual({ p_shots: [{ missile_id: 2, planet_id: null, q: 13, r: -6, level: 'air' }] });
   });
 
   it('refuses the cell it is launched from', () => {
@@ -364,20 +366,20 @@ describe('launch both — R2-3 (founder, 2026-12-16)', () => {
   it('fires each at its own cell — another planet or open space — once both are picked and in range', () => {
     const c = pair();
     expect(salvoLaunchView(2, { planetId: P, q: 5, r: 0 }, 'other', null, c)?.call).toBeNull();
-    const v = salvoLaunchView(2, { planetId: P, q: 5, r: 0 }, 'other', { planetId: null, q: 0, r: 0 }, c);
+    const v = salvoLaunchView(2, { planetId: P, q: 5, r: 0 }, 'other', { planetId: null, q: 13, r: -6 }, c);
     expect(v?.secondTarget?.where).toBe('a cell of open space, empty right now');
     expect(v?.secondVerdict?.ok).toBe(true);
     expect(v?.note).toMatch(/Each strikes its own cell\./);
     expect(v?.call).toEqual({
       fn: 'launch_missiles',
-      args: { p_shots: [{ missile_id: 2, planet_id: P, q: 5, r: 0, level: 'ground' }, { missile_id: 7, planet_id: null, q: 0, r: 0, level: 'air' }] },
+      args: { p_shots: [{ missile_id: 2, planet_id: P, q: 5, r: 0, level: 'ground' }, { missile_id: 7, planet_id: null, q: 13, r: -6, level: 'air' }] },
     });
   });
 
   it('holds the pair when either shot would be refused, saying which (all or nothing)', () => {
-    // Zy is 29 cells away: the second shot is out of range, so neither goes.
+    // Zy is 39 cells away: the second shot is out of range, so neither goes.
     const v = salvoLaunchView(2, { planetId: P, q: 5, r: 0 }, 'other', { planetId: 'p3', q: 0, r: 0 }, pair());
-    expect(v?.secondVerdict).toEqual({ ok: false, text: 'Out of range: the target is 29 cells away and this missile reaches 24. Move 5 cells closer.' });
+    expect(v?.secondVerdict).toEqual({ ok: false, text: 'Out of range: the target is 39 cells away and this missile reaches 24. Move 15 cells closer.' });
     expect(v?.call).toBeNull();
     const own = salvoLaunchView(2, { planetId: P, q: 0, r: 0 }, 'same', null, pair());
     expect(own?.call).toBeNull();
@@ -399,8 +401,8 @@ describe('launchSuggestions — the keyboard’s way to aim', () => {
     // 2.0000000000000004 on both sides, so it is not pinned here (reported to the E0/B3 owners).
     expect(list[0]).toMatchObject({ key: 'unit:20', spot: { planetId: P, q: 2, r: 0 }, inRange: true });
     expect(list[0].label).toMatch(/^Tank \(Nation B\) on Magister — \d+ cells away, in range$/);
-    // Acra's centre is 75 units from Magister's: 29 cells, past a Cruise Missile's 24.
-    expect(list[2].label).toBe('Tank (Nation B) on Acra — 29 cells away');
+    // Acra's centre is 75 units from Magister's: 39 cells, past a Cruise Missile's 24.
+    expect(list[2].label).toBe('Tank (Nation B) on Acra — 39 cells away');
     expect(list[2].inRange).toBe(false);
   });
 
@@ -422,12 +424,12 @@ describe('attackView — an attack names a CELL (rule 11; D31, D32; R2-6; R3-3)'
     const v = attackView(4, null, ctx());
     expect(v.title).toBe('Attack with Tank #4');
     expect(v.subtitle).toBe('Reach 3 cells · 15 damage · 1 attack left this interval');
-    expect(ACRA_AWAY).toBe(27);
+    expect(ACRA_AWAY).toBe(37);
     expect(v.candidates.map((c) => c.label)).toEqual([
       'Tier I Factory (Nation B) on Magister — 2 cells away, in range',
       'Tank (Nation B) on Magister — 4 cells away',
       // Another planet is a target too now (R2-6), measured in straight-line cells.
-      'Tank (Nation B) on Acra — 27 cells away',
+      'Tank (Nation B) on Acra — 37 cells away',
     ]);
     expect(v.candidates[0].spot).toEqual({ planetId: P, q: -4, r: 1, level: 'ground' });
     expect(v.candidates[0].key).toBe(spotKey({ planetId: P, q: -4, r: 1 }));
@@ -480,15 +482,15 @@ describe('attackView — an attack names a CELL (rule 11; D31, D32; R2-6; R3-3)'
   });
 
   it('reaches across frames when the straight line is short enough: open space onto a planet cell', () => {
-    // A Space Fighter parked in open space 1.34 straight-line cells from Magister's edge (at NOW).
-    const fighter = unit(9, 'Space Fighter', { planet_id: null, q: 3, r: -16 });
+    // A Space Fighter parked in open space 1.33 straight-line cells from Magister's edge (at NOW).
+    const fighter = unit(9, 'Space Fighter', { planet_id: null, q: 4, r: -21 });
     const types = [...UNIT_TYPES, type('Space Fighter', { class: 'Space Force', damage: 20, speed: 4, attack_range: 2, can_leave_planet: true })];
-    const edge = { planetId: P, q: -10, r: -1 };
-    const c = { ...ctx({ units: [fighter], rivals: [rival('unit', 20, 'Tank', P, -10, -1)] }), unitTypes: types };
+    const edge = { planetId: P, q: -14, r: -1 };
+    const c = { ...ctx({ units: [fighter], rivals: [rival('unit', 20, 'Tank', P, -14, -1)] }), unitTypes: types };
     const v = attackView(9, edge, c);
     expect(v.verdict).toEqual({ ok: true, text: 'In range: 2 cells away, reach 2.' });
-    expect(v.call).toEqual({ fn: 'attack_cell', args: { p_attacker_id: 9, p_planet_id: P, p_q: -10, p_r: -1, p_require_target: false, p_level: 'ground' } });
-    // With a reach of 1 the same 1.34 cells is out: the numbers are the server's whole cells.
+    expect(v.call).toEqual({ fn: 'attack_cell', args: { p_attacker_id: 9, p_planet_id: P, p_q: -14, p_r: -1, p_require_target: false, p_level: 'ground' } });
+    // With a reach of 1 the same 1.33 cells is out: the numbers are the server's whole cells.
     const short = { ...c, unitTypes: types.map((t) => (t.unit_type === 'Space Fighter' ? { ...t, attack_range: 1 } : t)) };
     expect(attackView(9, edge, short).verdict).toEqual({ ok: false, text: 'Out of range: 2 cells away, reach 1. Move 1 cell closer.' });
   });
@@ -611,10 +613,12 @@ describe('attackView — a group of Troops', () => {
 const strike = (over: Partial<MissileStrike> = {}): MissileStrike => ({
   id: 50, nation_id: 'B', missile_type: 'Cruise Missile', kind: 'strike', target_strike_id: null,
   host_kind: 'unit', host_id: 77, host_type: 'Battleship',
-  // Launched from Acra's centre at the start of interval 10, aimed at my Battleship's cell.
-  from_x: -37.5, from_z: -37.5, launched_interval: '10', impact_interval: '14',
+  // Launched from Acra's eastern edge at the start of interval 10, aimed at my Battleship's cell
+  // (Magister's centre): 50 units, 25.66 cells at the 1.125 cell. From Acra's centre it would be
+  // 28.9 cells away a quarter of the way along — past a Cruise Missile's 24, so nothing to shoot with.
+  from_x: -12.5, from_z: -37.5, launched_interval: '10', impact_interval: '14',
   meet_interval: null, meet_x: null, meet_z: null,
-  planet_id: P, q: 0, r: 0, speed: 6, cost_cells: 28.87, damage: 25, splash_damage: 0, splash_radius: 0,
+  planet_id: P, q: 0, r: 0, speed: 6, cost_cells: 25.66, damage: 25, splash_damage: 0, splash_radius: 0,
   status: 'flying', resolved_interval: null, created_at: '2026-12-15T00:00:00Z', ...over,
 });
 
@@ -633,7 +637,7 @@ describe('incomingView — rule 7, Q1', () => {
   // REGRESSION (founder, 2026-12-16, R2-1 — reverts F16): "only cruise missiles can shoot down
   // other cruise missiles. ICBM cannot shoot down or be shot down." The Launcher's ICBM is not offered.
   it('offers each Cruise Missile on a placed host — never an ICBM — measured to the missile NOW', () => {
-    // A quarter of the way from Acra to Magister: 56.25 units = 21.65 cells from my Battleship.
+    // A quarter of the way from Acra's edge to Magister: 37.5 units = 19.25 cells from my Battleship.
     const [v] = incomingView([strike()], ctx(), 60_000);
     expect(v.number).toBe(1);
     expect(v.interceptors).toEqual([
@@ -643,7 +647,7 @@ describe('incomingView — rule 7, Q1', () => {
         missileLabel: 'Cruise Missile #2',
         hostKey: 'unit:1',
         hostLabel: 'Battleship #1',
-        detail: '22 cells from it',
+        detail: '20 cells from it',
         canFire: true,
         call: { fn: 'intercept_missile', args: { p_interceptor_id: 2, p_strike_id: 50 } },
       },
@@ -674,7 +678,8 @@ describe('incomingView — rule 7, Q1', () => {
     const [v] = incomingView([strike()], ctx({ units: [RADAR, farMissile], facilities: [BASE, farLauncher] }), 60_000);
     expect(v.interceptors).toHaveLength(1);
     expect(v.interceptors[0].canFire).toBe(false);
-    expect(v.interceptors[0].detail).toBe('Out of reach: 37 cells from it; it reaches 24.');
+    // Zy's centre to the missile (half-way between the planets' x): 83.85 units = 43.03 cells.
+    expect(v.interceptors[0].detail).toBe('Out of reach: 44 cells from it; it reaches 24.');
   });
 
   it('shows nothing without a radar watching the target’s planet', () => {

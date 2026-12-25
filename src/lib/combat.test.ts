@@ -56,20 +56,21 @@ const strike = (over: Partial<MissileStrike> = {}): MissileStrike => ({
 describe('rangeCells — D27, straight-line cells across frames', () => {
   const at = (p: string | null, q: number, r: number, t = 0) => frames.cellXZ(p, q, r, t);
 
-  it('one cell is 1.5·√3 world units', () => {
-    expect(BOARD_CELL_SPAN).toBe(1.5 * Math.sqrt(3));
+  it('one cell is 1.125·√3 world units', () => {
+    expect(BOARD_CELL_SPAN).toBe(1.125 * Math.sqrt(3));
     expect(rangeCells(at('p0', 0, 0), at('p0', 1, 0))).toBeCloseTo(1, 12);
   });
 
+  // Re-taken from the server at the 1.125 cell (2026-12-24); planet-edge cells moved from ring 11 to 15.
   it('matches the anchors the server produced (G6, G10)', () => {
-    expect(rangeCells(at('p0', 0, 0), at('p1', 0, 0))).toBeCloseTo(28.867513459, 8);
-    expect(rangeCells(at('p0', 0, 0), at('p3', 0, 0))).toBeCloseTo(40.824829046, 8);
-    expect(rangeCells(at('p0', 4, -2), at('p1', -3, 5))).toBeCloseTo(23.072349974, 8);
-    expect(rangeCells(at('p0', 4, -2, 2.5), at('p1', -3, 5, 2.5))).toBeCloseTo(32.930319275, 8);
-    expect(rangeCells(at(null, 0, 0), at(null, 10, -5))).toBeCloseTo(8.660254038, 8);
-    expect(rangeCells(at('p2', 11, 0, 3692.25), at(null, 0, 0))).toBeCloseTo(9.542201879, 8);
-    expect(rangeCells(at(null, -10, 3, 15.9), at('p3', -7, 2, 15.9))).toBeCloseTo(32.416050389, 8);
-    expect(rangeCells(at('p1', 11, -11, 0.5), at('p3', -11, 0, 0.5))).toBeCloseTo(39.195051054, 8);
+    expect(rangeCells(at('p0', 0, 0), at('p1', 0, 0))).toBeCloseTo(38.490017946, 8);
+    expect(rangeCells(at('p0', 0, 0), at('p3', 0, 0))).toBeCloseTo(54.433105395, 8);
+    expect(rangeCells(at('p0', 4, -2), at('p1', -3, 5))).toBeCloseTo(32.616174129, 8);
+    expect(rangeCells(at('p0', 4, -2, 2.5), at('p1', -3, 5, 2.5))).toBeCloseTo(42.425365138, 8);
+    expect(rangeCells(at(null, 0, 0), at(null, 13, -6))).toBeCloseTo(11.26942767, 8);
+    expect(rangeCells(at('p2', 15, 0, 3692.25), at(null, 0, 0))).toBeCloseTo(12.398266553, 8);
+    expect(rangeCells(at(null, -13, 4, 15.9), at('p3', -7, 2, 15.9))).toBeCloseTo(41.441589807, 8);
+    expect(rangeCells(at('p1', 15, -15, 0.5), at('p3', -15, 0, 0.5))).toBeCloseTo(52.67366961, 8);
   });
 
   it('is the straight line, not the hex count: 8.89 cells where the hex grid counts 10', () => {
@@ -87,15 +88,15 @@ describe('missilePlan — missile_plan', () => {
 
   it('prices and times a Cruise Missile to another planet (TV7c)', () => {
     const plan = missilePlan(A, frames.cellXZ('p1', -8, 0, 3692), 3692, 6)!;
-    expect(plan.rangeCells).toBeCloseTo(20.071012662, 8);
-    expect(plan.costCells).toBeCloseTo(20.071012662, 8);
-    expect(plan.impactInterval).toBeCloseTo(3695.345168777, 8);
+    expect(plan.rangeCells).toBeCloseTo(28.673409914, 8);
+    expect(plan.costCells).toBeCloseTo(28.673409914, 8);
+    expect(plan.impactInterval).toBeCloseTo(3696.778901652, 8);
   });
 
   it('to a cell of open space', () => {
-    const plan = missilePlan(A, frames.cellXZ(null, 0, -14, 3692), 3692, 6)!;
-    expect(plan.rangeCells).toBeCloseTo(10.273430327, 8);
-    expect(plan.impactInterval).toBeCloseTo(3693.712238388, 8);
+    const plan = missilePlan(A, frames.cellXZ(null, 0, -19, 3692), 3692, 6)!;
+    expect(plan.rangeCells).toBeCloseTo(14.429976662, 8);
+    expect(plan.impactInterval).toBeCloseTo(3694.40499611, 8);
   });
 
   it('is never priced under one cell, and cannot fly at no speed', () => {
@@ -115,7 +116,7 @@ describe('cellsCloser — "Move N−R cells closer"', () => {
   });
 
   it('counts whole cells, rounding the distance up as the server does', () => {
-    // TV7c with the target planet clockwise: 24.71 cells, a Cruise Missile reaches 24.
+    // Plain numbers (TV7c with the target planet clockwise was 24.71 cells at the old 1.5 cell).
     expect(cellsCloser(24.709624897, 24)).toBe(1);
     expect(cellsCloser(28.867513, 24)).toBe(5);
     expect(cellsCloser(40.824829, 36)).toBe(5);
@@ -293,22 +294,22 @@ describe('interceptCandidates — rule 7, Q1, D24 and D17 (restored by the found
     });
   const hostXZ = (h: CombatHost) =>
     h.row.planet_id === undefined ? null : frames.cellXZ(h.row.planet_id, h.row.q ?? 0, h.row.r ?? 0, 3693.5);
-  // TV10: the incoming missile at 3693.5, and the defender on the target planet.
+  // A fixed incoming missile (TV10's spot at 3693.5), and the defender on the target planet.
   const missileAt = { x: 5.624671921, z: -35.902406246 };
 
   it('offers each attached missile on a placed host, nearest first', () => {
     const list = interceptCandidates(strike(), missileAt, [ship, cm(1, { unit: 10 }), cm(2, { facility: 20 })], [launcher], hostXZ, 'A');
     expect(list.map((c) => c.missile.global_id)).toEqual([1, 2]);
-    // TV10's start distance, measured from where the host is drawn.
-    expect(list[0].startCells).toBeCloseTo(15.737710135, 6);
+    // The start distance, measured from where the host is drawn (server, 1.125 cell).
+    expect(list[0].startCells).toBeCloseTo(19.705369963, 6);
     expect(list[0]).toMatchObject({ reach: 24, inReach: true, attackLeft: true });
     expect(list[0].host).toMatchObject({ kind: 'unit', id: 10 });
   });
 
-  it('says when the incoming missile is beyond reach (TV12: 32.8 cells)', () => {
+  it('says when the incoming missile is beyond reach (43.7 cells)', () => {
     const far = unit({ global_id: 11, unit_type: 'Battleship', planet_id: 'p2', q: 0, r: 0 });
     const [c] = interceptCandidates(strike(), missileAt, [far, cm(1, { unit: 11 })], [], hostXZ, 'A');
-    expect(c.startCells).toBeCloseTo(32.767758704, 6);
+    expect(c.startCells).toBeCloseTo(43.690344939, 6);
     expect(c.inReach).toBe(false);
   });
 
@@ -340,7 +341,7 @@ describe('interceptCandidates — rule 7, Q1, D24 and D17 (restored by the found
   });
 
   it('an incoming missile a hair beyond the reach (float noise) is in reach (F15)', () => {
-    const [c] = interceptCandidates(strike(), missileAt, [ship, cm(1, { unit: 10 }, { attack_range: 15.737710135 - 1e-12 })], [], hostXZ, 'A');
+    const [c] = interceptCandidates(strike(), missileAt, [ship, cm(1, { unit: 10 }, { attack_range: 19.705369963227 - 1e-12 })], [], hostXZ, 'A');
     expect(c.inReach).toBe(true);
   });
 

@@ -43,6 +43,18 @@ function context() {
 }
 
 describe('StandingsPanel', () => {
+  it('lists only the events that score, by name — never the history-only ones (founder, 2026-12-24)', () => {
+    const history = ['attack_made', 'missile_launched', 'missile_intercepted', 'contract_breached', 'shipment_received'];
+    mockUseGameData.mockReturnValue({
+      ...context(),
+      eventTypes: [{ event_type: 'internal_shipment' }, ...history.map((event_type) => ({ event_type })), { event_type: 'unit_lost' }],
+    });
+    render(<StandingsPanel />);
+    expect(screen.getByText('+12 from Internal Shipments')).toBeInTheDocument();
+    expect(screen.getByText('-3 from Units Lost')).toBeInTheDocument();
+    for (const key of history) expect(screen.queryByText(new RegExp(key))).not.toBeInTheDocument();
+  });
+
   it('shows the leaderboard, your points and your feed on one screen', () => {
     mockUseGameData.mockReturnValue(context());
     render(<StandingsPanel />);

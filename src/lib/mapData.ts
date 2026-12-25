@@ -53,6 +53,8 @@ export interface RawPlanetMap {
     height: number;
     layer: number;
     type: string;
+    /** Channel marks; kept when a whole 6-bit mask, ignored otherwise. */
+    waterEdges?: number;
   }[];
 }
 
@@ -100,6 +102,11 @@ export function loadPlanetMap(raw: RawPlanetMap): PlanetMap {
       layer: t.layer,
       type: t.type as TerrainType,
     };
+    // The channel marks (`./waterEdges.ts`). Dropped here until 2026-12-24, so the route finder
+    // never saw one and a truck could still cross a thin river on an unpainted planet.
+    if (Number.isInteger(t.waterEdges) && t.waterEdges! > 0 && t.waterEdges! <= 0b111111) {
+      tile.waterEdges = t.waterEdges;
+    }
     map.set(key, tile);
     tiles.push(tile);
   }

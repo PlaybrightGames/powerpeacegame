@@ -6,11 +6,18 @@ import {
   PIECE_WORLD_SCALE,
   REFERENCE_PLANET_AUTHORED_DIAMETER,
 } from './pieceScale';
-import { DEFAULT_HEX_CELL_SIZE, PLANET_WORLD_RADIUS } from '../lib/planetPresets';
+import { CELL_SCALE, DEFAULT_HEX_CELL_SIZE, PLANET_WORLD_RADIUS } from '../lib/planetPresets';
 
 describe('PIECE_WORLD_SCALE', () => {
-  it('is the scale the reference planet is drawn at, so pieces match the terrain they stand on', () => {
-    expect(REFERENCE_PLANET_AUTHORED_DIAMETER * PIECE_WORLD_SCALE).toBeCloseTo(PLANET_WORLD_RADIUS * 2, 10);
+  it('is the reference planet\'s scale, shrunk with the cells (founder, 2026-12-24)', () => {
+    expect(CELL_SCALE).toBeCloseTo(0.75, 12);
+    expect(REFERENCE_PLANET_AUTHORED_DIAMETER * PIECE_WORLD_SCALE).toBeCloseTo(PLANET_WORLD_RADIUS * 2 * CELL_SCALE, 10);
+  });
+
+  it('keeps every piece filling the same share of its cell as at the old 1.5 cell', () => {
+    // Fill = drawn size / cell span. Both went ×0.75, so the fraction is the one the art was judged at.
+    const oldFill = (64 * ((PLANET_WORLD_RADIUS * 2) / REFERENCE_PLANET_AUTHORED_DIAMETER)) / (2 * 1.5);
+    expect(cellFill({ x: 64, z: 1 }).x).toBeCloseTo(oldFill, 12);
   });
 
   it('draws a Tier IV factory (128 authored units across) about one hex cell corner to corner', () => {
@@ -24,8 +31,8 @@ describe('PIECE_WORLD_SCALE', () => {
 describe('cellSpan', () => {
   it('is wider corner-to-corner than flat-to-flat, because the board tiles FLAT-TOP hexes', () => {
     const span = cellSpan();
-    expect(span.x).toBeCloseTo(3, 6); // 2 x 1.5
-    expect(span.z).toBeCloseTo(2.598076, 5); // sqrt(3) x 1.5
+    expect(span.x).toBeCloseTo(2.25, 6); // 2 x 1.125
+    expect(span.z).toBeCloseTo(1.948557, 5); // sqrt(3) x 1.125
     expect(span.x).toBeGreaterThan(span.z);
   });
 
