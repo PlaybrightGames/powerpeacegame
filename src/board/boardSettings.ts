@@ -18,7 +18,11 @@ export interface BoardSettings {
   /** Show the ticking tick-gauge ring around the clock. When off, the numeric
    *  time stays but the animated ring is dropped (a sub-option of the clock). */
   showGauge: boolean;
-  /** Collapse the placement bar to a single button, so it stops covering the board. */
+  /**
+   * Collapse the placement bar to a single button, so it stops covering the board. The board
+   * always OPENS collapsed (founder, 2026-12-24: open by default was "pretty annoying"); this
+   * only remembers what the player did since.
+   */
   placementCollapsed: boolean;
   /**
    * The HOST's own controls on the board (founder, 2026-12-17): off shows the host what a nation
@@ -36,19 +40,25 @@ export interface BoardSettings {
 const STORAGE_KEY = 'board.settings';
 /** Legacy key from the first spin-only control; migrated on first load. */
 const LEGACY_SPIN_KEY = 'board.spinSpeed';
+/**
+ * Saved settings carry this so a spin speed saved under the OLD default (spinning at 0.2, before
+ * 2026-12-24) is not read back as a choice: the camera now starts still, once, for everyone.
+ * A speed saved from now on is the viewer's own and sticks.
+ */
+const SPIN_SETTINGS_VERSION = 2;
 
 /** Max auto-orbit speed the UI allows (matches the SettingsMenu slider max). */
 export const MAX_SPIN_SPEED = 0.8;
 
 export const DEFAULT_BOARD_SETTINGS: BoardSettings = {
-  // A gentle default — perceptible but calm. Viewers can slow, stop, or raise it.
-  spinSpeed: 0.2,
+  // Still by default (founder, 2026-12-24). Viewers can turn it on in Settings.
+  spinSpeed: 0,
   showStars: true,
   showClock: true,
   showGauge: true,
-  // Expanded by default: collapsed hides the board's only write path, which would be a poor
-  // first run. One click collapses it and the choice sticks per device.
-  placementCollapsed: false,
+  // Collapsed whenever the board opens (founder, 2026-12-24). Choosing a piece to place from a
+  // card opens it again (`placeStoredUnit`), and its toggle is always on screen.
+  placementCollapsed: true,
   adminControls: true,
   showBorders: false,
 };
@@ -79,19 +89,17 @@ export function loadBoardSettings(): BoardSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const saved = JSON.parse(raw) as Partial<BoardSettings>;
+      const saved = JSON.parse(raw) as Partial<BoardSettings> & { spinVersion?: number };
       return {
         spinSpeed:
-          typeof saved.spinSpeed === 'number'
+          typeof saved.spinSpeed === 'number' && saved.spinVersion === SPIN_SETTINGS_VERSION
             ? clampSpinSpeed(saved.spinSpeed)
             : base.spinSpeed,
         showStars: typeof saved.showStars === 'boolean' ? saved.showStars : base.showStars,
         showClock: typeof saved.showClock === 'boolean' ? saved.showClock : base.showClock,
         showGauge: typeof saved.showGauge === 'boolean' ? saved.showGauge : base.showGauge,
-        placementCollapsed:
-          typeof saved.placementCollapsed === 'boolean'
-            ? saved.placementCollapsed
-            : base.placementCollapsed,
+        // Never read back: the board always opens with the panel collapsed.
+        placementCollapsed: base.placementCollapsed,
         adminControls: typeof saved.adminControls === 'boolean' ? saved.adminControls : base.adminControls,
         showBorders: typeof saved.showBorders === 'boolean' ? saved.showBorders : base.showBorders,
       };
@@ -108,7 +116,7 @@ export function loadBoardSettings(): BoardSettings {
 /** Persist settings. Silently no-ops if storage is unavailable. */
 export function saveBoardSettings(settings: BoardSettings): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...settings, spinVersion: SPIN_SETTINGS_VERSION }));
   } catch {
     /* ignore */
   }

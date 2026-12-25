@@ -6,7 +6,6 @@ import {
   capped,
   constructionOrders,
   countLabel,
-  intervalsLabel,
 } from './operationsSummary';
 
 function shipment(over: Partial<Shipment> & { shipment_id: number }): Shipment {
@@ -25,7 +24,9 @@ function shipment(over: Partial<Shipment> & { shipment_id: number }): Shipment {
 
 function order(over: Partial<Order> & { order_id: number }): Order {
   return {
-    intervals_remaining: 1,
+    build_intervals: 1,
+    ready_at: 101,
+    stalled_remaining: null,
     nation_id: 'A',
     facility_id: 100,
     piece_type: 'Tank',
@@ -99,35 +100,53 @@ describe('activeShipments', () => {
 });
 
 describe('constructionOrders', () => {
+  /** Game time the lists are read at. */
+  const NOW = 100;
+
   it('returns nothing for missing data', () => {
-    expect(constructionOrders(undefined, [])).toEqual([]);
-    expect(constructionOrders(null, null)).toEqual([]);
+    expect(constructionOrders(undefined, [], NOW)).toEqual([]);
+    expect(constructionOrders(null, null, NOW)).toEqual([]);
   });
 
-  it('drops orders that are no longer in production', () => {
+  it('keeps a finished order, as “finishing”, until the server delivers it', () => {
     const rows = constructionOrders(
-      [order({ order_id: 1, intervals_remaining: 0 }), order({ order_id: 2, intervals_remaining: 2 })],
+      [order({ order_id: 1, ready_at: 100 }), order({ order_id: 2, ready_at: 102 })],
       [],
+      NOW,
     );
-    expect(rows.map(r => r.id)).toEqual([2]);
+    expect(rows.map(r => [r.id, r.timeLabel])).toEqual([[1, 'finishing'], [2, '2 intervals left']]);
+  });
+
+  it('counts down on the game clock, in fractions, and says when a factory is off', () => {
+    const rows = constructionOrders(
+      [
+        order({ order_id: 1, ready_at: 100.5 }),
+        order({ order_id: 2, ready_at: null, stalled_remaining: 0.25 }),
+      ],
+      [],
+      NOW,
+    );
+    expect(rows.map(r => r.timeLabel)).toEqual(['1/4 interval left — factory off', '1/2 interval left']);
   });
 
   it('lists the soonest to finish first', () => {
     const rows = constructionOrders(
       [
-        order({ order_id: 1, intervals_remaining: 5 }),
-        order({ order_id: 2, intervals_remaining: 1 }),
-        order({ order_id: 3, intervals_remaining: 3 }),
+        order({ order_id: 1, ready_at: 105 }),
+        order({ order_id: 2, ready_at: 101 }),
+        order({ order_id: 3, ready_at: 103 }),
       ],
       [],
+      NOW,
     );
     expect(rows.map(r => r.id)).toEqual([2, 3, 1]);
   });
 
   it('breaks ties on order id so the list does not shuffle between renders', () => {
     const rows = constructionOrders(
-      [order({ order_id: 8, intervals_remaining: 2 }), order({ order_id: 3, intervals_remaining: 2 })],
+      [order({ order_id: 8, ready_at: 102 }), order({ order_id: 3, ready_at: 102 })],
       [],
+      NOW,
     );
     expect(rows.map(r => r.id)).toEqual([3, 8]);
   });
@@ -136,12 +155,13 @@ describe('constructionOrders', () => {
     const rows = constructionOrders(
       [order({ order_id: 1, facility_id: 42, piece_type: 'Plane' })],
       [facility({ global_id: 42, facility_type: 'Factory', type_id: 2 })],
+      NOW,
     );
     expect(rows[0]).toMatchObject({ pieceType: 'Plane', facilityLabel: 'Factory #2' });
   });
 
   it('still shows an order whose facility row is not loaded', () => {
-    const rows = constructionOrders([order({ order_id: 1, facility_id: 999 })], [facility({ global_id: 1 })]);
+    const rows = constructionOrders([order({ order_id: 1, facility_id: 999 })], [facility({ global_id: 1 })], NOW);
     expect(rows[0].facilityLabel).toBe('Unknown facility');
   });
 });
@@ -158,16 +178,6 @@ describe('countLabel', () => {
 
   it('takes an irregular plural when the default -s is wrong', () => {
     expect(countLabel(2, 'facility', 'facilities')).toBe('2 facilities');
-  });
-});
-
-describe('intervalsLabel', () => {
-  it('is singular for one interval', () => {
-    expect(intervalsLabel(1)).toBe('1 interval');
-  });
-
-  it('is plural otherwise', () => {
-    expect(intervalsLabel(4)).toBe('4 intervals');
   });
 });
 

@@ -64,7 +64,7 @@ function context(gameStateOverrides: Record<string, unknown> = {}) {
     shipments: [
       { shipment_id: 1, resource: 'Steel', amount: 12, destination: 'B', departed_at: null },
     ],
-    orders: [{ order_id: 10, piece_type: 'Tank', intervals_remaining: 2, facility_id: 42 }],
+    orders: [{ order_id: 10, piece_type: 'Tank', build_intervals: 2, ready_at: 1e9, stalled_remaining: null, facility_id: 42 }],
     facilities: [{ global_id: 42, facility_type: 'Factory', type_id: 3 }],
   };
 }

@@ -6,6 +6,7 @@ import '../../styles/storeStyles.css';
 import { resourceColors } from '../../styleConstants';
 import { InfoTooltip } from '../InfoTooltip';
 import { isTabled } from '../../lib/tabledTypes';
+import { effectiveBuildTime, formatIntervals } from '../../lib/buildTime';
 import { canGoToBase, deliveryBaseOptions, freeWorkers } from '../militaryDashboard/militaryRoster';
 import type { FacilityType, UnitType } from '../../types';
 
@@ -267,7 +268,8 @@ export function FactoryStore() {
                 Pieces you can manufacture are green, while those you don't have enough resources for are red.
               </div>
               <div>
-                The build time, in intervals, is displayed in the upper right of each piece card.
+                The build time, in intervals, is displayed in the upper right of each piece card. It is for
+                the factory you have chosen: every tier the factory is above the piece's own tier halves it.
               </div>
               <div>
                 If your factory is destroyed or disabled, active orders will no longer progress.
@@ -308,7 +310,8 @@ export function FactoryStore() {
                   >
                     <span className="card-name" style={{display: 'flex', justifyContent: 'space-between'}}>
                       <div> {name}{(item.units_per_order ?? 1) > 1 ? ` ×${item.units_per_order}` : ''} </div>
-                      <div style={{fontSize: '.7rem', border: '1px solid', borderRadius: '7px', paddingInline: '5px', fontWeight: 'normal', marginLeft: '10px', textAlign: 'center'}}> {item.build_time} intervals </div>
+                      {/* At THIS factory: halved per tier above the piece's (founder, 2026-12-24). */}
+                      <div style={{fontSize: '.7rem', border: '1px solid', borderRadius: '7px', paddingInline: '5px', fontWeight: 'normal', marginLeft: '10px', textAlign: 'center'}}> {formatIntervals(effectiveBuildTime(item.build_time, activeFactoryType?.mfg_level, item.factory_lvl))} </div>
                     </span>
                     <div className="cost-container">
                       {COST_KEYS.map(key => {

@@ -32,7 +32,7 @@ describe('load/save board settings', () => {
 
   it('round-trips saved settings', () => {
     const custom = {
-      spinSpeed: 0,
+      spinSpeed: 0.4,
       showStars: false,
       showClock: false,
       showGauge: false,
@@ -42,6 +42,30 @@ describe('load/save board settings', () => {
     };
     saveBoardSettings(custom);
     expect(loadBoardSettings()).toEqual(custom);
+  });
+
+  it('starts with the camera still (founder, 2026-12-24)', () => {
+    expect(DEFAULT_BOARD_SETTINGS.spinSpeed).toBe(0);
+    expect(loadBoardSettings().spinSpeed).toBe(0);
+  });
+
+  it('does not read back a spin speed saved before the camera started still', () => {
+    // What every device that ever changed a setting holds: the whole object, spinning at 0.2.
+    localStorage.setItem('board.settings', JSON.stringify({ spinSpeed: 0.2, showStars: false }));
+    const s = loadBoardSettings();
+    expect(s.spinSpeed).toBe(0);
+    expect(s.showStars).toBe(false); // everything else still carries over
+  });
+
+  it('keeps a spin speed the viewer chose from now on', () => {
+    saveBoardSettings({ ...DEFAULT_BOARD_SETTINGS, spinSpeed: 0.8 });
+    expect(loadBoardSettings().spinSpeed).toBe(0.8);
+  });
+
+  it('always opens with the placement panel collapsed (founder, 2026-12-24)', () => {
+    expect(loadBoardSettings().placementCollapsed).toBe(true);
+    saveBoardSettings({ ...DEFAULT_BOARD_SETTINGS, placementCollapsed: false });
+    expect(loadBoardSettings().placementCollapsed).toBe(true);
   });
 
   it('keeps the host controls on unless switched off (founder, 2026-12-17)', () => {
@@ -67,7 +91,7 @@ describe('load/save board settings', () => {
   });
 
   it('clamps an out-of-range stored spinSpeed', () => {
-    localStorage.setItem('board.settings', JSON.stringify({ spinSpeed: 5 }));
+    localStorage.setItem('board.settings', JSON.stringify({ spinSpeed: 5, spinVersion: 2 }));
     expect(loadBoardSettings().spinSpeed).toBe(MAX_SPIN_SPEED);
   });
 

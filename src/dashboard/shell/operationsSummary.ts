@@ -16,6 +16,7 @@
 import type { Facility, Order, Shipment , ShipmentItem } from '../../types';
 
 import { manifestLabel } from '../economyDashboard/shipmentManifest';
+import { orderRemaining, orderTimeLabel } from '../../lib/buildTime';
 /** One in-transit shipment, reduced to what a glance needs. */
 export interface ShipmentSummary {
   id: number;
@@ -31,7 +32,10 @@ export interface ShipmentSummary {
 export interface OrderSummary {
   id: number;
   pieceType: string;
-  intervalsRemaining: number;
+  /** Intervals of building left at the game time it was summarised at. */
+  remaining: number;
+  /** "1/2 interval left", "finishing", "… left — factory off". */
+  timeLabel: string;
   /** "Factory #3", or a stable fallback when the facility row is not loaded/owned. */
   facilityLabel: string;
 }
@@ -68,25 +72,27 @@ function departedRank(s: Shipment): number {
 }
 
 /**
- * Construction orders still in production, soonest to finish first.
+ * Construction orders still in production, soonest to finish first, at game time `now`.
  *
- * `intervals_remaining <= 0` means the piece is done and is no longer an order in progress —
- * same rule the Store's Active Orders list applies.
+ * An order is a row until the server delivers it, which its 5-second heartbeat does once the game
+ * clock reaches the order's `ready_at` (20261225043318) — so one at zero is "finishing", not gone.
  */
 export function constructionOrders(
   orders: Order[] | null | undefined,
   facilities: Facility[] | null | undefined,
+  now: number,
 ): OrderSummary[] {
   if (!orders) return [];
   return orders
-    .filter(o => o.intervals_remaining > 0)
-    .sort((a, b) => a.intervals_remaining - b.intervals_remaining || a.order_id - b.order_id)
-    .map(o => {
+    .map(o => ({ o, remaining: orderRemaining(o, now) }))
+    .sort((a, b) => a.remaining - b.remaining || a.o.order_id - b.o.order_id)
+    .map(({ o, remaining }) => {
       const factory = facilities?.find(f => f.global_id === o.facility_id);
       return {
         id: o.order_id,
         pieceType: o.piece_type,
-        intervalsRemaining: o.intervals_remaining,
+        remaining,
+        timeLabel: orderTimeLabel(o, now),
         facilityLabel: factory ? `${factory.facility_type} #${factory.type_id}` : 'Unknown facility',
       };
     });
@@ -98,11 +104,6 @@ export function constructionOrders(
  */
 export function countLabel(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`;
-}
-
-/** "1 interval" / "4 intervals" — singular matters when the clock is the pressure. */
-export function intervalsLabel(intervals: number): string {
-  return countLabel(intervals, 'interval');
 }
 
 /**

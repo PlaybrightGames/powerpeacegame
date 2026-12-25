@@ -35,8 +35,8 @@ interface SettingsMenuProps {
   showAdminControls?: boolean;
 }
 
-// Discrete spin rates. `Slow` matches the persisted default (0.2) so a preset is
-// always the active one; `Fast` preserves the full range the old slider allowed.
+// Discrete spin rates. `Off` matches the default (0) so a preset is always the active one;
+// `Fast` preserves the full range the old slider allowed.
 const SPIN_PRESETS: { label: string; value: number }[] = [
   { label: 'Off', value: 0 },
   { label: 'Slow', value: 0.2 },

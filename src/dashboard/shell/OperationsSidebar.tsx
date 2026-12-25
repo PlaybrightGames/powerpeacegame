@@ -5,8 +5,8 @@ import {
   capped,
   constructionOrders,
   countLabel,
-  intervalsLabel,
 } from './operationsSummary';
+import { useGameNow } from '../useGameNow';
 import type { ShellView } from './shellModel';
 
 /**
@@ -180,7 +180,8 @@ export default function OperationsSidebar({ onOpenView, onWidthChange }: Operati
   const { shipments, shipmentItems, orders, facilities } = useGameData();
 
   const ships = activeShipments(shipments, shipmentItems);
-  const builds = constructionOrders(orders, facilities);
+  const now = useGameNow((orders?.length ?? 0) > 0);
+  const builds = constructionOrders(orders, facilities, now);
   const shownShips = capped(ships, MAX_ROWS);
   const shownBuilds = capped(builds, MAX_ROWS);
   const shipCountLabel = countLabel(ships.length, 'active shipment');
@@ -285,7 +286,7 @@ export default function OperationsSidebar({ onOpenView, onWidthChange }: Operati
                   <li key={o.id} style={ROW_STYLE}>
                     <div style={{ fontWeight: 'bold' }}>{o.pieceType}</div>
                     <div style={META_STYLE}>
-                      {intervalsLabel(o.intervalsRemaining)} left · {o.facilityLabel}
+                      {o.timeLabel} · {o.facilityLabel}
                     </div>
                   </li>
                 ))}

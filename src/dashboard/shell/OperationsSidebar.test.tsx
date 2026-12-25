@@ -24,9 +24,12 @@ function data(over: Record<string, unknown> = {}) {
       { id: 2, shipment_id: 2, resource: 'Fuel', amount: 3, created_at: '' },
     ],
     orders: [
-      { order_id: 10, piece_type: 'Tank', intervals_remaining: 2, facility_id: 42, nation_id: 'A' },
-      { order_id: 11, piece_type: 'Plane', intervals_remaining: 0, facility_id: 42, nation_id: 'A' },
+      { order_id: 10, piece_type: 'Tank', build_intervals: 2, ready_at: 102, stalled_remaining: null, facility_id: 42, nation_id: 'A' },
+      // Its time has come; the server's next 5-second heartbeat delivers it.
+      { order_id: 11, piece_type: 'Plane', build_intervals: 1, ready_at: 99, stalled_remaining: null, facility_id: 42, nation_id: 'A' },
     ],
+    // Game time 100.0, frozen (paused): orders are read at a fixed moment.
+    gameState: { interval: 100, next_interval_time: null, is_active: false, paused_remaining_ms: 60000, interval_length_ms: 60000 },
     facilities: [{ global_id: 42, facility_type: 'Factory', type_id: 3 }],
     ...over,
   };
@@ -77,9 +80,10 @@ describe('OperationsSidebar', () => {
     expect(screen.getByText('2 intervals left · Factory #3')).toBeInTheDocument();
   });
 
-  it('leaves finished orders out of the in-production list', () => {
+  it('keeps a finished order, as finishing, until the server delivers it', () => {
     render(<OperationsSidebar />);
-    expect(screen.queryByText('Plane')).not.toBeInTheDocument();
+    expect(screen.getByText('Plane')).toBeInTheDocument();
+    expect(screen.getByText('finishing · Factory #3')).toBeInTheDocument();
   });
 
   it('states the empty case rather than showing a blank rail', () => {
@@ -126,8 +130,9 @@ describe('OperationsSidebar', () => {
     });
 
     it('keeps the counts readable while collapsed', async () => {
+      mockUseGameData.mockReturnValue(data({ orders: [data().orders[0]] }));
       render(<OperationsSidebar />);
-      // 2 shipments, 1 order still in production — a collapsed rail that says nothing
+      // 2 shipments, 1 order in production — a collapsed rail that says nothing
       // just costs a click.
       expect(screen.getByText('2 active shipments')).toBeInTheDocument();
       // Singular, not "1 construction orders" — the rail is read aloud as often as it is seen.

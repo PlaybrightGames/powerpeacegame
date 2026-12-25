@@ -312,3 +312,13 @@ describe('FactoryStore and military units', () => {
     expect(await axe(container)).toHaveNoViolations();
   });
 });
+
+describe('FactoryStore build times (founder, 2026-12-24)', () => {
+  it('shows each piece’s time at the chosen factory, halved per tier above the piece’s', () => {
+    // The 'Factory' is tier 3. Troops: tier 1, 1 interval → 1/4. Tank: tier 2, 3 intervals → 1 1/2.
+    render(<FactoryStore />);
+    const card = (name: string) => screen.getByText(name).closest('.purchase-card') as HTMLElement;
+    expect(card('Troops')).toHaveTextContent('1/4 interval');
+    expect(card('Tank')).toHaveTextContent('1 1/2 intervals');
+  });
+});

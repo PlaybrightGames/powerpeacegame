@@ -650,7 +650,12 @@ export interface Nation {
 
 export interface Order {
     order_id: number;
-    intervals_remaining: number;
+    /** The whole build at the factory that took it, in intervals (halved per tier above the piece's). */
+    build_intervals: number;
+    /** Game time (`gameTime()`) it is finished at; null while its factory is switched off. */
+    ready_at: number | null;
+    /** Intervals still needed while its factory is switched off; null while building. */
+    stalled_remaining: number | null;
     nation_id: string;
     facility_id: number;
     piece_type: string;

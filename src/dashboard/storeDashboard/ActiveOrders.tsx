@@ -1,17 +1,20 @@
 import { useMemo } from 'react';
 import { useGameData } from '../../GameContext';
 import { facilityNameWithType } from '../../lib/pieceNames';
+import { orderProgress, orderRemaining, orderTimeLabel } from '../../lib/buildTime';
+import { useGameNow } from '../useGameNow';
 import '../../styles/storeStyles.css';
 
 export function ActiveOrders() {
   const { orders, facilities } = useGameData();
+  // Orders run on the game clock (20261225043318): the countdown moves with it, and a half-interval
+  // build really is half an interval. An order stays listed until the server delivers it.
+  const now = useGameNow((orders?.length ?? 0) > 0);
 
   const processingOrders = useMemo(() => {
     if (!orders || !facilities) return [];
 
     return orders
-      // Filter for orders that still have time remaining
-      .filter(order => order.intervals_remaining > 0)
       .map(order => {
         const factory = facilities.find(f => f.global_id === order.facility_id);
         // A military unit ordered "Send to base" arrives dormant in that Military Base (founder's
@@ -26,13 +29,14 @@ export function ActiveOrders() {
             ? `${factory.facility_type} #${factory.type_id}` 
             : `Unknown Facility`,
           destination: base ? `Goes to ${facilityNameWithType(base)} when built` : null,
-          // We map the value directly now
-          ticksLeft: order.intervals_remaining
+          remaining: orderRemaining(order, now),
+          timeLabel: orderTimeLabel(order, now),
+          progress: orderProgress(order, now),
         };
       })
-      // Sort by smallest intervals_remaining first (soonest to finish)
-      .sort((a, b) => a.intervals_remaining - b.intervals_remaining);
-  }, [orders, facilities]);
+      // Soonest to finish first.
+      .sort((a, b) => a.remaining - b.remaining || a.order_id - b.order_id);
+  }, [orders, facilities, now]);
 
   return (
     <div className="store-container sidebar-variant">
@@ -50,9 +54,7 @@ export function ActiveOrders() {
               <div key={order.order_id} className="purchase-card active-order-card">
                 <div className="order-header">
                   <span className="card-name">{order.piece_type}</span>
-                  <span className="order-status-tag">
-                    {order.ticksLeft} {order.ticksLeft === 1 ? 'Interval' : 'Intervals'} Remaining
-                  </span>
+                  <span className="order-status-tag">{order.timeLabel}</span>
                 </div>
                 
                 <div className="order-facility-sub">
@@ -62,9 +64,15 @@ export function ActiveOrders() {
                   <div className="order-facility-sub">{order.destination}</div>
                 )}
 
-                <div className="order-progress-container">
-                  {/* Indeterminate bar used since we lack the original start_interval for a % calculation */}
-                  <div className="order-progress-bar indeterminate"></div>
+                <div
+                  className="order-progress-container"
+                  role="progressbar"
+                  aria-label={`${order.piece_type} build progress`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(order.progress * 100)}
+                >
+                  <div className="order-progress-bar" style={{ width: `${order.progress * 100}%` }}></div>
                 </div>
               </div>
             ))}
