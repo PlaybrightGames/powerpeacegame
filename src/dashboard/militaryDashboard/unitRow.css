@@ -1,0 +1,83 @@
+/* One unit on the Military page (UnitRow.tsx), and the heading row over a list of them.
+   Wide: name and stats | Health | Attacks left | menu. Every column but the first has a FIXED width,
+   so the bars and counts line up from row to row and under the headings (founder, 2026-12-25: the
+   auto-sized columns wandered from row to row).
+   Narrow (a phone): the four columns squeezed the name column until its text ran into the health bar
+   (founder, 2026-12-25: "stack it instead of vertical spread"). So below 440px of ROW width —
+   measured on the row, not the window, because the Operations rail changes what a row gets — the name
+   and stats take the full first line beside the menu, health and attacks sit under them, the heading
+   row hides, and each cell shows its own small label. */
+.unit-row-item,
+.unit-list-head {
+  container-type: inline-size;
+  padding: 10px 16px;
+}
+
+.unit-row-item {
+  border-top: 1px solid #262626;
+}
+
+.unit-list-head {
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.unit-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 120px 40px;
+  grid-template-areas: 'main health attacks menu';
+  gap: 12px;
+  align-items: center;
+}
+
+.unit-row-main { grid-area: main; min-width: 0; overflow-wrap: anywhere; }
+.unit-row-health { grid-area: health; }
+.unit-row-attacks { grid-area: attacks; white-space: nowrap; }
+.unit-row-menu { grid-area: menu; justify-self: end; }
+
+/* A missile or radar has neither health nor attacks: one note across both columns. The named lines
+   follow the areas, so this holds in the wide and the stacked layout alike. */
+.unit-row-note {
+  grid-column: health-start / attacks-end;
+  grid-row: health-start / health-end;
+  font-size: 0.78rem;
+  color: #aaa;
+}
+
+.unit-row-headings > span {
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #949494;
+}
+
+/* The per-cell labels only show when the heading row cannot. */
+.unit-row-label {
+  display: none;
+}
+
+@container (max-width: 440px) {
+  .unit-row {
+    grid-template-columns: 96px minmax(0, 1fr) 40px;
+    grid-template-areas:
+      'main main menu'
+      'health attacks attacks';
+    row-gap: 8px;
+  }
+  /* Both labels on one line, whatever each cell holds under its label. */
+  .unit-row-health,
+  .unit-row-attacks {
+    align-self: start;
+  }
+  .unit-row-headings {
+    display: none;
+  }
+  .unit-row-label {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 0.65rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #949494;
+  }
+}

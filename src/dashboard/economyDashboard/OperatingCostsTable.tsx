@@ -35,16 +35,24 @@ export function OperatingCostsTable() {
       </div>
 
       <div className="settlement-card costs-summary-card"> 
-        <div style={{display: 'flex', gap: '10px', alignItems: 'center'}}> 
-          <span>Units:</span> 
-          <span style={{color: '#ff5252'}}>${formatCurrency(unitsTotal)}</span> 
-          <div className="divider-v"></div> 
-          <span>Facilities:</span> 
-          <span style={{color: '#ff5252'}}>${formatCurrency(facilitiesTotal)}</span> 
-          <div className="divider-v"></div> 
-          <span>Total:</span> 
-          <span style={{fontWeight: 'bold', color: '#ff5252', fontSize: '1rem'}}>${formatCurrency(total)}</span> 
-        </div> 
+        {/* Each label stays with its number; on a narrow card (a phone) the three stack instead of
+            running off the right edge, where the card's overflow hid the Total (founder, 2026-12-25). */}
+        <div className="costs-row">
+          <span className="cost-pair">
+            <span>Units:</span>
+            <span style={{color: '#ff5252'}}>${formatCurrency(unitsTotal)}</span>
+          </span>
+          <div className="divider-v"></div>
+          <span className="cost-pair">
+            <span>Facilities:</span>
+            <span style={{color: '#ff5252'}}>${formatCurrency(facilitiesTotal)}</span>
+          </span>
+          <div className="divider-v"></div>
+          <span className="cost-pair">
+            <span>Total:</span>
+            <span style={{fontWeight: 'bold', color: '#ff5252', fontSize: '1rem'}}>${formatCurrency(total)}</span>
+          </span>
+        </div>
       </div> 
     </div> 
   ); 

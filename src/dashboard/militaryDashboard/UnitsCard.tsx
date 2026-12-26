@@ -8,7 +8,7 @@ import { RenamePieceDialog } from '../RenamePieceDialog';
 import { InfoTooltip } from '../InfoTooltip';
 import { ActionStatusLine } from './ActionStatusLine';
 import type { MenuItem } from './ActionMenu';
-import { UnitRow } from './UnitRow';
+import { UnitListHead, UnitRow } from './UnitRow';
 import { cardStyles as c } from './cardStyles';
 import {
   WORKER_TYPE,
@@ -106,18 +106,21 @@ export function UnitsCard({ group }: { group: Group }) {
       {list.length === 0 ? (
         <p style={c.empty}>{copy.empty}</p>
       ) : (
-        <ul style={c.list} aria-labelledby={headingId}>
-          {list.map((u) => (
-            <UnitRow
-              key={u.global_id}
-              unit={u}
-              stats={typeStats[u.unit_type]}
-              rider={isRiderType(hostingCompat ?? [], u.unit_type)}
-              notes={notesFor(u)}
-              menu={menuFor(u)}
-            />
-          ))}
-        </ul>
+        <>
+          <UnitListHead />
+          <ul style={c.list} aria-labelledby={headingId}>
+            {list.map((u) => (
+              <UnitRow
+                key={u.global_id}
+                unit={u}
+                stats={typeStats[u.unit_type]}
+                rider={isRiderType(hostingCompat ?? [], u.unit_type)}
+                notes={notesFor(u)}
+                menu={menuFor(u)}
+              />
+            ))}
+          </ul>
+        </>
       )}
 
       {storing && (

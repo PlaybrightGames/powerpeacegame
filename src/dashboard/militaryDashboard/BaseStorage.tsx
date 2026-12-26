@@ -9,7 +9,7 @@ import { RenamePieceDialog } from '../RenamePieceDialog';
 import { InfoTooltip } from '../InfoTooltip';
 import { AttachDialog } from './AttachDialog';
 import type { MenuItem } from './ActionMenu';
-import { UnitRow } from './UnitRow';
+import { UnitListHead, UnitRow } from './UnitRow';
 import { cardStyles as c } from './cardStyles';
 import { GroupDialog } from './GroupDialog';
 import { ActionStatusLine } from './ActionStatusLine';
@@ -257,21 +257,24 @@ function BaseCard({ group, units, typeStats, isRider, busy, status, onDismiss, a
       {count === 0 ? (
         <p style={c.empty}>Nothing stored here.</p>
       ) : (
-        <ul style={c.list} aria-labelledby={headingId}>
-          {group.stored.map((u) => {
-            const riders = attachedRiders(units, { kind: 'unit', id: u.global_id });
-            return (
-              <UnitRow
-                key={u.global_id}
-                unit={u}
-                stats={typeStats[u.unit_type]}
-                rider={isRider(u.unit_type)}
-                notes={riders.length > 0 ? [`Carrying ${riderSummary(riders)}`] : []}
-                menu={menuFor(u, riders)}
-              />
-            );
-          })}
-        </ul>
+        <>
+          <UnitListHead />
+          <ul style={c.list} aria-labelledby={headingId}>
+            {group.stored.map((u) => {
+              const riders = attachedRiders(units, { kind: 'unit', id: u.global_id });
+              return (
+                <UnitRow
+                  key={u.global_id}
+                  unit={u}
+                  stats={typeStats[u.unit_type]}
+                  rider={isRider(u.unit_type)}
+                  notes={riders.length > 0 ? [`Carrying ${riderSummary(riders)}`] : []}
+                  menu={menuFor(u, riders)}
+                />
+              );
+            })}
+          </ul>
+        </>
       )}
     </section>
   );

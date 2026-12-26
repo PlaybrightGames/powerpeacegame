@@ -93,11 +93,24 @@ describe('On the board card', () => {
     expect(unitRow('Troops #1')).toHaveTextContent('Next to Fort Ada');
   });
 
-  it('draws the attack marks big enough to read as swords (founder: "looks like an x")', () => {
+  it('shows one big sword and a count, not one mark per attack (founder: "even bigger")', () => {
     render(<UnitsCard group="placed" />);
-    const swords = within(unitRow('Tank #2')).getByRole('img', { name: /attacks left/ }).querySelectorAll('span');
-    expect(swords).toHaveLength(2);
-    expect(swords[0]).toHaveStyle({ fontSize: '1.15rem' });
+    const attacks = within(unitRow('Tank #2')).getByRole('img', { name: '1 of 2 attacks left' });
+    const swords = attacks.querySelectorAll('[data-sword]');
+    expect(swords).toHaveLength(1);
+    // A drawn icon at a fixed size: the ⚔ character drew small in phone fonts.
+    expect(swords[0].tagName.toLowerCase()).toBe('svg');
+    expect(swords[0]).toHaveAttribute('width', '24');
+    expect(attacks).toHaveTextContent('1 of 2');
+  });
+
+  it('labels the Health and Attacks left columns with a heading row over the list', () => {
+    const { container } = render(<UnitsCard group="placed" />);
+    const head = container.querySelector('.unit-list-head');
+    expect(head).toHaveTextContent('Health');
+    expect(head).toHaveTextContent('Attacks left');
+    // The rows label themselves for screen readers; the headings are visual only.
+    expect(head).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('offers "Store in Fort Ada" only to a unit parked next to it', async () => {

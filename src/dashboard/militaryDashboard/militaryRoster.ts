@@ -20,6 +20,7 @@ import {
   LAUNCHER_RIDER_TYPES,
   LAUNCHER_TYPE,
   MILITARY_BASE_TYPE,
+  RADAR_TYPE,
   WORKER_TYPE,
   canAttachLocally,
   compatRule,
@@ -130,6 +131,16 @@ export function storeBaseChoices(
     if (!base || base.planet_id == null || unit.planet_id == null) return false;
     return frameDistance(unit, base) <= 1;
   });
+}
+
+/**
+ * What a rider (missile, ICBM, radar) shows where other units show health and attacks: it has
+ * neither, and a blank looked broken (founder, 2026-12-25).
+ */
+export function riderNote(unitType: string | null | undefined): string {
+  if (unitType && LAUNCHER_RIDER_TYPES.includes(unitType)) return 'Single use: fired from its host, no health';
+  if (unitType === RADAR_TYPE) return 'Spots incoming attacks; no health, no attacks';
+  return 'Rides a host; no health, no attacks';
 }
 
 /**

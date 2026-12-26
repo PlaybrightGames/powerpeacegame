@@ -177,6 +177,35 @@
   border-color: #bb86fc;
   background: linear-gradient(145deg, #1e1e1e, #252525);
   flex-shrink: 0;
+  /* Measured, not the window: the card's own width decides when the three figures stack. */
+  container-type: inline-size;
+}
+
+/* Units / Facilities / Total. Was one unwrappable row: on a phone it ran past the card's right
+   edge and the Balance card's `overflow: hidden` cut the Total off (founder, 2026-12-25). */
+.costs-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.cost-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+@container (max-width: 400px) {
+  .costs-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .costs-row .divider-v {
+    display: none;
+  }
 }
 
 .cost-label {

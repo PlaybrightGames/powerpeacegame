@@ -13,6 +13,7 @@ import {
   groupStoredByBase,
   needsLinks,
   ownBases,
+  riderNote,
   riderSummary,
   storageBaseOptions,
   storeBaseChoices,
@@ -451,5 +452,14 @@ describe('storeMenuLabel: Store in base only where it can work (founder, 2026-12
   it('nearbyBaseNames lists the bases a placed unit touches, by name', () => {
     expect(nearbyBaseNames(placedAt(1, 0), facilities)).toEqual(['Fort Ada', 'Military Base #2']);
     expect(nearbyBaseNames(unit(), facilities)).toEqual([]);
+  });
+});
+
+describe('riderNote', () => {
+  it('says what a missile, an ICBM and a radar are, since they have no health or attacks to show', () => {
+    expect(riderNote('Cruise Missile')).toBe('Single use: fired from its host, no health');
+    expect(riderNote('ICBM')).toBe('Single use: fired from its host, no health');
+    expect(riderNote('Defense Radar')).toBe('Spots incoming attacks; no health, no attacks');
+    expect(riderNote('Something New')).toBe('Rides a host; no health, no attacks');
   });
 });

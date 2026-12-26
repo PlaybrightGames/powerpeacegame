@@ -3,16 +3,24 @@ import type { Unit, UnitType } from '../../types';
 import { unitName, unitTypeLabel } from '../../lib/pieceNames';
 import { groupSizeOf, pooledMaxHealth, readyLabel } from '../../lib/unitGroups';
 import { ActionMenu, type MenuItem } from './ActionMenu';
-import { unitStatLine } from './militaryRoster';
+import { riderNote, unitStatLine } from './militaryRoster';
+import './unitRow.css';
 
 /**
  * One unit on the Military page (founder, 2026-12-16 redesign): its name, a short stats line, the
  * health and attacks it has, and one "⋯" menu with everything that can be done to it. Used by every
  * card — Not placed yet, each Military Base, On the board — so a unit always reads the same way.
  *
- * Founder notes on this layout: "make the attack symbol a little bigger, right now it just looks
- * like an x" (the ⚔ marks are 1.15rem), and "the health bar doesn't need to be that big" (a thin
- * 72px bar).
+ * Founder notes on this layout:
+ *  - "the health bar doesn't need to be that big" (a thin 72px bar);
+ *  - "make the attack symbol a little bigger" (2026-12-16), then "even bigger, it still looks too
+ *    small" (2026-12-25): one drawn crossed-swords icon and a count ("3 of 4"), no longer one mark
+ *    per attack, so the column is the same width however big a group is. Drawn, not the ⚔
+ *    character: phone fonts draw ⚔ small inside its box, so it read as an "x" at any font size;
+ *  - 2026-12-25: the columns did not line up from row to row and had no labels. Fixed widths now,
+ *    with a heading row (UnitListHead) above each list; on a narrow row (a phone) the cells stack
+ *    under the name and carry their own small labels instead. A missile or radar shows one short
+ *    note across both columns instead of two dashes. The grid lives in unitRow.css.
  */
 export interface UnitRowProps {
   unit: Unit;
@@ -24,7 +32,51 @@ export interface UnitRowProps {
   menu: MenuItem[];
 }
 
+/** Two crossed swords, drawn in the current text colour (lit red, grey when none are left). */
+function SwordsIcon({ color }: { color: string }) {
+  return (
+    <svg
+      data-sword
+      aria-hidden="true"
+      width={24}
+      height={24}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      style={{ flexShrink: 0 }}
+    >
+      {/* Blade from the top left, crossguard, grip and pommel at the bottom right… */}
+      <path d="M4 4l11 11M12 18l6-6M15 15l4 4" />
+      <circle cx="20" cy="20" r="1.4" fill={color} stroke="none" />
+      {/* …and its mirror. The blades cross in the middle. */}
+      <path d="M20 4L9 15M6 12l6 6M9 15l-4 4" />
+      <circle cx="4" cy="20" r="1.4" fill={color} stroke="none" />
+    </svg>
+  );
+}
+
 const healthColor = (pct: number): string => (pct >= 70 ? '#03da3c' : pct >= 35 ? '#ffb300' : '#cf6679');
+
+/**
+ * The "Health" and "Attacks left" headings over a list of UnitRows, on the same grid so they sit
+ * over their columns. Hidden from screen readers (each row's meter and count are labelled on their
+ * own) and hidden on a narrow list, where the rows label themselves.
+ */
+export function UnitListHead() {
+  return (
+    <div className="unit-list-head" aria-hidden="true">
+      <div className="unit-row unit-row-headings">
+        <span className="unit-row-main" />
+        <span className="unit-row-health">Health</span>
+        <span className="unit-row-attacks">Attacks left</span>
+        <span className="unit-row-menu" />
+      </div>
+    </div>
+  );
+}
 
 export function UnitRow({ unit: u, stats, rider, notes = [], menu }: UnitRowProps) {
   const size = groupSizeOf(u);
@@ -41,64 +93,76 @@ export function UnitRow({ unit: u, stats, rider, notes = [], menu }: UnitRowProp
   const ready = readyLabel(size, u.attacks_remaining);
 
   return (
-    <li style={s.row}>
-      <div style={s.main}>
-        <div>
-          {name && <span style={s.name}>{name} </span>}
-          <span style={name ? s.typeQuiet : s.name}>{unitTypeLabel(u)}</span>
+    <li className="unit-row-item">
+      <div className="unit-row">
+        <div className="unit-row-main">
+          <div>
+            {name && <span style={s.name}>{name} </span>}
+            <span style={name ? s.typeQuiet : s.name}>{unitTypeLabel(u)}</span>
+          </div>
+          <div style={s.stats}>{statLine ?? (stats ? '' : 'No data')}</div>
+          {notes.map((n) => <div key={n} style={s.stats}>{n}</div>)}
         </div>
-        <div style={s.stats}>{statLine ?? (stats ? '' : 'No data')}</div>
-        {notes.map((n) => <div key={n} style={s.stats}>{n}</div>)}
-      </div>
 
-      <div style={s.health}>
-        {hasHealth ? (
+        {rider ? (
+          <div className="unit-row-note">{riderNote(u.unit_type)}</div>
+        ) : (
           <>
-            <div
-              style={s.barBg}
-              role="meter"
-              aria-label={`Health of ${unitName(u)}`}
-              aria-valuemin={0}
-              aria-valuemax={maxHealth}
-              aria-valuenow={u.health}
-            >
-              <div style={{ ...s.barFill, width: `${pct}%`, background: healthColor(pct) }} />
+            <div className="unit-row-health">
+              <span className="unit-row-label" aria-hidden="true">Health</span>
+              {hasHealth ? (
+                <>
+                  <div
+                    style={s.barBg}
+                    role="meter"
+                    aria-label={`Health of ${unitName(u)}`}
+                    aria-valuemin={0}
+                    aria-valuemax={maxHealth}
+                    aria-valuenow={u.health}
+                  >
+                    <div style={{ ...s.barFill, width: `${pct}%`, background: healthColor(pct) }} />
+                  </div>
+                  <div style={s.healthText}>{u.health} / {maxHealth}</div>
+                </>
+              ) : <span style={s.none} role="img" aria-label="No health">—</span>}
             </div>
-            <div style={s.healthText}>{u.health} / {maxHealth}</div>
-          </>
-        ) : <span style={s.none} role="img" aria-label="No health">—</span>}
-      </div>
 
-      <div style={s.attacks}>
-        {totalAttacks > 0 ? (
-          <>
-            <span role="img" aria-label={`${left} of ${totalAttacks} attacks left`} title={`${left} of ${totalAttacks} attacks left`}>
-              {[...Array(totalAttacks)].map((_, i) => (
-                <span key={i} aria-hidden="true" style={{ ...s.sword, color: i < left ? '#e57373' : '#3a3a3a' }}>⚔</span>
-              ))}
-            </span>
-            {ready && <span style={s.ready}>{ready}</span>}
+            <div className="unit-row-attacks">
+              <span className="unit-row-label" aria-hidden="true">Attacks left</span>
+              {totalAttacks > 0 ? (
+                <>
+                  <span
+                    style={s.attackCount}
+                    role="img"
+                    aria-label={`${left} of ${totalAttacks} attacks left`}
+                    title={`${left} of ${totalAttacks} attacks left`}
+                  >
+                    <SwordsIcon color={left > 0 ? '#e57373' : '#666'} />
+                    <span aria-hidden="true">{left} of {totalAttacks}</span>
+                  </span>
+                  {ready && <div style={s.ready}>{ready}</div>}
+                </>
+              ) : <span style={s.none} role="img" aria-label="No attacks">—</span>}
+            </div>
           </>
-        ) : <span style={s.none} role="img" aria-label="No attacks">—</span>}
-      </div>
+        )}
 
-      <ActionMenu label={`Actions for ${unitName(u) || unitTypeLabel(u)}`} items={menu} />
+        <div className="unit-row-menu">
+          <ActionMenu label={`Actions for ${unitName(u) || unitTypeLabel(u)}`} items={menu} />
+        </div>
+      </div>
     </li>
   );
 }
 
 const s: Record<string, React.CSSProperties> = {
-  row: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 84px minmax(64px, auto) auto', gap: '12px', alignItems: 'center', padding: '10px 16px', borderTop: '1px solid #262626' },
-  main: { minWidth: 0 },
   name: { fontWeight: 600, fontSize: '0.92rem', color: '#e0e0e0' },
   typeQuiet: { fontSize: '0.85rem', color: '#bbb' },
   stats: { marginTop: '3px', fontSize: '0.78rem', color: '#aaa' },
-  health: { width: '84px' },
   barBg: { width: '72px', height: '3px', background: '#2a2a2a', borderRadius: '2px', overflow: 'hidden' },
   barFill: { height: '100%' },
   healthText: { marginTop: '3px', fontSize: '0.75rem', color: '#bbb', fontVariantNumeric: 'tabular-nums' },
-  attacks: { whiteSpace: 'nowrap' },
-  sword: { fontSize: '1.15rem', marginRight: '2px', lineHeight: 1 },
-  ready: { marginLeft: '4px', fontSize: '0.72rem', color: '#bbb' },
+  attackCount: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem', color: '#ddd', fontVariantNumeric: 'tabular-nums' },
+  ready: { marginTop: '2px', fontSize: '0.72rem', color: '#bbb' },
   none: { color: '#777' },
 };

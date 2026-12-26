@@ -122,10 +122,12 @@ describe('BaseStorage: one card per base', () => {
     expect(unitRow('Tank #1')).toHaveTextContent('Damage 40 · Range 2 · Speed 3');
   });
 
-  it('a missile shows no health and no attacks of its own', () => {
+  it('a missile says it is single use instead of showing empty health and attacks', () => {
     render(<BaseStorage />);
-    expect(within(unitRow('Cruise Missile #3')).getByLabelText('No health')).toBeInTheDocument();
-    expect(within(unitRow('Cruise Missile #3')).getByLabelText('No attacks')).toBeInTheDocument();
+    const row = unitRow('Cruise Missile #3');
+    expect(row).toHaveTextContent('Single use: fired from its host, no health');
+    expect(within(row).queryByRole('meter')).not.toBeInTheDocument();
+    expect(within(row).queryByRole('img', { name: /attacks left/ })).not.toBeInTheDocument();
   });
 
   // Founder, 2026-12-16: the hint is a hidden tooltip, "like how other pages do it".
