@@ -7,7 +7,7 @@
  * missile or radar could attach to, which Workers a Troops order can use up, and how a server answer reads.
  *
  * Every gate here is for SHOWING the right options. The server functions (`store_unit`,
- * `set_unit_active`, `attach_rider`, `detach_rider`, `create_order`)
+ * `attach_rider`, `detach_rider`, `create_order`)
  * re-check everything, and when they refuse, their sentence is what the player reads.
  *
  * Pure: no React, no I/O (the one async helper takes the call it makes as an argument).
@@ -29,7 +29,6 @@ import {
   unitState,
   type AttachCheck,
   type AttachContext,
-  type UnitStateFields,
 } from '../../lib/militaryState';
 
 /** The unit type that converts into Troops (rule 10, default D9). Defined once, in militaryState. */
@@ -105,7 +104,8 @@ export function storageBaseOptions(facilities: readonly Facility[]): BaseOption[
 
 // ── Storing from the Active Units table (R3-10) ─────────────────────────────────────────────────
 // Founder, 2026-12-16: "For a piece on the board to be put into a base, it must be in a cell
-// touching the base. From there, it can be stored as an active or dormant unit."
+// touching the base." Stored pieces are always dormant (founder, 2026-12-25: no activated/dormant
+// split any more).
 
 /**
  * The bases a unit can go into from where it is now (`store_unit`'s D2 rule):
@@ -145,7 +145,7 @@ export interface BaseGroup {
   baseId: number;
   /** The base row, or null when a unit names a base this nation no longer has. */
   base: Facility | null;
-  /** Units stored in the base, dormant or activated, oldest first. */
+  /** Units stored in the base, oldest first. */
   stored: Unit[];
   /** Riders attached to the base itself (a Defense Radar, rule 2). */
   baseRiders: Unit[];
@@ -219,7 +219,7 @@ export interface CandidateContext extends AttachContext {
  * the same base whose type takes it (path a), the base itself for a radar (path e), and the nation's
  * Launchers for a missile (path d — it must be linked to the base). Only hosts that could EVER take
  * the rider are listed; each carries {@link canAttachLocally}'s answer, so a host that cannot take it
- * yet says why ("Activate the host first.", "That Launcher is not linked…").
+ * yet says why ("That Launcher is not linked…").
  */
 export function attachCandidates(rider: Unit, ctx: CandidateContext): AttachCandidate[] {
   const baseId = rider.inactive_facility;
@@ -310,8 +310,7 @@ export interface StoreOutcome {
 }
 
 /**
- * Store several units, one `store_unit` call each (or deactivate them, one `set_unit_active` call
- * each — the same loop), IN ORDER, never stopping at a failure: each unit
+ * Store several units, one `store_unit` call each, IN ORDER, never stopping at a failure: each unit
  * may be refused for its own reason (too far from the base, still moving), and the player is told
  * which. `store` may resolve `{ data, error }` or throw; both are recorded.
  */
@@ -333,48 +332,6 @@ export async function storeEach(
     }
   }
   return out;
-}
-
-/**
- * Why a DORMANT Troops or Space Fighter in a base offers no Combine or Split (R3-9, founder
- * 2026-12-16: combining and splitting in a base is "fine as long as they are activated in the
- * base"). `combine_units` and `split_group` refuse a dormant one too.
- */
-export function groupNeedsActivation(u: Pick<Unit, 'unit_type' | 'group_size'>): string {
-  const these = (u.group_size ?? 1) > 1 ? `these ${u.unit_type}` : `this ${u.unit_type}`;
-  return `To combine or split, activate ${these} in the base first.`;
-}
-
-// ── A base's own card on the board (founder, 2026-12-16) ────────────────────────────────────────
-// "clicking on the military base on the board should show what its holding and allow you to
-// activate/deactivate right from there".
-
-/** How many pieces a base holds, and how many of them are dormant or activated. */
-export interface StoredCounts {
-  total: number;
-  dormant: number;
-  active: number;
-}
-
-/**
- * Count a base's stored pieces. A group (Troops ×4) is ONE piece here — it is one row, moves and is
- * activated as one — its size is shown on its own line.
- */
-export function storedCounts(stored: readonly UnitStateFields[]): StoredCounts {
-  let dormant = 0;
-  let active = 0;
-  for (const u of stored) {
-    const state = unitState(u);
-    if (state === 'stored_dormant') dormant += 1;
-    else if (state === 'stored_active') active += 1;
-  }
-  return { total: dormant + active, dormant, active };
-}
-
-/** "4 stored: 3 dormant, 1 active", or "Nothing stored here." */
-export function storedCountsText(c: StoredCounts): string {
-  if (c.total === 0) return 'Nothing stored here.';
-  return `${c.total} stored: ${c.dormant} dormant, ${c.active} active`;
 }
 
 /** The pieces stored in ONE base, oldest first (empty for a base that holds nothing). */

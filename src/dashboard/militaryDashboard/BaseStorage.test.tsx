@@ -1,8 +1,8 @@
 // The units in your Military Bases (founder's military rules, 2026-12-15), one card per base, every
 // action in the unit's "⋯" menu (founder, 2026-12-16 redesign). Replaces the old
-// "Dormant Units" roster: a stored piece is now dormant OR activated, managed base by base, with
-// Activate/Deactivate (`set_unit_active`), Attach (`attach_rider`) and Detach (`detach_rider`); a
-// radar on the base goes back into storage with `detach_radar_to_base` (R2-5, 2026-12-16).
+// "Dormant Units" roster: stored pieces are managed base by base, with Attach (`attach_rider`) and
+// Detach (`detach_rider`); a radar on the base goes back into storage with `detach_radar_to_base`
+// (R2-5, 2026-12-16). Everything stored is dormant — no Activate / Deactivate (founder, 2026-12-25).
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -50,9 +50,9 @@ function unit(over: Record<string, unknown> = {}) {
 
 const units = [
   unit({ global_id: 1, type_id: 1, unit_type: 'Tank', inactive_facility: 10, is_active: false }),
-  unit({ global_id: 2, type_id: 2, unit_type: 'Battleship', inactive_facility: 10 }),
-  unit({ global_id: 3, type_id: 3, unit_type: 'Cruise Missile', inactive_facility: 10 }),
-  unit({ global_id: 4, type_id: 4, unit_type: 'Cruise Missile', hosting: 'attachment', host_unit: 2 }),
+  unit({ global_id: 2, type_id: 2, unit_type: 'Battleship', inactive_facility: 10, is_active: false }),
+  unit({ global_id: 3, type_id: 3, unit_type: 'Cruise Missile', inactive_facility: 10, is_active: false }),
+  unit({ global_id: 4, type_id: 4, unit_type: 'Cruise Missile', hosting: 'attachment', host_unit: 2, is_active: false }),
   unit({ global_id: 5, type_id: 5, unit_type: 'Defense Radar', hosting: 'attachment', host_facility: 10 }),
   // On the board: not listed here.
   unit({ global_id: 6, type_id: 6, unit_type: 'Tank', planet_id: 'p1', q: 3, r: 3 }),
@@ -99,11 +99,10 @@ describe('BaseStorage: one card per base', () => {
     expect(screen.queryByText('Tank #6')).not.toBeInTheDocument();
   });
 
-  it('tags each stored unit Active or Dormant — one word for each state', () => {
+  it('tags no stored unit Active or Dormant — they are all dormant', () => {
     render(<BaseStorage />);
-    expect(unitRow('Tank #1')).toHaveTextContent('Dormant');
-    expect(unitRow('Battleship #2')).toHaveTextContent('Active');
-    expect(screen.queryByText('Activated')).not.toBeInTheDocument();
+    expect(unitRow('Tank #1')).not.toHaveTextContent(/Dormant|Active/);
+    expect(unitRow('Battleship #2')).not.toHaveTextContent(/Dormant|Active/);
   });
 
   it('shows a rider under its host, and a radar attached to the base on the base', () => {
@@ -130,12 +129,12 @@ describe('BaseStorage: one card per base', () => {
   });
 
   // Founder, 2026-12-16: the hint is a hidden tooltip, "like how other pages do it".
-  it('keeps the base\'s hint behind a ? button, in the founder\'s words', async () => {
+  it('keeps the base\'s hint behind a ? button', async () => {
     const user = userEvent.setup();
     render(<BaseStorage />);
-    expect(screen.queryByText(/Dormant units cost no upkeep/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/cost no upkeep/)).not.toBeInTheDocument();
     await user.click(within(baseCard('Fort Ada')).getByRole('button', { name: 'About Fort Ada' }));
-    expect(screen.getByText('Activate units to be able to combine pieces and place on the board. Dormant units cost no upkeep.')).toBeInTheDocument();
+    expect(screen.getByText('Units in a base cost no upkeep. They can still attach, combine and split here, and be placed on a cell next to the base.')).toBeInTheDocument();
   });
 
   it('says so when the nation has no Military Base', () => {
@@ -158,39 +157,29 @@ describe('BaseStorage: one card per base', () => {
 });
 
 describe('BaseStorage actions, from the unit menu', () => {
-  it('a dormant unit offers Activate; an active one Deactivate', async () => {
+  it('offers no Activate or Deactivate in any unit menu', async () => {
     const user = userEvent.setup();
     render(<BaseStorage />);
     let menu = await menuItems(user, 'Tank #1');
-    expect(within(menu).getByRole('menuitem', { name: 'Activate' })).toBeInTheDocument();
-    expect(within(menu).queryByRole('menuitem', { name: 'Deactivate' })).not.toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /Activate|Deactivate/ })).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
     menu = await menuItems(user, 'Battleship #2');
-    expect(within(menu).getByRole('menuitem', { name: 'Deactivate' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('menuitem', { name: /Activate|Deactivate/ })).not.toBeInTheDocument();
   });
 
-  it('activates a dormant unit with set_unit_active, re-reads, and says so in that base\'s card', async () => {
+  it('says what a call did in that base\'s card', async () => {
     const user = userEvent.setup();
-    rpc.mockResolvedValue({ data: 'SUCCESS: Tank #1 is active.', error: null });
+    rpc.mockResolvedValue({ data: 'SUCCESS: Cruise Missile #4 is detached and stored in Military Base #1.', error: null });
     render(<BaseStorage />);
-    await pick(user, 'Tank #1', 'Activate');
-    expect(rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 1, p_active: true });
-    expect(refresh).toHaveBeenCalled();
-    expect(await within(baseCard('Fort Ada')).findByText('Tank #1 is active.')).toBeInTheDocument();
-  });
-
-  it('deactivates an active unit', async () => {
-    const user = userEvent.setup();
-    render(<BaseStorage />);
-    await pick(user, 'Battleship #2', 'Deactivate');
-    expect(rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 2, p_active: false });
+    await pick(user, 'Battleship #2', 'Detach Cruise Missile #4');
+    expect(await within(baseCard('Fort Ada')).findByText('Cruise Missile #4 is detached and stored in Military Base #1.')).toBeInTheDocument();
   });
 
   it('shows the server\'s refusal word for word, and does not re-read', async () => {
     const user = userEvent.setup();
     rpc.mockResolvedValue({ data: null, error: { message: 'That unit is not in one of your bases.' } });
     render(<BaseStorage />);
-    await pick(user, 'Tank #1', 'Activate');
+    await pick(user, 'Battleship #2', 'Detach Cruise Missile #4');
     expect(await screen.findByRole('alert')).toHaveTextContent('Error: That unit is not in one of your bases.');
     expect(refresh).not.toHaveBeenCalled();
   });
@@ -214,7 +203,7 @@ describe('BaseStorage actions, from the unit menu', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
-  it('offers Attach only for an ACTIVE missile, ICBM or radar', async () => {
+  it('offers Attach for a stored missile, ICBM or radar (dormant is fine), and not for a Tank', async () => {
     const user = userEvent.setup();
     render(<BaseStorage />);
     expect(within(await menuItems(user, 'Cruise Missile #3')).getByRole('menuitem', { name: 'Attach' })).toBeInTheDocument();
@@ -222,7 +211,7 @@ describe('BaseStorage actions, from the unit menu', () => {
     expect(within(await menuItems(user, 'Tank #1')).queryByRole('menuitem', { name: 'Attach' })).not.toBeInTheDocument();
   });
 
-  it('attaches an active missile to an active host in the same base', async () => {
+  it('attaches a stored missile to a host in the same base — no activating first', async () => {
     const user = userEvent.setup();
     rpc.mockResolvedValue({ data: 'SUCCESS: Cruise Missile #3 is attached to Battleship #2.', error: null });
     render(<BaseStorage />);
@@ -250,13 +239,12 @@ describe('BaseStorage actions, from the unit menu', () => {
   });
 });
 
-// Founder, 2026-12-16 (R2-7, R3-9): Troops combine up to four; in a base only while active.
+// Founder, 2026-12-16 (R2-7): Troops combine up to four — in a base too, dormant (2026-12-25).
 describe('BaseStorage groups of Troops', () => {
   const troopsTypes = [...unitTypes, { unit_type: 'Troops', class: 'Army', max_health: 15, num_attacks: 1, damage: 10, attack_range: 2, speed: 2 }];
   const troopsUnits = [
-    unit({ global_id: 20, type_id: 3, unit_type: 'Troops', inactive_facility: 10, health: 40, group_size: 3, attacks_remaining: 2 }),
-    unit({ global_id: 21, type_id: 4, unit_type: 'Troops', inactive_facility: 10, health: 15 }),
-    unit({ global_id: 22, type_id: 5, unit_type: 'Troops', inactive_facility: 10, health: 15, is_active: false }),
+    unit({ global_id: 20, type_id: 3, unit_type: 'Troops', inactive_facility: 10, is_active: false, health: 40, group_size: 3, attacks_remaining: 2 }),
+    unit({ global_id: 21, type_id: 4, unit_type: 'Troops', inactive_facility: 10, is_active: false, health: 15 }),
   ];
   beforeEach(() => {
     mockUseGameData.mockReturnValue({ units: troopsUnits, facilities, unitTypes: troopsTypes, hostingCompat, nationId: 'A', refresh });
@@ -271,7 +259,7 @@ describe('BaseStorage groups of Troops', () => {
     expect(row).toHaveTextContent('2 of 3 ready');
   });
 
-  it('offers Combine on an active unit another can join, and Split on a group', async () => {
+  it('offers Combine on a stored unit another can join, and Split on a group', async () => {
     const user = userEvent.setup();
     render(<BaseStorage />);
     let menu = await menuItems(user, 'Troops #3 ×3');
@@ -281,17 +269,6 @@ describe('BaseStorage groups of Troops', () => {
     menu = await menuItems(user, 'Troops #4');
     expect(within(menu).getByRole('menuitem', { name: 'Combine' })).toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: 'Split' })).not.toBeInTheDocument();
-  });
-
-  it('a dormant one offers Combine or split greyed out, saying to activate it first', async () => {
-    const user = userEvent.setup();
-    render(<BaseStorage />);
-    const menu = await menuItems(user, 'Troops #5');
-    const item = within(menu).getByRole('menuitem', { name: /Combine or split/ });
-    expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(item).toHaveTextContent('To combine or split, activate this Troops in the base first.');
-    await user.click(item);
-    expect(rpc).not.toHaveBeenCalled();
   });
 
   it('combines through combine_units and re-reads the game', async () => {

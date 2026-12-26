@@ -3,8 +3,8 @@
  * UI may offer for it.
  *
  * The build contract (`MILITARY_DESIGN.md` §1) gives every unit exactly ONE state, read from its
- * columns: placed on the board, on the roster (built, never placed), stored in a Military Base
- * (dormant or activated), attached to a host as a rider, or carried as cargo. Everything the
+ * columns: placed on the board, on the roster (built, never placed), stored in a Military Base,
+ * attached to a host as a rider, or carried as cargo. Everything the
  * military screens and the board decide — what to list, what to draw, which buttons to show —
  * starts from {@link unitState}, so the three of them cannot disagree about where a piece is.
  *
@@ -46,10 +46,12 @@ export type UnitState =
   | 'placed'
   /** Built, never placed, not stored: waiting to be placed or stored. */
   | 'roster'
-  /** In a Military Base, switched off: off the board, no upkeep, cannot be placed. */
-  | 'stored_dormant'
-  /** In a Military Base, switched on: may be placed next to the base, or attach inside it. */
-  | 'stored_active'
+  /**
+   * In a Military Base: off the board and dormant (no upkeep). It may be placed on a cell next to
+   * the base, attach inside it, and combine or split there. (Founder 2026-12-25: there is no longer
+   * an activated/dormant split — "if its in there its deactive".)
+   */
+  | 'stored'
   /** A rider on a host. It goes wherever the host goes. */
   | 'attached'
   /** A piece riding a carrier as cargo. */
@@ -70,13 +72,10 @@ export interface UnitStateFields {
  * the invariant is resolved: a unit both stored in a base AND carrying a position (live row #15 did,
  * before the A1 migration cleared it) is IN THE BASE, because a stored piece is never on the board
  * (rule 12). A unit with no position and nothing holding it is on the roster.
- *
- * `is_active` null (rows from before A1 made it NOT NULL) counts as activated, which is what the
- * A1 backfill turns it into.
  */
 export function unitState(unit: UnitStateFields): UnitState {
   if (unit.hosting != null) return unit.hosting === 'cargo' ? 'carried' : 'attached';
-  if (unit.inactive_facility != null) return unit.is_active === false ? 'stored_dormant' : 'stored_active';
+  if (unit.inactive_facility != null) return 'stored';
   if (Number.isInteger(unit.q)) return 'placed';
   return 'roster';
 }
@@ -85,15 +84,14 @@ export function unitState(unit: UnitStateFields): UnitState {
 export const UNIT_STATE_LABEL: Readonly<Record<UnitState, string>> = {
   placed: 'On the board',
   roster: 'Not placed yet',
-  stored_dormant: 'In base — dormant',
-  stored_active: 'In base — activated',
+  stored: 'In base',
   attached: 'Attached',
   carried: 'Aboard a carrier',
 };
 
-/** True when the unit is in a Military Base, dormant or activated. */
+/** True when the unit is in a Military Base. */
 export function isStored(state: UnitState): boolean {
-  return state === 'stored_dormant' || state === 'stored_active';
+  return state === 'stored';
 }
 
 /**
@@ -293,10 +291,10 @@ export interface AttachContext {
 
 /**
  * Which of the contract's attach paths allows it:
- *   - `a` both stored and activated in the same base (rule 4a);
+ *   - `a` both stored in the same base (rule 4a);
  *   - `b` both placed in touching cells, or the same cell (rule 4b, default D4);
- *   - `d` a missile or ICBM activated in a base, onto a Launcher linked to that base (rule 2);
- *   - `e` a radar activated in a base, onto that base itself (rule 2).
+ *   - `d` a missile or ICBM stored in a base, onto a Launcher linked to that base (rule 2);
+ *   - `e` a radar stored in a base, onto that base itself (rule 2).
  * (Path `c`, a shipment delivered to its host, is `unload_piece(…, 'attach')`, not this.)
  */
 export type AttachPath = 'a' | 'b' | 'd' | 'e';
@@ -343,10 +341,10 @@ export function canAttachLocally(rider: AttachRider, host: AttachHost, ctx: Atta
   const room = attachRefusal(ctx.compat, hostType, rider.unit_type, ridersOn(ctx.units, { kind: host.kind, id: hostId }, rider.global_id));
   if (room) return refuse(room);
 
-  const base = riderState === 'stored_active' ? rider.inactive_facility : null;
+  const base = riderState === 'stored' ? rider.inactive_facility : null;
 
-  // (a) Both activated in the same base.
-  if (host.kind === 'unit' && base != null && hostState === 'stored_active' && host.unit.inactive_facility === base) {
+  // (a) Both stored in the same base.
+  if (host.kind === 'unit' && base != null && hostState === 'stored' && host.unit.inactive_facility === base) {
     return { ok: true, path: 'a' };
   }
   if (host.kind === 'facility' && base != null) {
@@ -367,16 +365,12 @@ export function canAttachLocally(rider: AttachRider, host: AttachHost, ctx: Atta
   if (apart <= 1) return { ok: true, path: 'b' };
 
   // Not allowed: say what would make it allowed.
-  if (riderState === 'stored_dormant') return refuse('Activate it first.');
-  if (riderState === 'roster') return refuse('Place it next to the host, or store and activate both in the same base, first.');
-  if (riderState === 'stored_active') {
-    if (hostState === 'stored_dormant' && host.kind === 'unit' && host.unit.inactive_facility === base) {
-      return refuse('Activate the host first.');
-    }
+  if (riderState === 'roster') return refuse('Place it next to the host, or store both in the same base, first.');
+  if (riderState === 'stored') {
     if (host.kind === 'facility' && host.facility.facility_type === LAUNCHER_TYPE && LAUNCHER_RIDER_TYPES.includes(rider.unit_type)) {
       return refuse('That Launcher is not linked to the base it is stored in.');
     }
-    return refuse('Both must be activated in the same base, or placed in touching cells.');
+    return refuse('Both must be stored in the same base, or placed in touching cells.');
   }
   // The rider is placed.
   if (hostState !== null && hostState !== 'placed') return refuse('The host must be on the board, in a cell touching it.');

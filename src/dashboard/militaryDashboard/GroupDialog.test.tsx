@@ -20,7 +20,7 @@ const rpc = supabase.rpc as unknown as Mock;
 function troops(over: Record<string, unknown> = {}) {
   return {
     global_id: 1, type_id: 1, unit_type: 'Troops', health: 15, nation_id: 'A', group_size: 1,
-    is_active: true, inactive_facility: 10, hosting: null, host_unit: null, host_facility: null,
+    is_active: false, inactive_facility: 10, hosting: null, host_unit: null, host_facility: null,
     planet_id: null, q: null, r: null, route: null, custom_name: null,
     ...over,
   } as unknown as Unit;
@@ -29,10 +29,10 @@ function troops(over: Record<string, unknown> = {}) {
 const group = troops({ global_id: 1, type_id: 1, group_size: 3, health: 45 });
 const single = troops({ global_id: 2, type_id: 2 });
 const pair = troops({ global_id: 3, type_id: 3, group_size: 2, health: 30 });
-const dormant = troops({ global_id: 4, type_id: 4, is_active: false });
+const fourth = troops({ global_id: 4, type_id: 4 });
 const elsewhere = troops({ global_id: 5, type_id: 5, inactive_facility: 11 });
 const tank = troops({ global_id: 6, type_id: 1, unit_type: 'Tank' });
-const units = [group, single, pair, dormant, elsewhere, tank];
+const units = [group, single, pair, fourth, elsewhere, tank];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -40,13 +40,15 @@ beforeEach(() => {
 });
 
 describe('GroupDialog — combine in a base', () => {
-  it('lists only activated units of the same type in the same base with room, the first picked', () => {
+  // Everything stored is dormant and still combines (founder, 2026-12-25).
+  it('lists the units of the same type in the same base with room, the first picked', () => {
     render(<GroupDialog mode="combine" unit={single} units={units} typeMaxHealth={15} onClose={vi.fn()} onDone={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: 'Combine Troops #2' })).toBeInTheDocument();
     const radios = screen.getAllByRole('radio');
     expect(radios.map((r) => r.closest('label')?.textContent)).toEqual([
       'Troops #1 ×3 — together ×4',
       'Troops #3 ×2 — together ×3',
+      'Troops #4 — together ×2',
     ]);
     expect(radios[0]).toBeChecked();
   });
@@ -65,7 +67,7 @@ describe('GroupDialog — combine in a base', () => {
 
   it('says so when nothing can join it, with Combine disabled', () => {
     render(<GroupDialog mode="combine" unit={group} units={[group, pair]} typeMaxHealth={15} onClose={vi.fn()} onDone={vi.fn()} />);
-    expect(screen.getByText(/No other activated Troops of yours is stored in this base with room to join it/)).toBeInTheDocument();
+    expect(screen.getByText(/No other Troops of yours is stored in this base with room to join it/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Combine' })).toBeDisabled();
   });
 

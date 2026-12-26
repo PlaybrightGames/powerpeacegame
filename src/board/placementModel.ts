@@ -59,7 +59,7 @@ export interface PlaceablePiece {
   /** Must stand on the shore — a facility whose type has `requires_coast` (Oxygen Condenser). */
   requiresCoast?: boolean;
   /**
-   * The Military Base a STORED, ACTIVATED unit is waiting in. Rule 2: "When placing, it MUST be
+   * The Military Base a STORED unit is waiting in. Rule 2: "When placing, it MUST be
    * placed in a cell right next to the military base" — so a piece carrying this may only go on a
    * cell touching the base, on the base's planet. Absent for everything else, whose rules are
    * unchanged.
@@ -120,24 +120,24 @@ const ownedBy = (owner: string | null | undefined, nationId: string | null | und
  * Whether a unit belongs in the "Piece to place" list, under the unit state model
  * (`MILITARY_DESIGN.md` §1):
  *   - attached to a host or aboard a carrier: no — it goes wherever its host or carrier goes;
- *   - dormant in a Military Base: no — rule 2, it must be activated before it can be placed;
  *   - parked in open space (a cell, no planet): no — it IS placed, and rule 1 says a placed piece
  *     "can't be picked up and placed somewhere new";
- *   - otherwise: when it has no complete board position (the roster, or stored and activated).
+ *   - otherwise: when it has no complete board position (the roster, or stored in a base — which
+ *     may only go next to its base, see {@link baseRefusal}).
  */
 function unitIsPlaceable(u: Unit): boolean {
   // A Worker is never a piece on the board (founder, 2026-12-17): it is drawn at the facility it
   // works. `place_piece` refuses one too, so this only keeps it off the list.
   if (u.unit_type === WORKER_TYPE) return false;
   const state = unitState(u);
-  if (state === 'attached' || state === 'carried' || state === 'stored_dormant') return false;
+  if (state === 'attached' || state === 'carried') return false;
   const inOpenSpace = (u.planet_id === null || u.planet_id === undefined) && Number.isInteger(u.q) && Number.isInteger(u.r);
   return !inOpenSpace && isUnplaced(u);
 }
 
-/** The base a stored, activated unit is waiting in, as the placement rules need it. */
+/** The base a stored unit is waiting in, as the placement rules need it. */
 function baseOf(u: Unit, facilities: readonly Facility[]): PlaceableBase | undefined {
-  if (unitState(u) !== 'stored_active') return undefined;
+  if (unitState(u) !== 'stored') return undefined;
   const id = u.inactive_facility as number;
   const f = facilities.find((x) => x.global_id === id);
   if (!f) return { globalId: id, label: MILITARY_BASE_TYPE, planetId: null, q: null, r: null };
@@ -474,7 +474,7 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
 }
 
 /**
- * Why a stored, activated unit may not go on `(planetId, q, r)`, or null when it may — or when the
+ * Why a stored unit may not go on `(planetId, q, r)`, or null when it may — or when the
  * piece is not from a base at all. Rule 2: "it MUST be placed in a cell right next to the military
  * base … they don't get to freely choose to put it wherever, only adjacent cells of the base are
  * allowed." `place_piece` enforces the same on the server.
@@ -494,7 +494,7 @@ export function baseRefusal(base: PlaceableBase | undefined, planetId: string, q
 }
 
 /**
- * The cells a stored, activated unit may be placed on: the six touching its base that the usual
+ * The cells a stored unit may be placed on: the six touching its base that the usual
  * rules (terrain, occupancy, land) also allow — what the board glows while it is chosen. Empty for
  * a piece that is not from a base, or a base on another tile than `slot`.
  */

@@ -1,5 +1,6 @@
-// A Military Base's board card lists what it holds and lets its owner activate, deactivate, place
-// outside, combine and split right there (founder, 2026-12-16).
+// A Military Base's board card lists what it holds and lets its owner place outside, combine and
+// split right there (founder, 2026-12-16). Everything stored is dormant: there is no Activate /
+// Deactivate any more (founder, 2026-12-25).
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -39,11 +40,11 @@ function unit(over: Record<string, unknown> = {}) {
 const units = [
   unit({ global_id: 1, type_id: 1, unit_type: 'Tank', inactive_facility: 10, is_active: false }),
   unit({ global_id: 2, type_id: 1, unit_type: 'Troops', inactive_facility: 10, is_active: false }),
-  unit({ global_id: 3, type_id: 1, unit_type: 'Battleship', inactive_facility: 10 }),
+  unit({ global_id: 3, type_id: 1, unit_type: 'Battleship', inactive_facility: 10, is_active: false }),
   unit({ global_id: 4, type_id: 2, unit_type: 'Troops', inactive_facility: 10, is_active: false }),
-  unit({ global_id: 5, type_id: 1, unit_type: 'Cruise Missile', hosting: 'attachment', host_unit: 3 }),
+  unit({ global_id: 5, type_id: 1, unit_type: 'Cruise Missile', hosting: 'attachment', host_unit: 3, is_active: false }),
   // In ANOTHER base, and on the board: not listed.
-  unit({ global_id: 6, type_id: 2, unit_type: 'Tank', inactive_facility: 11 }),
+  unit({ global_id: 6, type_id: 2, unit_type: 'Tank', inactive_facility: 11, is_active: false }),
   unit({ global_id: 7, type_id: 3, unit_type: 'Tank', planet_id: 'p1', q: 1, r: 0 }),
 ];
 
@@ -63,13 +64,12 @@ const renderSection = (over: Partial<React.ComponentProps<typeof BaseStoredSecti
 };
 
 describe('BaseStoredSection shows what the base holds', () => {
-  it('lists only this base’s pieces, with counts, state and riders', () => {
+  it('lists only this base’s pieces, with a count and riders, and no active/dormant split', () => {
     renderSection();
     expect(screen.getByRole('heading', { name: 'Storage' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Active pieces (1)' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Dormant pieces (3)' })).toBeInTheDocument();
-    expect(within(row('Tank #1')).getByText('Dormant')).toBeInTheDocument();
-    expect(within(row('Battleship #1')).getByText('Activated')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pieces (4)' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /Active pieces|Dormant pieces/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^(Dormant|Activated)$/)).not.toBeInTheDocument();
     expect(within(row('Battleship #1')).getByText('Carrying: Cruise Missile')).toBeInTheDocument();
     expect(screen.queryByText('Tank #2')).not.toBeInTheDocument();
     expect(screen.queryByText('Tank #3')).not.toBeInTheDocument();
@@ -77,13 +77,12 @@ describe('BaseStoredSection shows what the base holds', () => {
 
   it('shows a group with its size', () => {
     mockUseGameData.mockReturnValue({
-      units: [unit({ global_id: 2, unit_type: 'Troops', inactive_facility: 10, group_size: 4, health: 40 })],
+      units: [unit({ global_id: 2, unit_type: 'Troops', inactive_facility: 10, is_active: false, group_size: 4, health: 40 })],
       facilities, unitTypes, refresh, gameState: { interval: 5 },
     });
     renderSection();
     expect(screen.getByText('Troops #1 ×4')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Active pieces (1)' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /Dormant pieces/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pieces (1)' })).toBeInTheDocument();
   });
 
   it('says so when the base is empty', () => {
@@ -93,12 +92,12 @@ describe('BaseStoredSection shows what the base holds', () => {
     expect(screen.queryByRole('list')).not.toBeInTheDocument();
   });
 
-  // Founder, 2026-12-17: "It should only be one section, list the active pieces first, then
-  // deactivated pieces, then resources stored under that".
-  it('is ONE section: active pieces, then dormant pieces, then resources', () => {
+  // Founder, 2026-12-17: "It should only be one section … then resources stored under that"; the
+  // active/deactivated split inside it went on 2026-12-25.
+  it('is ONE section: pieces, then resources', () => {
     renderSection({ resources: [{ resource: 'Steel', amount: 12 }] });
     const headings = screen.getAllByRole('heading').map((h) => h.textContent);
-    expect(headings).toEqual(['Storage', 'Active pieces (1)', 'Dormant pieces (3)', 'Resources']);
+    expect(headings).toEqual(['Storage', 'Pieces (4)', 'Resources']);
     expect(within(screen.getByRole('list', { name: 'Resources' })).getByText('12')).toBeInTheDocument();
   });
 
@@ -119,29 +118,12 @@ describe('BaseStoredSection shows what the base holds', () => {
 });
 
 describe('BaseStoredSection actions', () => {
-  it('Activate calls set_unit_active(true), shows the answer and refetches', async () => {
+  it('offers no Activate or Deactivate button at all', () => {
     renderSection();
-    await userEvent.click(screen.getByRole('button', { name: 'Activate Tank #1' }));
-    expect(rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 1, p_active: true });
-    expect(await screen.findByText('done')).toBeInTheDocument();
-    expect(refresh).toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Activate|Deactivate/ })).not.toBeInTheDocument();
   });
 
-  it('Deactivate calls set_unit_active(false)', async () => {
-    renderSection();
-    await userEvent.click(screen.getByRole('button', { name: 'Deactivate Battleship #1' }));
-    expect(rpc).toHaveBeenCalledWith('set_unit_active', { p_unit_id: 3, p_active: false });
-  });
-
-  it('a refusal is shown as an error and nothing is refetched', async () => {
-    rpc.mockResolvedValueOnce({ data: null, error: { message: 'That base is not yours.' } });
-    renderSection();
-    await userEvent.click(screen.getByRole('button', { name: 'Activate Tank #1' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('That base is not yours.');
-    expect(refresh).not.toHaveBeenCalled();
-  });
-
-  it('Place outside is offered only for an activated, placeable piece and hands it to the board', async () => {
+  it('Place outside is offered for a dormant stored piece the board can place, and hands it to the board', async () => {
     const { onPlaceOutside } = renderSection({ canPlace: (id) => id === 3 });
     expect(screen.queryByRole('button', { name: 'Place Tank #1 outside the base' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Place Battleship #1 outside the base' }));
@@ -149,26 +131,35 @@ describe('BaseStoredSection actions', () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('Combine and Split appear only for an ACTIVATED group', () => {
+  it('Combine and Split work on dormant stored groups — no activating first', () => {
     mockUseGameData.mockReturnValue({
       units: [
-        unit({ global_id: 2, type_id: 1, unit_type: 'Troops', inactive_facility: 10, group_size: 2, health: 20 }),
-        unit({ global_id: 4, type_id: 2, unit_type: 'Troops', inactive_facility: 10 }),
-        unit({ global_id: 8, type_id: 3, unit_type: 'Troops', inactive_facility: 10, is_active: false }),
+        unit({ global_id: 2, type_id: 1, unit_type: 'Troops', inactive_facility: 10, is_active: false, group_size: 2, health: 20 }),
+        unit({ global_id: 4, type_id: 2, unit_type: 'Troops', inactive_facility: 10, is_active: false }),
       ],
       facilities, unitTypes, refresh, gameState: { interval: 5 },
     });
-    renderSection();
+    renderSection({ canPlace: () => false });
     expect(screen.getByRole('button', { name: 'Combine Troops #1 ×2' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Split Troops #1 ×2' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Combine Troops #2' })).toBeInTheDocument();
+    // A single one splits nothing.
     expect(screen.queryByRole('button', { name: 'Split Troops #2' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Combine Troops #3/ })).not.toBeInTheDocument();
+  });
+
+  it('a piece with nothing to do shows no empty action group', () => {
+    mockUseGameData.mockReturnValue({
+      units: [unit({ global_id: 1, unit_type: 'Tank', inactive_facility: 10, is_active: false })],
+      facilities, unitTypes, refresh, gameState: { interval: 5 },
+    });
+    renderSection({ canPlace: () => false });
+    expect(screen.queryByRole('group', { name: 'Actions for Tank #1' })).not.toBeInTheDocument();
   });
 
   it('a paused game shows the list but offers no buttons', () => {
     renderSection({ paused: true });
     expect(screen.getByText('Tank #1')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Activate|Deactivate|Place/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Place|Combine|Split/ })).not.toBeInTheDocument();
   });
 });
 

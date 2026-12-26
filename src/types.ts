@@ -158,7 +158,7 @@ export interface Unit extends BoardPositionFields {
     inactive_settlement: number | null;
     /**
      * The Military Base this unit is STORED in, or null. A stored unit is off the board (no
-     * position) and is dormant or activated by `is_active` — see `src/lib/militaryState.ts`.
+     * position) and always dormant (`is_active` false) — see `src/lib/militaryState.ts`.
      */
     inactive_facility: number | null;
     attacks_remaining: number;

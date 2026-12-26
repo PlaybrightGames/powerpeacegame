@@ -166,28 +166,21 @@ describe('Not placed yet card', () => {
 });
 
 describe('Store in a base window', () => {
-  it('for a unit next to one base: names the base, asks active or dormant (dormant by default), stores', async () => {
+  // No active/dormant choice any more: everything stored is dormant (founder, 2026-12-25).
+  it('for a unit next to one base: names the base, asks nothing more, stores', async () => {
     const user = userEvent.setup();
     rpc.mockResolvedValue({ data: 'SUCCESS: Troops #1 is in Fort Ada.', error: null });
     render(<UnitsCard group="placed" />);
     await user.click(within(await openMenu(user, 'Troops #1')).getByRole('menuitem', { name: 'Store in Fort Ada' }));
     const dialog = screen.getByRole('dialog', { name: 'Store Troops #1' });
     expect(dialog).toHaveTextContent('Base: Fort Ada (Military Base #1)');
-    expect(within(dialog).getByRole('radio', { name: /Dormant/ })).toBeChecked();
-    await user.click(within(dialog).getByRole('button', { name: 'Store dormant' }));
-    expect(rpc).toHaveBeenCalledWith('store_unit', { p_unit_id: 1, p_base_id: 10, p_active: false });
+    expect(within(dialog).queryByRole('radio')).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent('costs no upkeep there');
+    await user.click(within(dialog).getByRole('button', { name: 'Store' }));
+    expect(rpc).toHaveBeenCalledWith('store_unit', { p_unit_id: 1, p_base_id: 10 });
     expect(refresh).toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByRole('status')).toHaveTextContent('Troops #1 is in Fort Ada.');
-  });
-
-  it('sends p_active true when Active is picked', async () => {
-    const user = userEvent.setup();
-    render(<UnitsCard group="placed" />);
-    await user.click(within(await openMenu(user, 'Troops #1')).getByRole('menuitem', { name: 'Store in Fort Ada' }));
-    await user.click(screen.getByRole('radio', { name: /Active/ }));
-    await user.click(screen.getByRole('button', { name: 'Store active' }));
-    expect(rpc).toHaveBeenCalledWith('store_unit', { p_unit_id: 1, p_base_id: 10, p_active: true });
   });
 
   it('for a unit not placed yet: picks from every base, the unusable ones disabled', async () => {
@@ -204,7 +197,7 @@ describe('Store in a base window', () => {
     rpc.mockResolvedValue({ data: null, error: { message: 'That unit is still moving.' } });
     render(<UnitsCard group="placed" />);
     await user.click(within(await openMenu(user, 'Troops #1')).getByRole('menuitem', { name: 'Store in Fort Ada' }));
-    await user.click(screen.getByRole('button', { name: 'Store dormant' }));
+    await user.click(screen.getByRole('button', { name: 'Store' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Not stored: That unit is still moving.');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(refresh).not.toHaveBeenCalled();

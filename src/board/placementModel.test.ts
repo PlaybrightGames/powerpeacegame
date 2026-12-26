@@ -155,28 +155,19 @@ describe('unplacedPieces', () => {
       expect(pieces.map((p) => p.globalId)).toEqual([3]);
     });
 
-    it('leaves out a DORMANT unit in a base — rule 2: activate it first', () => {
+    it('offers a unit stored (dormant) in a base, carrying where its base stands — no activating first', () => {
       const pieces = unplacedPieces({
         ...EMPTY_ROWS,
         facilities: [BASE],
         units: [military(1, { inactive_facility: 9, is_active: false })],
-      });
-      expect(pieces.filter((p) => p.kind === 'unit')).toEqual([]);
-    });
-
-    it('offers an ACTIVATED unit in a base, carrying where its base stands', () => {
-      const pieces = unplacedPieces({
-        ...EMPTY_ROWS,
-        facilities: [BASE],
-        units: [military(1, { inactive_facility: 9, is_active: true })],
       });
       const piece = pieces.find((p) => p.kind === 'unit');
       expect(piece?.base).toEqual({ globalId: 9, label: 'Military Base #1', planetId: 'p-test', q: 0, r: 0 });
       expect(piece?.label).toBe('Cruise Missile #1 — in Military Base #1');
     });
 
-    it('still offers an activated unit whose base it cannot see, so the refusal can say why', () => {
-      const pieces = unplacedPieces({ ...EMPTY_ROWS, units: [military(1, { inactive_facility: 9 })] });
+    it('still offers a stored unit whose base it cannot see, so the refusal can say why', () => {
+      const pieces = unplacedPieces({ ...EMPTY_ROWS, units: [military(1, { inactive_facility: 9, is_active: false })] });
       expect(pieces[0].base).toEqual({ globalId: 9, label: 'Military Base', planetId: null, q: null, r: null });
     });
 
@@ -391,7 +382,7 @@ describe('placementIntent', () => {
     );
   });
 
-  describe('a unit activated in a Military Base (rule 2)', () => {
+  describe('a unit stored in a Military Base (rule 2)', () => {
     const fromBase = (b: Partial<PlaceablePiece['base']> = {}): PlaceablePiece => ({
       key: 'unit:4', kind: 'unit', globalId: 4, typeKey: 'Tank', label: 'Tank #4 — in Military Base #1',
       base: { globalId: 9, label: 'Military Base #1', planetId: 'p-test', q: 0, r: 0, ...b },

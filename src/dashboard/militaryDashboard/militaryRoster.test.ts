@@ -20,8 +20,6 @@ import {
   storeMenuLabel,
   nearbyBaseNames,
   unitStatLine,
-  storedCounts,
-  storedCountsText,
   storedInBase,
   withoutMarker,
 } from './militaryRoster';
@@ -143,7 +141,7 @@ describe('Military Base options', () => {
 describe('groupStoredByBase', () => {
   const facilities = [facility({ global_id: 10, type_id: 1 }), facility({ global_id: 11, type_id: 2 })];
 
-  it('puts each stored unit under its base, dormant and activated alike', () => {
+  it('puts each stored unit under its base', () => {
     const units = [
       unit({ global_id: 3, inactive_facility: 10, is_active: false }),
       unit({ global_id: 2, inactive_facility: 10 }),
@@ -211,16 +209,16 @@ describe('attachCandidates', () => {
     ...extra,
   });
 
-  it('offers an activated host in the same base (path a)', () => {
+  it('offers a host in the same base (path a)', () => {
     const ship = unit({ global_id: 2, unit_type: 'Battleship', inactive_facility: 10 });
     const out = attachCandidates(missile, ctx([missile, ship]));
     expect(out.find((c) => c.key === 'unit:2')?.check).toEqual({ ok: true, path: 'a' });
   });
 
-  it('lists a dormant host in the same base, disabled, saying to activate it', () => {
+  it('offers a dormant host in the same base too — nothing needs activating (founder, 2026-12-25)', () => {
     const ship = unit({ global_id: 2, unit_type: 'Battleship', inactive_facility: 10, is_active: false });
-    const out = attachCandidates(missile, ctx([missile, ship]));
-    expect(out.find((c) => c.key === 'unit:2')?.check).toEqual({ ok: false, reason: 'Activate the host first.' });
+    const out = attachCandidates({ ...missile, is_active: false }, ctx([missile, ship]));
+    expect(out.find((c) => c.key === 'unit:2')?.check).toEqual({ ok: true, path: 'a' });
   });
 
   it('leaves out hosts in another base and types that cannot carry it', () => {
@@ -328,14 +326,14 @@ describe('storeEach', () => {
     expect(out[0].ok).toBe(false);
   });
 
-  it('uses the given fallback when the server says nothing (Deactivate reuses the loop)', async () => {
+  it('uses the given fallback when the server says nothing', async () => {
     const out = await storeEach([units[0]], () => Promise.resolve({ data: null, error: null }), (l) => `${l} is dormant in its base.`);
     expect(out[0].message).toBe('Tank #1 is dormant in its base.');
   });
 });
 
 // ── R3-10 (founder, 2026-12-16): "For a piece on the board to be put into a base, it must be in a
-// cell touching the base. From there, it can be stored as an active or dormant unit." ──────────
+// cell touching the base." (Stored pieces are always dormant since 2026-12-25.) ─────────────────
 describe('storeBaseChoices (R3-10)', () => {
   // Base #1 at (0,0) on p1, base #2 at (10,0) on p1, base #3 at (0,0) on p2, base #4 switched off
   // at (2,-1) on p1, base #5 not on the board.
@@ -387,9 +385,9 @@ describe("a base's card on the board: what it holds (founder, 2026-12-16)", () =
   const units = [
     unit({ global_id: 4, inactive_facility: 10, is_active: false }),
     unit({ global_id: 2, inactive_facility: 10, is_active: false }),
-    unit({ global_id: 3, inactive_facility: 10, is_active: true }),
+    unit({ global_id: 3, inactive_facility: 10, is_active: false }),
     unit({ global_id: 1, inactive_facility: 10, is_active: false }),
-    unit({ global_id: 5, inactive_facility: 11, is_active: true }),
+    unit({ global_id: 5, inactive_facility: 11, is_active: false }),
     // A rider on a stored host is not a stored piece of its own.
     unit({ global_id: 6, hosting: 'attachment', host_unit: 3 }),
     // On the board.
@@ -400,17 +398,6 @@ describe("a base's card on the board: what it holds (founder, 2026-12-16)", () =
     expect(storedInBase(units, [base, other], 10).map((u) => u.global_id)).toEqual([1, 2, 3, 4]);
     expect(storedInBase(units, [base, other], 11).map((u) => u.global_id)).toEqual([5]);
     expect(storedInBase(units, [base, other], 99)).toEqual([]);
-  });
-
-  it('counts dormant and activated pieces, and words them', () => {
-    const c = storedCounts(storedInBase(units, [base, other], 10));
-    expect(c).toEqual({ total: 4, dormant: 3, active: 1 });
-    expect(storedCountsText(c)).toBe('4 stored: 3 dormant, 1 active');
-  });
-
-  it('a group is one piece, and an empty base says so', () => {
-    expect(storedCounts([unit({ inactive_facility: 10, group_size: 4 } as Partial<Unit>)])).toEqual({ total: 1, dormant: 0, active: 1 });
-    expect(storedCountsText(storedCounts([]))).toBe('Nothing stored here.');
   });
 });
 

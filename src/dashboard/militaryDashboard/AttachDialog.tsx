@@ -8,12 +8,12 @@ import { unitName } from '../../lib/pieceNames';
 import { actionStatus, attachCandidates, needsLinks, type ActionStatus } from './militaryRoster';
 
 /**
- * "Attach…" for a missile, ICBM or radar stored and activated in a Military Base (rules 2 and 4a).
+ * "Attach…" for a missile, ICBM or radar stored in a Military Base (rules 2 and 4a).
  *
- * Lists what it could attach to from the base: another activated unit in the same base whose type
+ * Lists what it could attach to from the base: another unit in the same base whose type
  * takes it, the base itself for a radar, and a Launcher linked to the base for a missile. A host that
  * cannot take it yet is still listed, disabled, with the reason, so the player knows what to do
- * ("Activate the host first."). The server (`attach_rider` and the `check_unit_hosting` trigger)
+ * ("That Launcher is not linked…"). The server (`attach_rider` and the `check_unit_hosting` trigger)
  * decides; its refusal is shown here word for word.
  */
 export interface AttachDialogProps {
@@ -108,7 +108,7 @@ function AttachDialogBody({
         </h3>
         {candidates.length === 0 ? (
           <p style={s.note}>
-            Nothing can take a {rider.unit_type} from this base yet. Store and activate a piece that carries one in
+            Nothing can take a {rider.unit_type} from this base yet. Store a piece that carries one in
             the same base{LAUNCHER_RIDER_TYPES.includes(rider.unit_type) ? ', link a Launcher to the base,' : ''} or
             place it on the board next to its host.
           </p>

@@ -124,7 +124,7 @@ export type GroupMember = Pick<
 
 /** The sentence for two units that are in neither place where units combine. */
 export const COMBINE_WHERE =
-  'To combine, both must stand on the same or touching cells of the board, or both be activated in the same Military Base.';
+  'To combine, both must stand on the same or touching cells of the board, or both be stored in the same Military Base.';
 
 /** Two units on the board, further apart than touching cells (or in different frames). */
 export const COMBINE_TOUCHING = 'They must stand on the same cell or touching cells. Move one next to the other first.';
@@ -132,7 +132,7 @@ export const COMBINE_TOUCHING = 'They must stand on the same cell or touching ce
 /**
  * Why `b` cannot join `a` (`combine_units(a, b)`), or null when it can — the server's rules, in its
  * order: same nation, a type that groups, the same type, both standing alone (not a rider or
- * cargo), at most {@link MAX_GROUP_SIZE} together, both activated, and EITHER both on the board,
+ * cargo), at most {@link MAX_GROUP_SIZE} together, and EITHER both on the board,
  * parked (§1), on the same or TOUCHING cells of one frame, OR both stored in the same base.
  *
  * Touching cells again (R3-1, founder 2026-12-16: "They should be on separate cells"): the group
@@ -151,7 +151,6 @@ export function combineRefusal(a: GroupMember, b: GroupMember, nowInterval: numb
   if (a.hosting != null || b.hosting != null) return 'Only pieces standing on their own combine.';
   const total = groupSizeOf(a) + groupSizeOf(b);
   if (total > MAX_GROUP_SIZE) return `A group holds at most ${MAX_GROUP_SIZE}. Together they would make ${total}.`;
-  if (a.is_active === false || b.is_active === false) return 'Both must be activated. Activate them in their base first.';
 
   const stateA = unitState(a);
   const stateB = unitState(b);

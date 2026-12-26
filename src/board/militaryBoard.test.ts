@@ -469,7 +469,7 @@ describe('detachPicker', () => {
   });
 
   // Founder, 2026-12-16 (R2-5): a radar detached from a Military Base — "Let's give an option for
-  // either": back into the base's storage, activated, or onto the closest free cell.
+  // either": back into the base's storage, or onto the closest free cell.
   describe('a radar on a Military Base (R2-5)', () => {
     const radar = unit(1, 'Defense Radar', { hosting: 'attachment', host_facility: 9 });
     const base = facility(9, 'Military Base', 0, 0);
@@ -480,7 +480,7 @@ describe('detachPicker', () => {
       expect(picker?.options[0]).toEqual({
         key: 'into-base',
         group: 'Back into the base',
-        label: 'Into Military Base #9’s storage, activated',
+        label: 'Into Military Base #9’s storage',
         confirm: 'Put it in the base',
         at: { planetId: P, q: 0, r: 0 },
         piece: { kind: 'facility', id: 9 },
@@ -577,7 +577,7 @@ describe('detachPicker', () => {
   });
 
   it('on a host stored in a base, the rider stays in that base (rule 5)', () => {
-    const stored = unit(2, 'Battleship', { inactive_facility: 9, is_active: true });
+    const stored = unit(2, 'Battleship', { inactive_facility: 9, is_active: false });
     const picker = detachPicker(1, ctx([rider, stored], [facility(9, 'Military Base', 0, 0)]));
     expect(picker?.options).toEqual([
       expect.objectContaining({ key: 'base', label: 'Stays in Military Base #9, unattached', call: { fn: 'detach_rider', args: { p_rider_id: 1 } } }),
@@ -769,20 +769,15 @@ describe('militaryCardVerbs', () => {
     expect(militaryCardVerbs(row('unit', 1), ctx([at(1, 'Cruise Missile', 0, 0)]))).toEqual([]);
   });
 
-  // R3-10 (founder, 2026-12-16): from a touching cell "it can be stored as an active or dormant unit".
-  it('offers a military unit next to its base Store active and Store dormant, each one call that then shows the base', () => {
+  // From a touching cell, ONE "Store in" per base: stored pieces are always dormant (founder,
+  // 2026-12-25 — no more active/dormant choice).
+  it('offers a military unit next to its base one Store option, a single call that then shows the base', () => {
     const verbs = militaryCardVerbs(row('unit', 1), ctx([at(1, 'Tank', 1, 0)], [facility(9, 'Military Base', 0, 0)]));
     expect(verbs).toEqual([
       {
-        key: 'mil-store-9-active',
-        label: 'Store in Military Base #9 (active)',
-        call: { fn: 'store_unit', args: { p_unit_id: 1, p_base_id: 9, p_active: true } },
-        cardAfter: { kind: 'facility', id: 9 },
-      },
-      {
-        key: 'mil-store-9-dormant',
-        label: 'Store in Military Base #9 (dormant)',
-        call: { fn: 'store_unit', args: { p_unit_id: 1, p_base_id: 9, p_active: false } },
+        key: 'mil-store-9',
+        label: 'Store in Military Base #9',
+        call: { fn: 'store_unit', args: { p_unit_id: 1, p_base_id: 9 } },
         cardAfter: { kind: 'facility', id: 9 },
       },
     ]);

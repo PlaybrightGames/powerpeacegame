@@ -65,8 +65,9 @@ const unit = (unit_type: string, over: Partial<AttachRider> = {}): AttachRider =
 });
 const placed = (unit_type: string, q: number, r: number, over: Partial<AttachRider> = {}) =>
   unit(unit_type, { planet_id: 'p1', q, r, ...over });
-const stored = (unit_type: string, base: number, active = true, over: Partial<AttachRider> = {}) =>
-  unit(unit_type, { inactive_facility: base, is_active: active, ...over });
+// Everything stored is dormant (founder, 2026-12-25), as the database's units_stored_is_dormant_chk holds.
+const stored = (unit_type: string, base: number, over: Partial<AttachRider> = {}) =>
+  unit(unit_type, { inactive_facility: base, is_active: false, ...over });
 
 const facility = (global_id: number, facility_type: string, q: number | null = 0, r: number | null = 0, owner_nation = 'A') =>
   ({ kind: 'facility', facility: { global_id, facility_type, owner_nation, planet_id: q === null ? null : 'p1', q, r } }) as AttachHost;
@@ -81,8 +82,8 @@ describe('unitState — exactly one state per unit (MILITARY_DESIGN §1)', () =>
     ['placed on a planet', { q: 3, inactive_facility: null, hosting: null, is_active: true }, 'placed'],
     ['placed in open space (planet null, cell set)', { q: 0, hosting: null }, 'placed'],
     ['built, never placed', { q: null, inactive_facility: null, hosting: null, is_active: true }, 'roster'],
-    ['stored dormant', { q: null, inactive_facility: 2, is_active: false }, 'stored_dormant'],
-    ['stored activated', { q: null, inactive_facility: 2, is_active: true }, 'stored_active'],
+    ['stored in a base (always dormant)', { q: null, inactive_facility: 2, is_active: false }, 'stored'],
+    ['stored in a base, whatever is_active says', { q: null, inactive_facility: 2, is_active: true }, 'stored'],
     ['a rider', { hosting: 'attachment', is_active: true }, 'attached'],
     ['a rider on a dormant host', { hosting: 'attachment', is_active: false }, 'attached'],
     ['cargo', { hosting: 'cargo' }, 'carried'],
@@ -92,11 +93,7 @@ describe('unitState — exactly one state per unit (MILITARY_DESIGN §1)', () =>
   });
 
   it('puts a unit that is BOTH stored and positioned in the base (live row #15, rule 12)', () => {
-    expect(unitState({ q: -1, inactive_facility: 2, is_active: false })).toBe('stored_dormant');
-  });
-
-  it('reads is_active null (before the A1 backfill) as activated', () => {
-    expect(unitState({ inactive_facility: 2, is_active: null })).toBe('stored_active');
+    expect(unitState({ q: -1, inactive_facility: 2, is_active: false })).toBe('stored');
   });
 
   it('treats a missing or fractional cell as not placed', () => {
@@ -106,8 +103,8 @@ describe('unitState — exactly one state per unit (MILITARY_DESIGN §1)', () =>
 
   it('labels every state, and knows which are in a base', () => {
     for (const s of Object.keys(UNIT_STATE_LABEL) as UnitState[]) expect(UNIT_STATE_LABEL[s]).toBeTruthy();
-    expect(isStored('stored_dormant')).toBe(true);
-    expect(isStored('stored_active')).toBe(true);
+    expect(isStored('stored')).toBe(true);
+    expect(isStored('roster')).toBe(false);
     expect(isStored('placed')).toBe(false);
     expect(isStored('attached')).toBe(false);
   });
@@ -293,26 +290,21 @@ describe('attachRefusal — mirrors the check_unit_hosting trigger', () => {
 
 // ── canAttachLocally ────────────────────────────────────────────────────────────────────────────
 
-describe('canAttachLocally — path (a): both activated in the same base', () => {
+describe('canAttachLocally — path (a): both stored in the same base', () => {
   it('allows it', () => {
     const r = canAttachLocally(stored('Cruise Missile', 2), hostUnit(stored('Battleship', 2)), ctx());
     expect(r).toEqual({ ok: true, path: 'a' });
   });
 
-  it('refuses when either is dormant, saying which to activate', () => {
-    expect(canAttachLocally(stored('Cruise Missile', 2, false), hostUnit(stored('Battleship', 2)), ctx())).toEqual({
-      ok: false,
-      reason: 'Activate it first.',
-    });
-    expect(canAttachLocally(stored('Cruise Missile', 2), hostUnit(stored('Battleship', 2, false)), ctx())).toEqual({
-      ok: false,
-      reason: 'Activate the host first.',
-    });
+  it('needs no activating: two dormant pieces in one base attach (founder, 2026-12-25)', () => {
+    // Even a row still carrying is_active true (the old activated state) reads as stored.
+    expect(canAttachLocally(stored('Cruise Missile', 2, { is_active: true }), hostUnit(stored('Battleship', 2)), ctx())).toEqual({ ok: true, path: 'a' });
+    expect(canAttachLocally(stored('Cruise Missile', 2), hostUnit(stored('Battleship', 2)), ctx())).toEqual({ ok: true, path: 'a' });
   });
 
   it('refuses two different bases', () => {
     const r = canAttachLocally(stored('Cruise Missile', 2), hostUnit(stored('Battleship', 3)), ctx());
-    expect(r).toEqual({ ok: false, reason: 'Both must be activated in the same base, or placed in touching cells.' });
+    expect(r).toEqual({ ok: false, reason: 'Both must be stored in the same base, or placed in touching cells.' });
   });
 });
 
@@ -393,11 +385,8 @@ describe('canAttachLocally — path (d): a missile in a base onto a LINKED Launc
     expect(canAttachLocally(stored('Cruise Missile', 2), facility(50, 'Launcher', 9, 9), ctx())).toEqual({ ok: false, reason });
   });
 
-  it('refuses a dormant missile', () => {
-    expect(canAttachLocally(stored('ICBM', 2, false), facility(50, 'Launcher', 9, 9), ctx({ sameLink: linked }))).toEqual({
-      ok: false,
-      reason: 'Activate it first.',
-    });
+  it('takes a missile straight from storage — no activating first', () => {
+    expect(canAttachLocally(stored('ICBM', 2), facility(50, 'Launcher', 9, 9), ctx({ sameLink: linked }))).toEqual({ ok: true, path: 'd' });
   });
 
   it('refuses a Launcher that is not on the board', () => {
@@ -411,12 +400,8 @@ describe('canAttachLocally — path (e): a radar onto the base it is stored in',
     expect(canAttachLocally(stored('Defense Radar', 2), facility(2, 'Military Base'), ctx())).toEqual({ ok: true, path: 'e' });
   });
 
-  it('refuses another base, and a dormant radar', () => {
+  it('refuses another base', () => {
     expect(canAttachLocally(stored('Defense Radar', 2), facility(3, 'Military Base', 7, 7), ctx()).ok).toBe(false);
-    expect(canAttachLocally(stored('Defense Radar', 2, false), facility(2, 'Military Base'), ctx())).toEqual({
-      ok: false,
-      reason: 'Activate it first.',
-    });
   });
 
   it('refuses a second radar on a base that already has one', () => {
@@ -471,7 +456,7 @@ describe('canAttachLocally — what is never allowed', () => {
   it('refuses a roster rider, saying how to get it there', () => {
     expect(canAttachLocally(unit('ICBM'), hostUnit(placed('Battleship', 1, 0)), ctx())).toEqual({
       ok: false,
-      reason: 'Place it next to the host, or store and activate both in the same base, first.',
+      reason: 'Place it next to the host, or store both in the same base, first.',
     });
   });
 

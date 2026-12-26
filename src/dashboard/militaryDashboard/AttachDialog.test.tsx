@@ -35,14 +35,14 @@ const otherLauncher = { global_id: 31, type_id: 2, facility_type: 'Launcher', cu
 function unit(over: Record<string, unknown> = {}) {
   return {
     global_id: 1, type_id: 1, unit_type: 'Cruise Missile', health: 0, max_health: 0, nation_id: 'A',
-    is_active: true, inactive_facility: 10, hosting: null, host_unit: null, host_facility: null,
+    is_active: false, inactive_facility: 10, hosting: null, host_unit: null, host_facility: null,
     planet_id: null, q: null, r: null, route: null, custom_name: null,
     ...over,
   } as unknown as Unit;
 }
 
 const missile = unit({ global_id: 3, type_id: 3 });
-const dormantShip = unit({ global_id: 2, type_id: 2, unit_type: 'Battleship', is_active: false });
+const storedShip = unit({ global_id: 2, type_id: 2, unit_type: 'Battleship' });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,7 +52,7 @@ beforeEach(() => {
     links: [{ id: 1, planetId: 'p1', isContractLink: false, members: [{ kind: 'facility', pieceId: 10 }, { kind: 'facility', pieceId: 30 }] }],
   });
   mockUseGameData.mockReturnValue({
-    units: [missile, dormantShip],
+    units: [missile, storedShip],
     facilities: [base, linkedLauncher, otherLauncher],
     hostingCompat,
     nationId: 'A',
@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 
 describe('AttachDialog', () => {
-  it('offers a Launcher linked to the base, and explains the ones it cannot use', () => {
+  it('offers a Launcher linked to the base and a host in the same base, and explains the ones it cannot use', () => {
     render(<AttachDialog rider={missile} onClose={vi.fn()} onAttached={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'Attach Cruise Missile #3' });
 
@@ -68,9 +68,8 @@ describe('AttachDialog', () => {
     const unlinked = within(dialog).getByRole('radio', { name: 'Launcher #2' });
     expect(unlinked).toBeDisabled();
     expect(unlinked).toHaveAccessibleDescription('That Launcher is not linked to the base it is stored in.');
-    const ship = within(dialog).getByRole('radio', { name: 'Battleship #2' });
-    expect(ship).toBeDisabled();
-    expect(ship).toHaveAccessibleDescription('Activate the host first.');
+    // Everything stored is dormant, and a host in the same base still takes it (founder, 2026-12-25).
+    expect(within(dialog).getByRole('radio', { name: 'Battleship #2' })).toBeEnabled();
   });
 
   it('does not read the links when no Launcher is a choice', () => {

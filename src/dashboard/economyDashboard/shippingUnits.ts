@@ -25,8 +25,8 @@ type UnitTypeRow = Pick<UnitType, 'unit_type'> & { is_shipment_enabled?: boolean
 
 /**
  * Units of a shipment-enabled type that can take cargo, in the order given: on the board or not
- * placed yet — never one in a Military Base (an ACTIVATED one there has `is_active` true too, so
- * that flag alone let it through), riding a host or aboard another carrier. The server refuses the
+ * placed yet — never one in a Military Base (checked by `inactive_facility`, not `is_active`),
+ * riding a host or aboard another carrier. The server refuses the
  * same carriers (`shipments_carrier_on_board`, migration 20261215205000). `excludeGlobalId` drops
  * one unit — a transfer cannot hand cargo to the truck it is already on.
  */

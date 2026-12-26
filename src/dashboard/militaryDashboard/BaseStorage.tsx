@@ -3,7 +3,7 @@ import type { Unit, UnitType } from '../../types';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import { facilityName, unitName, unitTypeLabel } from '../../lib/pieceNames';
-import { RADAR_TYPE, isRiderType, unitState } from '../../lib/militaryState';
+import { RADAR_TYPE, isRiderType } from '../../lib/militaryState';
 import { canGroup, combinePartners, groupSizeOf } from '../../lib/unitGroups';
 import { RenamePieceDialog } from '../RenamePieceDialog';
 import { InfoTooltip } from '../InfoTooltip';
@@ -16,7 +16,6 @@ import { ActionStatusLine } from './ActionStatusLine';
 import {
   actionStatus,
   attachedRiders,
-  groupNeedsActivation,
   groupStoredByBase,
   riderSummary,
   type ActionStatus,
@@ -26,21 +25,19 @@ import {
 /**
  * The pieces in your Military Bases, base by base (founder's military rules, 2026-12-15).
  *
- * A stored piece is off the board (rule 12). In a base it is either DORMANT (no upkeep, cannot be
- * placed) or ACTIVATED (rule 2: it may be placed in a cell touching the base, and missiles and radars
- * may attach inside the base). From here a player can:
- *   - Activate / Deactivate a stored piece (`set_unit_active`);
- *   - Attach an activated missile, ICBM or radar to an activated host in the same base, a radar to
- *     the base itself, or a missile to a Launcher linked to the base (`attach_rider`, rules 2, 4a);
+ * A stored piece is off the board (rule 12) and dormant: it costs no upkeep. There is no Activate /
+ * Deactivate any more (founder, 2026-12-25: "if its in there its deactive, but can still be attached
+ * and whatnot") — every stored piece may be placed in a cell touching the base (rule 2) and attach
+ * or combine inside it. From here a player can:
+ *   - Attach a missile, ICBM or radar to a host in the same base, a radar to the base itself, or a
+ *     missile to a Launcher linked to the base (`attach_rider`, rules 2, 4a);
  *   - Detach a rider from a host stored here — it stays in the base as its own piece (rule 5,
  *     `detach_rider`);
- *   - Put a Defense Radar attached to the base itself back into the base's storage, activated
+ *   - Put a Defense Radar attached to the base itself back into the base's storage
  *     (founder, 2026-12-16: "Let's give an option for either" — R2-5, `detach_radar_to_base`);
- *   - Combine an activated Troops or Space Fighter with another of its type activated in the same
- *     base, four at most, and split an activated group stored here (R2-7, R3-9: "this is fine as
- *     long as they are activated in the base"; `combine_units` / `split_group`, through
- *     `GroupDialog`). A dormant one says to activate it first. A group shows as "Troops #3 ×4" with
- *     its pooled health.
+ *   - Combine a Troops or Space Fighter with another of its type in the same base, four at most,
+ *     and split a group stored here (R2-7; `combine_units` / `split_group`, through `GroupDialog`).
+ *     A group shows as "Troops #3 ×4" with its pooled health.
  * Placing a piece next to its base, and detaching anything from a piece on the board — the radar
  * onto a free cell beside its base included — happen on the board, where the cells are.
  *
@@ -88,11 +85,6 @@ export function BaseStorage() {
   };
 
   const actions: BaseActions = {
-    setActive: (baseId, u, active) => run(
-      baseId,
-      () => supabase.rpc('set_unit_active', { p_unit_id: u.global_id, p_active: active }),
-      active ? `${unitName(u)} is active.` : `${unitName(u)} is dormant.`,
-    ),
     detach: (baseId, rider) => run(
       baseId,
       () => supabase.rpc('detach_rider', { p_rider_id: rider.global_id }),
@@ -101,7 +93,7 @@ export function BaseStorage() {
     radarIntoBase: (baseId, radar) => run(
       baseId,
       () => supabase.rpc('detach_radar_to_base', { p_rider_id: radar.global_id }),
-      `${unitName(radar)} is back in the base, active.`,
+      `${unitName(radar)} is back in the base.`,
     ),
     attach: (baseId, u) => setAttaching({ baseId, unit: u }),
     rename: (u) => setRenaming(u),
@@ -170,11 +162,10 @@ export function BaseStorage() {
   );
 }
 
-/** Founder's wording, 2026-12-16. */
-const BASE_HINT = 'Activate units to be able to combine pieces and place on the board. Dormant units cost no upkeep.';
+/** What a base is for, now that everything stored is dormant (founder, 2026-12-25). */
+const BASE_HINT = 'Units in a base cost no upkeep. They can still attach, combine and split here, and be placed on a cell next to the base.';
 
 interface BaseActions {
-  setActive: (baseId: number, u: Unit, active: boolean) => void;
   detach: (baseId: number, rider: Unit) => void;
   /** A radar on the base itself, back into its storage (R2-5). */
   radarIntoBase: (baseId: number, radar: Unit) => void;
@@ -205,26 +196,16 @@ function BaseCard({ group, units, typeStats, isRider, busy, status, onDismiss, a
   const count = group.stored.length;
 
   const menuFor = (u: Unit, riders: Unit[]): MenuItem[] => {
-    const dormant = unitState(u) === 'stored_dormant';
     const items: MenuItem[] = [];
-    items.push(dormant
-      ? { key: 'activate', label: 'Activate', onSelect: () => actions.setActive(baseId, u, true) }
-      : { key: 'deactivate', label: 'Deactivate', onSelect: () => actions.setActive(baseId, u, false) });
-    if (isRider(u.unit_type) && !dormant) {
+    if (isRider(u.unit_type)) {
       items.push({ key: 'attach', label: 'Attach', onSelect: () => actions.attach(baseId, u) });
     }
     if (canGroup(u.unit_type)) {
-      // R3-9 (founder, 2026-12-16): combining and splitting in a base is "fine as long as they are
-      // activated in the base" — a dormant one is told why, in the menu.
-      if (dormant) {
-        items.push({ key: 'combine', label: 'Combine or split', onSelect: () => {}, disabledReason: groupNeedsActivation(u) });
-      } else {
-        if (combinePartners(u, units, null).length > 0) {
-          items.push({ key: 'combine', label: 'Combine', onSelect: () => actions.group(baseId, 'combine', u) });
-        }
-        if (groupSizeOf(u) > 1) {
-          items.push({ key: 'split', label: 'Split', onSelect: () => actions.group(baseId, 'split', u) });
-        }
+      if (combinePartners(u, units, null).length > 0) {
+        items.push({ key: 'combine', label: 'Combine', onSelect: () => actions.group(baseId, 'combine', u) });
+      }
+      if (groupSizeOf(u) > 1) {
+        items.push({ key: 'split', label: 'Split', onSelect: () => actions.group(baseId, 'split', u) });
       }
     }
     for (const r of riders) {
@@ -285,7 +266,6 @@ function BaseCard({ group, units, typeStats, isRider, busy, status, onDismiss, a
                 unit={u}
                 stats={typeStats[u.unit_type]}
                 rider={isRider(u.unit_type)}
-                tag={unitState(u) === 'stored_dormant' ? 'Dormant' : 'Active'}
                 notes={riders.length > 0 ? [`Carrying ${riderSummary(riders)}`] : []}
                 menu={menuFor(u, riders)}
               />

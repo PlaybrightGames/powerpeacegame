@@ -147,7 +147,7 @@ export function UnitsCard({ group }: { group: Group }) {
 }
 
 /**
- * Store one unit in a base, active or dormant (R3-10). A unit on the board goes only into a base
+ * Store one unit in a base, where it is dormant (no upkeep). A unit on the board goes only into a base
  * it touches; one not placed yet can go into any base (switched-off or unplaced bases are listed,
  * disabled, so the player sees why). The server re-checks all of it, and its refusal is shown
  * word for word, with the window left open.
@@ -161,7 +161,6 @@ function StoreDialog({ unit, onClose, onStored }: {
   const choices = useMemo(() => storeBaseChoices(unit, facilities ?? []), [unit, facilities]);
   const usable = choices.filter((b) => !b.unavailable);
   const [baseId, setBaseId] = useState<string>(usable.length === 1 ? String(usable[0].id) : '');
-  const [active, setActive] = useState(false); // dormant by default: the safe one (no upkeep)
   const [problem, setProblem] = useState<StoreOutcome | null>(null);
   const [busy, setBusy] = useState(false);
   const titleId = useId();
@@ -172,7 +171,7 @@ function StoreDialog({ unit, onClose, onStored }: {
     setBusy(true);
     setProblem(null);
     try {
-      const call: StoreRpc = (id) => supabase.rpc('store_unit', { p_unit_id: id, p_base_id: base, p_active: active });
+      const call: StoreRpc = (id) => supabase.rpc('store_unit', { p_unit_id: id, p_base_id: base });
       const [outcome] = await storeEach([unit], call);
       if (outcome?.ok) await onStored(outcome.message);
       else if (outcome) setProblem(outcome);
@@ -185,7 +184,10 @@ function StoreDialog({ unit, onClose, onStored }: {
     <div style={d.overlay}>
       <div style={d.box} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <h3 id={titleId} style={d.title}>Store {unitName(unit)}</h3>
-        <p style={d.text}>{unitNameWithType(unit)} goes into the base, off the board.</p>
+        <p style={d.text}>
+          {unitNameWithType(unit)} goes into the base, off the board, and costs no upkeep there. It can
+          still attach, combine, or be placed on a cell next to the base.
+        </p>
         {choices.length === 1 && usable.length === 1 ? (
           <p style={d.text}>Base: <strong>{usable[0].label}</strong></p>
         ) : (
@@ -201,22 +203,11 @@ function StoreDialog({ unit, onClose, onStored }: {
             </select>
           </>
         )}
-        <fieldset style={d.fieldset}>
-          <legend style={d.label}>Store as</legend>
-          <label style={d.radio}>
-            <input type="radio" name={`${titleId}-mode`} checked={!active} onChange={() => setActive(false)} />
-            Dormant <span style={d.radioHint}>No upkeep. Activate it before placing it.</span>
-          </label>
-          <label style={d.radio}>
-            <input type="radio" name={`${titleId}-mode`} checked={active} onChange={() => setActive(true)} />
-            Active <span style={d.radioHint}>Ready to place next to the base.</span>
-          </label>
-        </fieldset>
         {problem && <div role="alert" style={d.error}>Not stored: {problem.message}</div>}
         <div style={d.actions}>
           <button type="button" onClick={onClose} style={d.cancel}>Cancel</button>
           <button type="button" onClick={() => { void store(); }} disabled={busy || !baseId} style={d.confirm}>
-            {busy ? 'Storing…' : active ? 'Store active' : 'Store dormant'}
+            {busy ? 'Storing…' : 'Store'}
           </button>
         </div>
       </div>
@@ -231,9 +222,6 @@ const d: Record<string, React.CSSProperties> = {
   text: { fontSize: '0.85rem', color: '#bbb', lineHeight: 1.4 },
   label: { display: 'block', marginTop: '12px', fontSize: '0.75rem', color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.05em' },
   input: { width: '100%', padding: '10px', marginTop: '8px', background: '#121212', border: '1px solid #444', color: '#fff', borderRadius: '4px', boxSizing: 'border-box' },
-  fieldset: { border: '1px solid #333', borderRadius: '4px', margin: '12px 0 0', padding: '4px 10px 10px' },
-  radio: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px', marginTop: '8px', fontSize: '0.85rem', cursor: 'pointer' },
-  radioHint: { flexBasis: '100%', paddingLeft: '22px', fontSize: '0.75rem', color: '#aaa' },
   error: { color: '#ff8a80', fontSize: '0.8rem', marginTop: '12px', background: 'rgba(255,82,82,0.1)', padding: '8px', borderRadius: '4px' },
   actions: { display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px' },
   cancel: { background: 'transparent', border: 'none', color: '#aaa', cursor: 'pointer' },

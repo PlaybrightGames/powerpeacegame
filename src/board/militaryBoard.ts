@@ -3,7 +3,7 @@
  * (2026-12-15): the verbs on a piece's card, and the choices behind each picker.
  *
  *   Rule 3: a missile, ICBM or radar on its own can only be attached to a valid host, or shipped.
- *   Rule 4: it attaches when both are activated in one base, when they stand in touching cells,
+ *   Rule 4: it attaches when both are stored in one base, when they stand in touching cells,
  *           or when a carrier delivers it to the host ("attach this shipment").
  *   Rule 5: detaching on a planet puts the rider "in the closest adjacent cell possible"; in space
  *           only onto a shipping vehicle in an adjacent cell. A radar on a Military Base may instead
@@ -88,8 +88,8 @@ export type MilitaryCall =
         | { p_piece_id: number; p_mode: 'place'; p_planet_id: string; p_q: number; p_r: number; p_layer: number }
         | { p_piece_id: number; p_mode: 'store' | 'attach'; p_target_kind: 'unit' | 'facility'; p_target_id: number };
     }
-  // R3-10: into the base activated (p_active true) or dormant (false, the server's default).
-  | { fn: 'store_unit'; args: { p_unit_id: number; p_base_id: number; p_active: boolean } }
+  // Into the base — always dormant there (founder, 2026-12-25: no activated/dormant split).
+  | { fn: 'store_unit'; args: { p_unit_id: number; p_base_id: number } }
   | { fn: 'combine_units'; args: { p_unit_id: number; p_other_id: number } }
   | {
       fn: 'split_group';
@@ -455,7 +455,7 @@ const BACK_INTO_BASE_GROUP = 'Back into the base';
  *   - host in the AIR (open space, or a flyer held mid-air over a planet): only onto a piece of
  *     yours in a touching cell that is in the air too — attached to a host that can carry it, or
  *     loaded onto a carrier as cargo. Never to the ground, never left alone (founder, 2026-12-16).
- * A Defense Radar on a Military Base may ALSO go back into that base's storage, activated (R2-5:
+ * A Defense Radar on a Military Base may ALSO go back into that base's storage (R2-5:
  * "Let's give an option for either") — offered first, and always there, so even a base hemmed in
  * on every side can take its radar off. Clicking the base on the board picks it.
  */
@@ -493,7 +493,7 @@ export function detachPicker(riderId: number, ctx: MilitaryContext): Picker | nu
       ? [{
           key: 'into-base',
           group: BACK_INTO_BASE_GROUP,
-          label: `Into ${facilityName(hostFacility)}’s storage, activated`,
+          label: `Into ${facilityName(hostFacility)}’s storage`,
           confirm: 'Put it in the base',
           at: facilitySpot(hostFacility),
           piece: { kind: 'facility', id: hostFacility.global_id },
@@ -963,8 +963,7 @@ export function storeTargets(unit: Unit, ctx: MilitaryContext): Facility[] {
  * The military verbs on one of YOUR pieces' cards:
  *   - a missile, ICBM or radar standing on its own: "Attach to…" and "Load onto carrier…", each
  *     offered only when something within one cell can take it (rule 3);
- *   - a military unit next to a base of yours: "Store in <base> (active)" and "… (dormant)"
- *     (default D2, R3-10);
+ *   - a military unit next to a base of yours: "Store in <base>" (default D2);
  *   - a carrier with pieces aboard: "Unload <piece>…" for each (rules 3b, 4c);
  *   - a host with riders: "Detach <rider>…" for each (rule 5);
  *   - Troops or a Space Fighter on the board: "Combine…" when one of the same type stands on its
@@ -985,17 +984,15 @@ export function militaryCardVerbs(row: BoardPieceRow, ctx: MilitaryContext): Car
         verbs.push({ key: 'mil-load', label: 'Load onto carrier…', open: { verb: 'load', pieceId: unit.global_id } });
       }
     }
-    // R3-10 (founder, 2026-12-16): from a touching cell "it can be stored as an active or dormant
-    // unit" — one option for each, per base.
+    // From a touching cell, one "Store in" per base. Stored pieces are always dormant (founder,
+    // 2026-12-25: no activated/dormant split any more).
     for (const base of storeTargets(unit, ctx)) {
-      for (const active of [true, false]) {
-        verbs.push({
-          key: `mil-store-${base.global_id}-${active ? 'active' : 'dormant'}`,
-          label: `Store in ${facilityName(base)} (${active ? 'active' : 'dormant'})`,
-          call: { fn: 'store_unit', args: { p_unit_id: unit.global_id, p_base_id: base.global_id, p_active: active } },
-          cardAfter: { kind: 'facility', id: base.global_id },
-        });
-      }
+      verbs.push({
+        key: `mil-store-${base.global_id}`,
+        label: `Store in ${facilityName(base)}`,
+        call: { fn: 'store_unit', args: { p_unit_id: unit.global_id, p_base_id: base.global_id } },
+        cardAfter: { kind: 'facility', id: base.global_id },
+      });
     }
     // Offered only when it has somewhere to go right now (founder, 2026-12-17: too many buttons).
     for (const piece of cargoPieces(unit.global_id, ctx.units)) {

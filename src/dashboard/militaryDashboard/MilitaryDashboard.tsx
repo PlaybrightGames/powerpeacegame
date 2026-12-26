@@ -21,7 +21,7 @@ import { IncomingMissiles } from './IncomingMissiles';
  * with the window, which is not something the reader should have to re-learn per screen.
  *
  * The bases panel replaced the old "Dormant Units" table when the founder's military rules landed
- * (2026-12-15): a stored piece is now dormant OR activated, and the two are managed base by base.
+ * (2026-12-15): stored pieces are managed base by base (all dormant since 2026-12-25).
  */
 const DASHBOARD_CONTAINER: React.CSSProperties = {
   display: 'flex',

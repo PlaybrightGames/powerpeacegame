@@ -98,15 +98,17 @@ describe('combineRefusal', () => {
     expect(combineRefusal(member(1), member(2, { q: -1, r: 1 }), NOW)).toBeNull();
   });
 
-  it('combines two activated in the same base, but not in different bases', () => {
-    const stored = { planet_id: null, q: null, r: null, inactive_facility: 9 };
+  it('combines two stored in the same base, but not in different bases', () => {
+    const stored = { planet_id: null, q: null, r: null, inactive_facility: 9, is_active: false };
     expect(combineRefusal(member(1, stored), member(2, stored), NOW)).toBeNull();
     expect(combineRefusal(member(1, stored), member(2, { ...stored, inactive_facility: 8 }), NOW)).toMatch(/different Military Bases/);
   });
 
-  it('refuses a dormant one', () => {
-    const stored = { planet_id: null, q: null, r: null, inactive_facility: 9 };
-    expect(combineRefusal(member(1, stored), member(2, { ...stored, is_active: false }), NOW)).toMatch(/activated/);
+  it('needs no activating: stored pieces are dormant and still combine (founder, 2026-12-25)', () => {
+    const stored = { planet_id: null, q: null, r: null, inactive_facility: 9, is_active: false };
+    expect(combineRefusal(member(1, stored), member(2, stored), NOW)).toBeNull();
+    // A row still carrying the old activated flag combines with a dormant one just the same.
+    expect(combineRefusal(member(1, { ...stored, is_active: true }), member(2, stored), NOW)).toBeNull();
   });
 
   it('refuses two cells apart, another planet, or open space against a planet', () => {

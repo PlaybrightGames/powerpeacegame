@@ -391,7 +391,7 @@ export function FactoryStore() {
                 </select>
                 <p style={DELIVER_HELP_STYLE}>
                   {deliverBase
-                    ? 'It arrives dormant in the base, off the board. Activate it there to place it next to the base.'
+                    ? 'It arrives in the base, off the board, with no upkeep. Place it from there onto a cell next to the base.'
                     : 'It waits, unplaced, for you to put it on the board. Once placed it stays where it is.'}
                 </p>
               </div>

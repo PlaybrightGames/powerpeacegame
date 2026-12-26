@@ -381,7 +381,7 @@ describe('confirm placement', () => {
 
 // ── The founder's military rules (2026-12-15) ────────────────────────────────
 
-describe('units activated in a Military Base (rule 2)', () => {
+describe('units stored in a Military Base (rule 2)', () => {
   const FROM_BASE: PlaceablePiece = {
     key: 'unit:4',
     kind: 'unit',
@@ -395,7 +395,7 @@ describe('units activated in a Military Base (rule 2)', () => {
     setup({ pieces: [...PIECES, FROM_BASE] });
     const select = screen.getByLabelText('Piece to place') as HTMLSelectElement;
     const groups = [...select.querySelectorAll('optgroup')].map((g) => g.label);
-    expect(groups).toEqual(['Settlements', 'Facilities', 'Units', 'Activated in a base']);
+    expect(groups).toEqual(['Settlements', 'Facilities', 'Units', 'In a base']);
     expect(screen.getByRole('option', { name: 'Tank #4 — in Military Base #1' })).toBeInTheDocument();
   });
 

@@ -10,7 +10,7 @@ import { actionStatus, type ActionStatus } from './militaryRoster';
  * (founder, 2026-12-16 — R2-7: "Troops should be able to combine into a larger troups that can move
  * as one and attack as one … Same with space fighters. Up to four pieces would be a good limit.").
  *
- * Combine lists the other activated units of the same type stored in the same base that would fit
+ * Combine lists the other units of the same type stored in the same base that would fit
  * (four at most), the first picked by default, and calls `combine_units` — the unit whose row this
  * is keeps its number. Split asks how many come off, and calls `split_group` with no cell: in a base
  * the members split off stay stored there with the group. The counts offered leave the group behind
@@ -101,7 +101,7 @@ export function GroupDialog({ mode, unit, units, typeMaxHealth, currentInterval,
         {mode === 'combine' &&
           (partners.length === 0 ? (
             <p style={s.note}>
-              No other activated {unit.unit_type} of yours is stored in this base with room to join it — a group
+              No other {unit.unit_type} of yours is stored in this base with room to join it — a group
               holds at most 4.
             </p>
           ) : (

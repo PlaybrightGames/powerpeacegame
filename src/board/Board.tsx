@@ -3374,7 +3374,7 @@ function BoardScene() {
     }
   };
 
-  /** A card verb that is a single call — "Store in Military Base #1 (active)" / "(dormant)" (default D2, R3-10). */
+  /** A card verb that is a single call — "Store in Military Base #1" (default D2). */
   const runCardCall = async (call: MilitaryCall, cardAfter: { kind: string; id: number } | null) => {
     if (paused) {
       setActionStatus({ tone: 'notice', message: PAUSED_NOTICE });
@@ -3644,7 +3644,7 @@ function BoardScene() {
   // looking is the whole point of a pause — but every verb is withheld rather than offered and
   // refused (founder, 2026-11-29). The server refuses them too, whatever the board shows.
   /**
-   * "Place outside" on a base's card: hand the stored, activated unit to the ordinary place-and-
+   * "Place outside" on a base's card: hand the stored unit to the ordinary place-and-
    * confirm flow. Its `PlaceablePiece.base` already limits it to cells touching the base (rule 2),
    * which glow (`baseGlow`); nothing is written until the player confirms.
    */
@@ -3908,7 +3908,7 @@ function BoardScene() {
   };
 
   /**
-   * The cells a piece activated in a Military Base may go on — the ones touching its base that the
+   * The cells a piece stored in a Military Base may go on — the ones touching its base that the
    * usual rules allow (rule 2) — glowed while it is the piece chosen to place, with the cell it is
    * pending on marked. Null for every other piece.
    */
@@ -4208,8 +4208,8 @@ function BoardScene() {
         actionStatus={actionStatus}
         busy={acting}
         storage={
-          /* Your own Military Base: ONE Storage section — active pieces, then dormant ones, then
-             resources (founder, 2026-12-17). A rival's never lists its pieces: the list reads your
+          /* Your own Military Base: ONE Storage section — its pieces, then resources (founder,
+             2026-12-17). A rival's never lists its pieces: the list reads your
              own `units` rows only, which RLS limits to your nation anyway. */
           inspectedRow &&
           nationId &&

@@ -19,8 +19,6 @@ export interface UnitRowProps {
   stats: UnitType | undefined;
   /** A missile, ICBM or radar: no health to lose and no attack of its own (rules 3, 9). */
   rider: boolean;
-  /** "Active" or "Dormant", for a unit stored in a base. */
-  tag?: 'Active' | 'Dormant';
   /** Short extra lines under the stats: what it carries, which base it is next to. */
   notes?: string[];
   menu: MenuItem[];
@@ -28,7 +26,7 @@ export interface UnitRowProps {
 
 const healthColor = (pct: number): string => (pct >= 70 ? '#03da3c' : pct >= 35 ? '#ffb300' : '#cf6679');
 
-export function UnitRow({ unit: u, stats, rider, tag, notes = [], menu }: UnitRowProps) {
+export function UnitRow({ unit: u, stats, rider, notes = [], menu }: UnitRowProps) {
   const size = groupSizeOf(u);
   const name = u.custom_name?.trim();
   const statLine = unitStatLine(stats, size);
@@ -48,7 +46,6 @@ export function UnitRow({ unit: u, stats, rider, tag, notes = [], menu }: UnitRo
         <div>
           {name && <span style={s.name}>{name} </span>}
           <span style={name ? s.typeQuiet : s.name}>{unitTypeLabel(u)}</span>
-          {tag && <span style={tag === 'Active' ? s.activeTag : s.dormantTag}>{tag}</span>}
         </div>
         <div style={s.stats}>{statLine ?? (stats ? '' : 'No data')}</div>
         {notes.map((n) => <div key={n} style={s.stats}>{n}</div>)}
@@ -95,8 +92,6 @@ const s: Record<string, React.CSSProperties> = {
   main: { minWidth: 0 },
   name: { fontWeight: 600, fontSize: '0.92rem', color: '#e0e0e0' },
   typeQuiet: { fontSize: '0.85rem', color: '#bbb' },
-  activeTag: { marginLeft: '8px', fontSize: '0.7rem', padding: '1px 6px', borderRadius: '3px', border: '1px solid #2e7d32', color: '#a5e8bd', textTransform: 'uppercase', letterSpacing: '0.03em' },
-  dormantTag: { marginLeft: '8px', fontSize: '0.7rem', padding: '1px 6px', borderRadius: '3px', border: '1px solid #555', color: '#bbb', textTransform: 'uppercase', letterSpacing: '0.03em' },
   stats: { marginTop: '3px', fontSize: '0.78rem', color: '#aaa' },
   health: { width: '84px' },
   barBg: { width: '72px', height: '3px', background: '#2a2a2a', borderRadius: '2px', overflow: 'hidden' },

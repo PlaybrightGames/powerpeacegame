@@ -114,7 +114,7 @@ export interface PlacementBarProps {
 
 /**
  * Kind order matches the live legend and the draw order: structures first, units last. Units
- * activated in a Military Base get a group of their own, because they follow a different rule —
+ * stored in a Military Base get a group of their own, because they follow a different rule —
  * they may only go on a cell touching their base (rule 2).
  */
 type PieceGroup = PieceKind | 'from-base';
@@ -124,7 +124,7 @@ const GROUP_LABEL: Record<PieceGroup, string> = {
   settlement: 'Settlements',
   facility: 'Facilities',
   unit: 'Units',
-  'from-base': 'Activated in a base',
+  'from-base': 'In a base',
 };
 
 const groupOf = (p: PlaceablePiece): PieceGroup => (p.base ? 'from-base' : p.kind);
