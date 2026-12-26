@@ -19,6 +19,7 @@ vi.mock('../../board/useLinks', () => ({ useLinks: () => ({ links: [] }) }));
 import { BaseStorage } from './BaseStorage';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
+import { peekPlacementRequest, takePlacementRequest } from '../../lib/placeRequest';
 const mockUseGameData = useGameData as unknown as Mock;
 const rpc = supabase.rpc as unknown as Mock;
 
@@ -203,6 +204,19 @@ describe('BaseStorage actions, from the unit menu', () => {
     await user.click(screen.getByRole('button', { name: 'Put Defense Radar #5 back into Fort Ada' }));
     expect(rpc).toHaveBeenCalledWith('detach_radar_to_base', { p_rider_id: 5 });
     expect(refresh).toHaveBeenCalled();
+  });
+
+  it('offers "Place on the board" first for a stored piece, and hands it to the board to place', async () => {
+    takePlacementRequest(); // nothing left over from another test
+    const user = userEvent.setup();
+    render(<BaseStorage />);
+    const menu = await menuItems(user, 'Tank #1');
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent('Place on the board');
+    await user.click(within(menu).getByRole('menuitem', { name: 'Place on the board' }));
+    // The board takes it from here, limited to cells touching the base (placementModel's own tests).
+    expect(peekPlacementRequest()).toBe(1);
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    takePlacementRequest();
   });
 
   it('offers Attach for a stored missile, ICBM or radar (dormant is fine), and not for a Tank', async () => {

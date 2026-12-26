@@ -7,6 +7,7 @@ import PanelHost from './shell/PanelHost';
 import BoardLayer from './shell/BoardLayer';
 import OperationsSidebar from './shell/OperationsSidebar';
 import {
+  BOARD_VIEW,
   DEFAULT_SHELL_MODE,
   DEFAULT_VIEW,
   SHELL_VIEWS,
@@ -20,6 +21,7 @@ import {
 // Changed: Added curly braces for the named export import
 import { NotificationWindow } from './NotificationWindow'; 
 import { inNationPanel } from '../lib/notificationScope';
+import { subscribePlacementRequest } from '../lib/placeRequest';
 
 const LOADING_STYLE: React.CSSProperties = { textAlign: 'center', fontFamily: 'sans-serif', marginTop: '1rem', color: 'white' };
 /** Chrome that really is drawn, and so really should take the clicks over it. */
@@ -102,6 +104,9 @@ function DashboardContent() {
     setActiveView(view);
     setSectionRequest(section ? { section } : null);
   }, []);
+  // "Place on the board" on the Military page: show the board, which takes the request and starts
+  // placing the piece (src/lib/placeRequest.ts). The shell only switches tabs; it never reads it.
+  useEffect(() => subscribePlacementRequest(() => openView(BOARD_VIEW)), [openView]);
   const boardMounted = isBoardMounted(activeView, shellMode);
   const { loading, nationId, notifications, profile } = useGameData();
   const timerString = useIntervalCountdown();

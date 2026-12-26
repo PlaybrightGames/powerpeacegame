@@ -228,6 +228,7 @@ import { BOARD_FIELD_OPTIONS, BOARD_SLOTS, MOON_SLOT, proceduralBoardPlanet } fr
 import { usePlanetHeights } from './usePlanetHeights';
 import { boardLineOfSight } from './boardLineOfSight';
 import { serverHasHeights } from '../lib/planetHeights';
+import { peekPlacementRequest, subscribePlacementRequest, takePlacementRequest } from '../lib/placeRequest';
 
 
 const CELL = DEFAULT_HEX_CELL_SIZE;
@@ -3644,7 +3645,7 @@ function BoardScene() {
   // looking is the whole point of a pause — but every verb is withheld rather than offered and
   // refused (founder, 2026-11-29). The server refuses them too, whatever the board shows.
   /**
-   * "Place outside" on a base's card: hand the stored unit to the ordinary place-and-
+   * "Place on the board" on a base's card: hand the stored unit to the ordinary place-and-
    * confirm flow. Its `PlaceablePiece.base` already limits it to cells touching the base (rule 2),
    * which glow (`baseGlow`); nothing is written until the player confirms.
    */
@@ -3656,6 +3657,35 @@ function BoardScene() {
     if (settings.placementCollapsed) updateSettings({ placementCollapsed: false });
     setActionStatus({ tone: 'notice', message: 'Click a glowing cell next to the base, then confirm in the placement panel.' });
   };
+
+  // "Place on the board" from the Military page (src/lib/placeRequest.ts): the dashboard switched
+  // here; start that piece's ordinary placement. A stored piece's PlaceablePiece carries its base,
+  // so only the cells touching that base glow and accept it (rule 2) — the founder's "make sure
+  // they still only place it next to the base" — and place_piece refuses anywhere else regardless.
+  const placeStoredUnitRef = useRef(placeStoredUnit);
+  // Kept current after each render (not during it), and before the effect below reads it.
+  useEffect(() => {
+    placeStoredUnitRef.current = placeStoredUnit;
+  });
+  useEffect(() => {
+    const consume = () => {
+      const id = peekPlacementRequest();
+      if (id === null) return;
+      // Wait for this nation's pieces to arrive before deciding; an empty list on a first render
+      // is "not loaded yet", not "cannot place".
+      if (placeable.length === 0 && (units ?? []).length === 0) return;
+      takePlacementRequest();
+      if (paused) {
+        setActionStatus({ tone: 'notice', message: 'The game is paused, so nothing can be placed right now.' });
+      } else if (placeable.some((p) => p.key === `unit:${id}`)) {
+        placeStoredUnitRef.current({ global_id: id });
+      } else {
+        setActionStatus({ tone: 'error', message: 'That piece cannot be placed right now.' });
+      }
+    };
+    consume();
+    return subscribePlacementRequest(consume);
+  }, [placeable, units, paused]);
 
   const inspectorActions: InspectorAction[] = [];
   if (paused) {

@@ -5,6 +5,7 @@ import { supabase } from '../../supabaseClient';
 import { facilityName, unitName, unitTypeLabel } from '../../lib/pieceNames';
 import { RADAR_TYPE, isRiderType } from '../../lib/militaryState';
 import { canGroup, combinePartners, groupSizeOf } from '../../lib/unitGroups';
+import { requestPlacement } from '../../lib/placeRequest';
 import { RenamePieceDialog } from '../RenamePieceDialog';
 import { InfoTooltip } from '../InfoTooltip';
 import { AttachDialog } from './AttachDialog';
@@ -38,8 +39,11 @@ import {
  *   - Combine a Troops or Space Fighter with another of its type in the same base, four at most,
  *     and split a group stored here (R2-7; `combine_units` / `split_group`, through `GroupDialog`).
  *     A group shows as "Troops #3 ×4" with its pooled health.
- * Placing a piece next to its base, and detaching anything from a piece on the board — the radar
- * onto a free cell beside its base included — happen on the board, where the cells are.
+ *   - "Place on the board" (founder, 2026-12-25: a clear Place button for what is in a base): it
+ *     switches to the board and starts placing the piece there, on a cell touching the base only
+ *     (rule 2) — the board's own place-and-confirm flow (`src/lib/placeRequest.ts`).
+ * Detaching anything from a piece on the board — the radar onto a free cell beside its base
+ * included — happens on the board, where the cells are.
  *
  * This replaces the old "Dormant Units" roster, which listed every switched-off unit with a
  * Mobilize button that went through `toggle_unit`.
@@ -195,8 +199,13 @@ function BaseCard({ group, units, typeStats, isRider, busy, status, onDismiss, a
   if (base && !(Number.isInteger(base.q) && Number.isInteger(base.r))) notes.push('Not on the board yet.');
   const count = group.stored.length;
 
+  const baseOnBoard = !!base && Number.isInteger(base.q) && Number.isInteger(base.r);
   const menuFor = (u: Unit, riders: Unit[]): MenuItem[] => {
     const items: MenuItem[] = [];
+    // First, the thing most often wanted. The board limits it to cells touching the base.
+    if (baseOnBoard) {
+      items.push({ key: 'place', label: 'Place on the board', onSelect: () => requestPlacement(u.global_id) });
+    }
     if (isRider(u.unit_type)) {
       items.push({ key: 'attach', label: 'Attach', onSelect: () => actions.attach(baseId, u) });
     }

@@ -32,7 +32,7 @@ export interface BaseStoredSectionProps {
  * Activate / Deactivate any more (founder, 2026-12-25: "if its in there its deactive").
  *
  * The same rules and server calls as the Military dashboard's `BaseStorage` (whose helpers in
- * `militaryRoster.ts` this reuses): Place outside (the board's own place-and-confirm flow, limited
+ * `militaryRoster.ts` this reuses): Place on the board (the board's own place-and-confirm flow, limited
  * to cells touching the base), and Combine / Split for a Troops or Space Fighter (`GroupDialog`).
  *
  * Privacy: it reads the nation's OWN `units` rows from `useGameData()` (RLS returns no one else's),
@@ -77,10 +77,10 @@ export function BaseStoredSection({ baseId, paused, resources, canPlace, onPlace
                           <button
                             type="button"
                             style={BTN}
-                            aria-label={`Place ${label} outside the base`}
+                            aria-label={`Place ${label} on the board, next to the base`}
                             onClick={() => onPlaceOutside(u)}
                           >
-                            Place outside
+                            Place on the board
                           </button>
                         )}
                         {canCombine && (

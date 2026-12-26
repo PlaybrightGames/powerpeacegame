@@ -123,10 +123,10 @@ describe('BaseStoredSection actions', () => {
     expect(screen.queryByRole('button', { name: /Activate|Deactivate/ })).not.toBeInTheDocument();
   });
 
-  it('Place outside is offered for a dormant stored piece the board can place, and hands it to the board', async () => {
+  it('Place on the board is offered for a stored piece the board can place, and hands it to the board', async () => {
     const { onPlaceOutside } = renderSection({ canPlace: (id) => id === 3 });
-    expect(screen.queryByRole('button', { name: 'Place Tank #1 outside the base' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Place Battleship #1 outside the base' }));
+    expect(screen.queryByRole('button', { name: 'Place Tank #1 on the board, next to the base' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Place Battleship #1 on the board, next to the base' }));
     expect(onPlaceOutside).toHaveBeenCalledWith(expect.objectContaining({ global_id: 3 }));
     expect(rpc).not.toHaveBeenCalled();
   });
