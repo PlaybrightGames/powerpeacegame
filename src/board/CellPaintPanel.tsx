@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import type { TerrainType } from '../lib/terrain';
+import { DELETED_CELL, type CellTerrain } from '../lib/cellLabels';
 import type { PaintLayer } from '../lib/cellPaint';
 import { MAX_BRUSH_RADIUS } from '../lib/cellPaint';
 import {
@@ -7,6 +7,7 @@ import {
   PAINTABLE_TERRAINS,
   TERRAIN_LABEL,
   TERRAIN_SWATCH,
+  DELETED_SWATCH,
   UNCLAIMED_SWATCH,
   ownerSwatch,
   saveSummary,
@@ -41,8 +42,8 @@ export interface CellPaintPanelProps {
   artChanged: boolean;
   layer: PaintLayer;
   onLayerChange: (layer: PaintLayer) => void;
-  terrain: TerrainType;
-  onTerrainChange: (terrain: TerrainType) => void;
+  terrain: CellTerrain;
+  onTerrainChange: (terrain: CellTerrain) => void;
   owner: string | null;
   onOwnerChange: (owner: string | null) => void;
   tool: PaintTool;
@@ -163,6 +164,23 @@ export function CellPaintPanel(props: CellPaintPanelProps) {
                 </button>
               ))}
             </div>
+            {/* Founder, 2026-12-25: remove the cells that hang off a planet's edge. Saving takes any
+                piece standing on a deleted cell off the board; painting a terrain back restores it. */}
+            <button
+              type="button"
+              aria-pressed={terrain === DELETED_CELL}
+              onClick={() => props.onTerrainChange(DELETED_CELL)}
+              style={{ ...toggle(terrain === DELETED_CELL), width: '100%', marginTop: 6 }}
+            >
+              <span aria-hidden="true" style={chip(DELETED_SWATCH)} />
+              Delete cell
+            </button>
+            {terrain === DELETED_CELL && (
+              <p style={HINT}>
+                A deleted cell leaves the board: nothing can move, build or stand on it. Saving takes
+                any piece on it off the board. Paint a terrain on it to bring it back.
+              </p>
+            )}
           </fieldset>
         ) : (
           <fieldset style={FIELDSET}>

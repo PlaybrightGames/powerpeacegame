@@ -3,6 +3,7 @@ import { supabase } from './supabaseClient';
 import { coalesce } from './lib/coalesce';
 import { applyOrKeep } from './lib/applyFetch';
 import { scoreBreakdownFrom } from './lib/scoreBreakdown';
+import type { WastelandCell } from './lib/wasteland';
 import { Unit, Facility, Settlement, Shipment, gameStateData, FacilityType, UnitType, Nation, Order, Profile, CombatExchange, Notification, GameFeed, EventType, ScoreObject, Planet, Contract, ContractClause, ContractDue, ContractFulfillment, AutoTransfer, ShipmentItem, HostingCompat, MissileStrike, BoardHit } from './types';
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { boardRowsFromOwnTables, type BoardPieceRow, type WorldShipmentRow } from './board/livePieces';
@@ -132,6 +133,18 @@ interface GameContextType {
    * Empty, with a console warning, when the table is unavailable; a failed read keeps what is held.
    */
   boardHits: BoardHit[];
+  /**
+   * Every cell of nuclear wasteland, every planet's (`nuclear_wasteland`, Nuclear Warhead
+   * 2026-12-25): the ground a warhead struck, unusable for the rest of the game. The board draws it
+   * charred and keeps every route, placement and landing off it (src/lib/wasteland.ts).
+   *
+   * Board data, like `boardHits`: fetched only while a surface that shows it calls `useLiveBoard()`,
+   * and re-read on the database's `board` broadcast (a new cell announces itself). Seven rows per
+   * warhead ever landed, so the read stays tiny for the whole game.
+   *
+   * A failed read keeps what is held.
+   */
+  wastelandCells: WastelandCell[];
   /**
    * Re-read every table for the signed-in nation, now.
    *
@@ -280,6 +293,12 @@ const recentHits = () =>
     .order('created_at', { ascending: false })
     .limit(BOARD_HITS_READ);
 
+/**
+ * Every wasteland cell (see `wastelandCells` on the context type). Defined once because, like
+ * {@link recentHits}, both the full refetch and the board's narrow refetch read it.
+ */
+const wastelandRead = () => supabase.from('nuclear_wasteland').select('planet_id, q, r');
+
 function applyFeedPage(
   page: GameFeed[],
   setRows: React.Dispatch<React.SetStateAction<GameFeed[]>>,
@@ -369,6 +388,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
   const [worldShipments, setWorldShipments] = useState<WorldShipmentRow[]>([]);
   const [missileStrikes, setMissileStrikes] = useState<MissileStrike[]>([]);
   const [boardHits, setBoardHits] = useState<BoardHit[]>([]);
+  const [wastelandCells, setWastelandCells] = useState<WastelandCell[]>([]);
 
   /**
    * HOW MANY SURFACES ARE CURRENTLY SHOWING the feed, and the board.
@@ -477,7 +497,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     // adding an .eq() here would duplicate the rule in a second place and let the two
     // drift apart. See migration 20260817190000_rls_realtime_spatial_contract_tables.sql.
     const [u, f, g, set, ship, n, ord, comb, notifs, feed, adminFeedResult, breakdownResult, nationScores,
-           plan, con, clauses, dues, fulfills, autos, shipItems, board, world, strikes, hits] = await Promise.all([
+           plan, con, clauses, dues, fulfills, autos, shipItems, board, world, strikes, hits, waste] = await Promise.all([
       supabase.from('units').select('*').eq('nation_id', id),
       supabase.from('facilities').select('*').eq('owner_nation', id),
       supabase.from('game_state').select('*').maybeSingle(),
@@ -512,6 +532,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
       wantBoard ? flyingStrikes() : null,
       // Every nation's recently hit cells, for the red flash — see `boardHits` on the context type.
       wantBoard ? recentHits() : null,
+      // Every nation's nuclear wasteland — see `wastelandCells` on the context type.
+      wantBoard ? wastelandRead() : null,
     ]);
 
     // Shared with the feed slice — see src/lib/scoreBreakdown.ts.
@@ -589,6 +611,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     // `null` = not asked for (nothing is showing the board): leave what is held alone.
     if (strikes) applyOrKeep('missile_strikes', strikes, [] as MissileStrike[], setMissileStrikes);
     if (hits) applyOrKeep('board_hits', hits, [] as BoardHit[], setBoardHits);
+    if (waste) applyOrKeep('nuclear_wasteland', waste, [] as WastelandCell[], setWastelandCells);
   };
   
   /**
@@ -659,11 +682,12 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
    * piece. A failed read keeps what the board already has rather than blanking it.
    */
   const fetchBoard = useCallback(async () => {
-    const [board, world, strikes, hits] = await Promise.all([
+    const [board, world, strikes, hits, waste] = await Promise.all([
       supabase.from('board_pieces').select('*'),
       supabase.from('world_shipments').select('*'),
       flyingStrikes(),
       recentHits(),
+      wastelandRead(),
     ]);
     if (!board.error) setBoardPieces((board.data as BoardPieceRow[]) || []);
     if (!world.error) {
@@ -673,6 +697,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     }
     applyOrKeep('missile_strikes', strikes, [] as MissileStrike[], setMissileStrikes);
     applyOrKeep('board_hits', hits, [] as BoardHit[], setBoardHits);
+    applyOrKeep('nuclear_wasteland', waste, [] as WastelandCell[], setWastelandCells);
   }, []);
 
   /**
@@ -917,7 +942,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         orders, combat, notifications, gameFeed, adminFeed, feedHasMore, adminFeedHasMore,
         feedLoadingMore, loadMoreFeed, eventTypes, scoreBreakdown, nationScores, nation,
         nationId, profile, gameState, loading, refresh, boardPieces, worldShipments, missileStrikes, boardHits,
-        planets, contracts, contractClauses, contractDues, contractFulfillments, autoTransfers,
+        wastelandCells, planets, contracts, contractClauses, contractDues, contractFulfillments, autoTransfers,
         shipmentItems, registerFeedDemand, registerBoardDemand
     }}>
       {children}
@@ -936,7 +961,7 @@ export const useLiveFeed = () => {
   useEffect(() => registerFeedDemand(), [registerFeedDemand]);
 };
 
-/** The same, for a surface displaying `boardPieces` / `worldShipments` / `missileStrikes` / `boardHits`. */
+/** The same, for a surface displaying `boardPieces` / `worldShipments` / `missileStrikes` / `boardHits` / `wastelandCells`. */
 export const useLiveBoard = () => {
   const { registerBoardDemand } = useGameData();
   useEffect(() => registerBoardDemand(), [registerBoardDemand]);

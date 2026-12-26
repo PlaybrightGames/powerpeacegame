@@ -10,13 +10,13 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PlanetMap } from '../lib/mapData';
-import type { TerrainType } from '../lib/terrain';
 import {
   changedCells,
   exportLabelFile,
   parseLabelFile,
   seedLabels,
   terrainFingerprint,
+  type CellTerrain,
   type LabelSet,
 } from '../lib/cellLabels';
 import {
@@ -86,7 +86,7 @@ export function useCellPainting(
   const [painting, setPainting] = useState(false);
   const [activeSlot, setActiveSlot] = useState<number | null>(null);
   const [layer, setLayer] = useState<PaintLayer>('terrain');
-  const [terrain, setTerrain] = useState<TerrainType>('ocean');
+  const [terrain, setTerrain] = useState<CellTerrain>('ocean');
   const [owner, setOwner] = useState<string | null>(null);
   const [tool, setTool] = useState<PaintTool>('brush');
   const [radius, setRadius] = useState(0);

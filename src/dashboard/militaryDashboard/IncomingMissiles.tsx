@@ -82,7 +82,7 @@ function IncomingMissilesLive({ coverage }: { coverage: RadarCoverage }) {
               {row.yoursThere.length > 0 && (
                 <div style={s.danger}>Your pieces there: {row.yoursThere.join(', ')}</div>
               )}
-              <div style={s.line}>{shootDownNote(row.interceptable)}</div>
+              <div style={s.line}>{shootDownNote(row.interceptable, row.missile)}</div>
             </li>
           ))}
         </ul>

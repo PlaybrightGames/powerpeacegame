@@ -22,9 +22,14 @@ const COMPAT: HostingCompat[] = [
   { rider_type: 'ICBM', host_type: 'Bomber', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
   { rider_type: 'Cruise Missile', host_type: 'Command Ship', relationship: 'attachment', max_count: 2, exclusive_group: 'missile' },
   { rider_type: 'Cruise Missile', host_type: 'Convoy', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
+  // The Nuclear Warhead rides the ICBM's four hosts (20261226045038).
+  { rider_type: 'Nuclear Warhead', host_type: 'Launcher', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
+  { rider_type: 'Nuclear Warhead', host_type: 'Battleship', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
+  { rider_type: 'Nuclear Warhead', host_type: 'Missile Satellite', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
+  { rider_type: 'Nuclear Warhead', host_type: 'Bomber', relationship: 'attachment', max_count: 1, exclusive_group: 'missile' },
 ];
 
-// The live unit classes (prod, 2026-12-15); Nuclear Warhead tabled per default D10.
+// The live unit classes (prod, 2026-12-15); the Nuclear Warhead joined the game 2026-12-25.
 const UNIT_TYPES = [
   { unit_type: 'Battleship', class: 'Navy', is_available: true },
   { unit_type: 'Bomber', class: 'Bomber', is_available: true },
@@ -34,7 +39,7 @@ const UNIT_TYPES = [
   { unit_type: 'Cruise Missile', class: 'Projectile', is_available: true },
   { unit_type: 'ICBM', class: 'Projectile', is_available: true },
   { unit_type: 'Defense Radar', class: 'Projectile', is_available: true },
-  { unit_type: 'Nuclear Warhead', class: 'Projectile', is_available: false },
+  { unit_type: 'Nuclear Warhead', class: 'Projectile', is_available: true },
   { unit_type: 'Truck', class: 'Trade', is_available: true },
 ];
 const FACILITY_TYPES = [
@@ -133,7 +138,8 @@ describe('comboChoices — what the host is offered', () => {
         entry('Bomber + nothing', 'Bomber', []), // malformed
         entry('Bomber + ICBM', 'Bomber', [{ type: 'ICBM', count: 1 }]),
       ),
-      UNIT_TYPES,
+      // The warhead is in the game since 2026-12-25; tabled HERE, to show a tabled rider is hidden.
+      UNIT_TYPES.map((u) => (u.unit_type === 'Nuclear Warhead' ? { ...u, is_available: false } : u)),
       FACILITY_TYPES,
       COMPAT,
     );

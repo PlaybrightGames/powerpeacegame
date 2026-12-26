@@ -19,7 +19,7 @@ import { axialNeighbors, type Axial } from './hex';
 import { canEnter, stepCost } from './cost';
 import { edgeCrossesWater } from './waterEdges';
 import { bridgeStep, onBridgeDeck, type BridgeIndex } from './bridges';
-import type { Domain } from './terrain';
+import { isFlying, type Domain } from './terrain';
 import type { MapTile, PlanetMap } from './mapData';
 import type { MovementTuning } from './tuning';
 
@@ -148,6 +148,8 @@ function edgeCost(
   tuning: MovementTuning,
   flightLayer: number,
 ): number {
+  // Nuclear wasteland: only a flyer passes over it (founder, 2026-12-25).
+  if (b.wasteland && !isFlying(domain)) return Infinity;
   return stepCost(
     costLayer(a, domain, flightLayer),
     costLayer(b, domain, flightLayer),
@@ -187,6 +189,7 @@ function canStand(
 ): boolean {
   const tile = map.tileAt(q, r);
   if (!tile) return false;
+  if (tile.wasteland && !isFlying(domain)) return false;
   if (canEnter(domain, tile.type, tuning)) return true;
   return domain === 'surface' && bridges !== undefined && onBridgeDeck(bridges, q, r);
 }

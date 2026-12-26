@@ -12,7 +12,7 @@ import {
   startHistory,
   undo,
 } from './cellPaint';
-import { labelKey, seedLabels, terrainFingerprint, type LabelSet } from './cellLabels';
+import { DELETED_CELL, labelKey, seedLabels, terrainFingerprint, type LabelSet } from './cellLabels';
 import { loadPlanetMap } from './mapData';
 import { hexesInRange } from './hex';
 
@@ -140,6 +140,23 @@ describe('resetLayer', () => {
     set = paintCells(set, [{ q: 0, r: 0 }], { layer: 'owner', owner: 'A' });
     const reset = resetLayer(set, art, 'terrain');
     expect(at(reset, 0, 0)).toEqual({ q: 0, r: 0, terrain: 'plain', owner: 'A' });
+  });
+
+  it('keeps deleted cells deleted — "start the water over" does not put them back', () => {
+    const art = disc(1);
+    let set = paintCells(art, [{ q: 1, r: 0 }], { layer: 'terrain', terrain: DELETED_CELL });
+    set = paintCells(set, [{ q: 0, r: 0 }], { layer: 'terrain', terrain: 'ocean' });
+    const reset = resetLayer(set, art, 'terrain');
+    expect(at(reset, 1, 0).terrain).toBe(DELETED_CELL);
+    expect(at(reset, 0, 0).terrain).toBe('plain');
+  });
+
+  it('a deleted cell comes back by painting a terrain on it, and undo restores it too', () => {
+    const art = disc(1);
+    const deleted = paintCells(art, [{ q: 1, r: 0 }], { layer: 'terrain', terrain: DELETED_CELL });
+    expect(at(paintCells(deleted, [{ q: 1, r: 0 }], { layer: 'terrain', terrain: 'hill' }), 1, 0).terrain).toBe('hill');
+    const h = undo(record(startHistory(art), deleted));
+    expect(at(h.present, 1, 0).terrain).toBe('plain');
   });
 
   it('clears every owner without touching terrain', () => {

@@ -11,16 +11,15 @@
  *   - {@link History}: undo / redo, because a fill on the wrong cell can repaint half a planet.
  */
 import { axialNeighbors, hexesInRange, type Axial } from './hex';
-import { labelKey, seedLabels, type CellLabel, type LabelSet } from './cellLabels';
+import { DELETED_CELL, labelKey, seedLabels, type CellLabel, type CellTerrain, type LabelSet } from './cellLabels';
 import type { PlanetMap } from './mapData';
-import type { TerrainType } from './terrain';
 
 /** Which half of a label a brush paints. */
 export type PaintLayer = 'terrain' | 'owner';
 
 /** What one stroke writes. An owner brush with `owner: null` makes land unclaimed. */
 export type Brush =
-  | { layer: 'terrain'; terrain: TerrainType }
+  | { layer: 'terrain'; terrain: CellTerrain }
   | { layer: 'owner'; owner: string | null };
 
 /** Largest brush the tool offers (a disc this many cells out from the click). */
@@ -137,6 +136,9 @@ export function resetLayer(set: LabelSet, fromArt: LabelSet, layer: PaintLayer):
   let changed = false;
   for (const [key, cell] of set.cells) {
     if (layer === 'terrain') {
+      // A deleted cell stays deleted: removing a cell from the board is its own decision, and
+      // "start the water over" should not quietly put the cells hanging off the edge back.
+      if (cell.terrain === DELETED_CELL) continue;
       const art = fromArt.cells.get(key);
       if (art && art.terrain !== cell.terrain) {
         cells.set(key, { ...cell, terrain: art.terrain });

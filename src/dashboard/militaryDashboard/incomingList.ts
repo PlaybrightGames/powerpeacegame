@@ -18,13 +18,15 @@ import { axialDistance } from '../../lib/hex';
 import { isParked, unitState } from '../../lib/militaryState';
 import { facilityNameWithType, unitNameWithType } from '../../lib/pieceNames';
 import { effectiveLevel, levelCellPhrase, type AttackLevel } from '../../lib/attackLevels';
+import { withCapitalArticle } from '../../lib/lineOfSight';
+import { leavesWasteland } from '../../lib/wasteland';
 
 type PlanetLike = Pick<Planet, 'planet_id' | 'name'>;
 
 /** One incoming missile, in words. */
 export interface IncomingRow {
   id: number;
-  /** "Cruise Missile" / "ICBM". */
+  /** "Cruise Missile" / "ICBM" / "Nuclear Warhead". */
   missile: string;
   /** "Nation B". */
   from: string;
@@ -72,14 +74,20 @@ function heldInAir(u: Pick<Unit, 'route' | 'departed_interval' | 'arrives_interv
 }
 
 /** What it does when it lands (rules 8 and 9). */
-export function strikeEffect(strike: Pick<MissileStrike, 'damage' | 'splash_damage' | 'splash_radius'>): string {
+export function strikeEffect(
+  strike: Pick<MissileStrike, 'damage' | 'splash_damage' | 'splash_radius'> &
+    Partial<Pick<MissileStrike, 'missile_type' | 'planet_id' | 'level'>>,
+): string {
   const damage = Number(strike.damage ?? 0);
   const splash = Number(strike.splash_damage ?? 0);
   const radius = Number(strike.splash_radius ?? 0);
   const main = `${Number.isFinite(damage) ? damage : 0} damage`;
-  if (!(splash > 0) || !(radius > 0)) return main;
+  // A Nuclear Warhead on a planet's ground leaves it unusable for good — the one thing worth knowing
+  // before it lands (2026-12-25).
+  const waste = leavesWasteland(strike) ? '; that ground becomes nuclear wasteland for the rest of the game' : '';
+  if (!(splash > 0) || !(radius > 0)) return main + waste;
   const around = radius === 1 ? 'the cells touching it' : `the cells within ${radius} of it`;
-  return `${main} on the cell, ${splash} to each piece in ${around}`;
+  return `${main} on the cell, ${splash} to each piece in ${around}${waste}`;
 }
 
 /** The nation's own rows, for "your pieces there". */
@@ -169,10 +177,10 @@ export function incomingRows(
  * interceptor's host's attacks for the interval — "any combat even if 'defensive' still counts as
  * attack". Firing it is done on the board, where the interceptors and their reach are drawn.
  */
-export function shootDownNote(interceptable: boolean): string {
+export function shootDownNote(interceptable: boolean, missile = 'ICBM'): string {
   return interceptable
     ? 'Can be shot down by one of your Cruise Missiles in range; it uses one of its host’s attacks this interval. Use Incoming missiles on the board.'
-    : 'An ICBM cannot be shot down.';
+    : `${withCapitalArticle(missile)} cannot be shot down.`;
 }
 
 /** True when the nation's radar watches anything at all. */

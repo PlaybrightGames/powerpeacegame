@@ -148,6 +148,17 @@
       "team_color_note": "the whole model (100% of texels)"
     },
     {
+      "key": "Nuclear Warhead",
+      "display_name": "Nuclear Warhead",
+      "kind": "air",
+      "asset_ref": "pieces/icbm",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "the whole model (100% of texels)",
+      "note": "Uses the ICBM's art (founder, 2026-12-25): no art of its own. Keep asset_ref and added in step with the ICBM entry."
+    },
+    {
       "key": "Troops",
       "display_name": "Troops",
       "kind": "surface",
@@ -701,6 +712,23 @@
       "team_color_note": "most of the model (80.60% of texels)"
     },
     {
+      "key": "Battleship + Nuclear Warhead",
+      "display_name": "Battleship + Nuclear Warhead",
+      "host": "Battleship",
+      "riders": [
+        {
+          "type": "Nuclear Warhead",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/battleship_icbm",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (80.60% of texels)",
+      "note": "Uses the Battleship + ICBM art (founder, 2026-12-25). Keep asset_ref and added in step with it."
+    },
+    {
       "key": "Launcher + 1 Cruise Missile",
       "display_name": "Launcher + 1 Cruise Missile",
       "host": "Launcher",
@@ -749,6 +777,23 @@
       "team_color_note": "almost the whole model (92.95% of texels)"
     },
     {
+      "key": "Launcher + Nuclear Warhead",
+      "display_name": "Launcher + Nuclear Warhead",
+      "host": "Launcher",
+      "riders": [
+        {
+          "type": "Nuclear Warhead",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/launcher_icbm",
+      "added": "2026-12-11",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (92.95% of texels)",
+      "note": "Uses the Launcher + ICBM art (founder, 2026-12-25). Keep asset_ref and added in step with it."
+    },
+    {
       "key": "Missile Satellite + ICBM",
       "display_name": "Missile Satellite + ICBM",
       "host": "Missile Satellite",
@@ -763,6 +808,23 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "most of the model (93.15% of texels)"
+    },
+    {
+      "key": "Missile Satellite + Nuclear Warhead",
+      "display_name": "Missile Satellite + Nuclear Warhead",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Nuclear Warhead",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_icbm",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (93.15% of texels)",
+      "note": "Uses the Missile Satellite + ICBM art (founder, 2026-12-25). Keep asset_ref and added in step with it."
     },
     {
       "key": "Missile Satellite + Defense Radar + 1 Cruise Missile",
@@ -823,6 +885,27 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "most of the model (65.08% of texels)"
+    },
+    {
+      "key": "Missile Satellite + Defense Radar + Nuclear Warhead",
+      "display_name": "Missile Satellite + Defense Radar + Nuclear Warhead",
+      "host": "Missile Satellite",
+      "riders": [
+        {
+          "type": "Defense Radar",
+          "count": 1
+        },
+        {
+          "type": "Nuclear Warhead",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/missile_satellite_radar_icbm",
+      "added": "2026-12-12",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "most of the model (65.08% of texels)",
+      "note": "Uses the Missile Satellite + Defense Radar + ICBM art (founder, 2026-12-25). Keep asset_ref and added in step with it."
     },
     {
       "key": "Military Base + Defense Radar",
@@ -1003,6 +1086,23 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "almost the whole model (94.06% of texels)"
+    },
+    {
+      "key": "Bomber + Nuclear Warhead",
+      "display_name": "Bomber + Nuclear Warhead",
+      "host": "Bomber",
+      "riders": [
+        {
+          "type": "Nuclear Warhead",
+          "count": 1
+        }
+      ],
+      "asset_ref": "pieces/bomber_icbm",
+      "added": "2026-12-15",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model (94.06% of texels)",
+      "note": "Uses the Bomber + ICBM art (founder, 2026-12-25). Keep asset_ref and added in step with it."
     }
   ]
 }

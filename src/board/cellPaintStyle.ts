@@ -6,7 +6,7 @@
  * of ground the art shows. Owner colours are the nations' own: the host's choice, else the default.
  */
 import type { TerrainType } from '../lib/terrain';
-import { PLANET_TERRAINS } from '../lib/cellLabels';
+import { DELETED_CELL, PLANET_TERRAINS, type CellTerrain } from '../lib/cellLabels';
 import { nationColors } from '../styleConstants';
 
 export const TERRAIN_SWATCH: Record<TerrainType, string> = {
@@ -20,6 +20,17 @@ export const TERRAIN_SWATCH: Record<TerrainType, string> = {
   swamp: '#576b47',
   space: '#080d14',
 };
+
+/**
+ * A deleted cell on the painting overlay: a strong red, so the host can see what they removed and
+ * paint it back. Players never see it — the cell is simply not on their board.
+ */
+export const DELETED_SWATCH = '#c0262d';
+
+/** The overlay colour for any terrain label, deleted included. */
+export function cellSwatch(terrain: CellTerrain): string {
+  return terrain === DELETED_CELL ? DELETED_SWATCH : TERRAIN_SWATCH[terrain];
+}
 
 export const TERRAIN_LABEL: Record<TerrainType, string> = {
   ocean: 'Water',

@@ -69,7 +69,7 @@ import type { BoardPieceRow } from './livePieces';
 import { adjacentStructure } from './shipmentRouting';
 import { attachedRiders, facilityName, unitName, type BoardSpot } from './militaryBoard';
 import { groupSizeOf, groupSuffix, readyDamage, readyDamageText, readyLabel } from '../lib/unitGroups';
-import { losApplies } from '../lib/lineOfSight';
+import { losApplies, withCapitalArticle } from '../lib/lineOfSight';
 import { AIR_COST_NOTE, effectiveLevel, gunLevelCost, levelCellPhrase, unitLevel, type AttackLevel } from '../lib/attackLevels';
 
 // ── What the server is asked ────────────────────────────────────────────────────────────────────
@@ -1027,7 +1027,8 @@ export function incomingView(
       };
     });
     let none: string | null = null;
-    if (!interceptable) none = 'An ICBM cannot be shot down — it always hits.';
+    // Named by its type: an ICBM and a Nuclear Warhead alike always hit (D14; 2026-12-25).
+    if (!interceptable) none = `${withCapitalArticle(strike.missile_type)} cannot be shot down — it always hits.`;
     else if (interceptors.length === 0) {
       none = 'You have no Cruise Missile attached to a host on the board to shoot it down with.';
     }

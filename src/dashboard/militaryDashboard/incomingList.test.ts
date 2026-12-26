@@ -233,4 +233,26 @@ describe('shootDownNote', () => {
   it('an ICBM: never', () => {
     expect(shootDownNote(false)).toBe('An ICBM cannot be shot down.');
   });
+
+  it('a Nuclear Warhead: never, and named as what it is (2026-12-25)', () => {
+    expect(shootDownNote(false, 'Nuclear Warhead')).toBe('A Nuclear Warhead cannot be shot down.');
+  });
+});
+
+// Founder, 2026-12-25: a Nuclear Warhead's 7 cells each take 99999, and aimed at a planet's ground
+// they become nuclear wasteland for the rest of the game — the one thing worth knowing before it lands.
+describe('strikeEffect — a Nuclear Warhead', () => {
+  const warhead = { damage: 99999, splash_damage: 99999, splash_radius: 1, missile_type: 'Nuclear Warhead' };
+
+  it('on a planet\'s ground: its blast, and the wasteland it leaves', () => {
+    expect(strikeEffect({ ...warhead, planet_id: 'p1', level: 'ground' })).toBe(
+      '99999 damage on the cell, 99999 to each piece in the cells touching it; that ground becomes nuclear wasteland for the rest of the game',
+    );
+  });
+
+  it('at the air, or in open space: its blast, and no wasteland', () => {
+    const blastOnly = '99999 damage on the cell, 99999 to each piece in the cells touching it';
+    expect(strikeEffect({ ...warhead, planet_id: 'p1', level: 'air' })).toBe(blastOnly);
+    expect(strikeEffect({ ...warhead, planet_id: null, level: 'ground' })).toBe(blastOnly);
+  });
 });

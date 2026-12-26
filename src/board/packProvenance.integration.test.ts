@@ -126,9 +126,12 @@ describe('loadouts', () => {
    */
   const AWAITING_ART = new Set<string>([]);
 
-  it('ships the twenty-one the artist drew', () => {
-    // 18 by 2026-12-13, + the three Bomber combinations of 2026-12-15.
-    expect(loadouts).toHaveLength(21);
+  it('ships the twenty-one the artist drew, and the five Nuclear Warhead combinations drawn with them', () => {
+    // 18 by 2026-12-13, + the three Bomber combinations of 2026-12-15, + 2026-12-25: the warhead uses
+    // each ICBM combination's art (same file), so it adds entries and no art.
+    expect(loadouts).toHaveLength(26);
+    const files = new Set(loadouts.map((e) => e.asset_ref));
+    expect(files.size).toBe(21);
   });
 
   it('keeps the owed-art list honest — a key here must really have no art', () => {

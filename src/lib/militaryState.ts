@@ -34,7 +34,7 @@ export const LAUNCHER_TYPE = 'Launcher';
 /** The rider that may attach to the very base it is stored in (rule 2). */
 export const RADAR_TYPE = 'Defense Radar';
 /** What rule 2's launcher clause means by "missiles" (default D3). */
-export const LAUNCHER_RIDER_TYPES: readonly string[] = ['Cruise Missile', 'ICBM'];
+export const LAUNCHER_RIDER_TYPES: readonly string[] = ['Cruise Missile', 'ICBM', 'Nuclear Warhead'];
 /** Unit classes that are NOT military — they cannot be stored in a base (default D8). */
 export const NON_MILITARY_CLASSES: readonly string[] = ['Trade', 'Labor'];
 

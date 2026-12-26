@@ -330,8 +330,9 @@ function freeCellsAround(ctx: MilitaryContext, planetId: string, center: Axial, 
   return closestFreeCells(center, occupiedCellsOn(ctx.boardRows, planetId, nowOf(ctx)), waterTiles(map), map.tiles, maxDistance);
 }
 
-/** Every tile a piece cannot rest on: water (painted or not) and the void between planets. */
-const waterTiles = (map: PlanetMap): Axial[] => map.tiles.filter((t) => isWater(t.type) || t.type === 'space');
+/** Every tile a piece cannot rest on: water (painted or not), the void between planets, and nuclear wasteland. */
+const waterTiles = (map: PlanetMap): Axial[] =>
+  map.tiles.filter((t) => isWater(t.type) || t.type === 'space' || t.wasteland);
 
 /** Cells as options, numbered in a stable order and named by what stands beside them. */
 function cellOptions(
@@ -743,7 +744,7 @@ function splitCellsOnPlanet(ctx: MilitaryContext, planetId: string, center: Axia
   return axialNeighbors(center)
     .filter((c) => {
       const tile = map.tileAt(c.q, c.r);
-      if (!tile || isWater(tile.type) || tile.type === 'space') return false;
+      if (!tile || isWater(tile.type) || tile.type === 'space' || tile.wasteland) return false;
       const id = `${c.q},${c.r}`;
       return !painted.has(id) && !structures.has(id);
     })

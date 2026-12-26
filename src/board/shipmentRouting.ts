@@ -26,6 +26,7 @@ import { routeOptions } from '../lib/routeOptions';
 import { axialDistance, axialLine, axialNeighbors } from '../lib/hex';
 import { isWater } from '../lib/terrain';
 import { canRest } from '../lib/cost';
+import { WASTELAND_REFUSAL } from '../lib/wasteland';
 import { planetForSlot, type PlacementStatus } from './placementModel';
 import type { BoardPieceRow, RouteStep, WorldShipmentRow } from './livePieces';
 import type { Stock } from '../lib/inventory';
@@ -708,6 +709,8 @@ function restRefusal(
   bridges: BridgeIndex = NO_BRIDGES,
 ): string | null {
   const tile = map?.tileAt(q, r);
+  // Nuclear wasteland: nothing stops there — not a truck, not a boat, not a flyer (founder, 2026-12-25).
+  if (tile?.wasteland) return WASTELAND_REFUSAL;
   if (!tile || canRest(domain, tile.type, tuning)) return null;
   // A truck may stop on a finished bridge's deck, whatever lies beneath it.
   if (domain === 'surface' && onBridgeDeck(bridges, q, r)) return null;

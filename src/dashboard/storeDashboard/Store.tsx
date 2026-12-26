@@ -146,7 +146,7 @@ export function FactoryStore() {
     return source.filter(item => {
       const meetLevel = item.factory_lvl <= activeFactoryType.mfg_level;
       // Units too, since the founder's military rules (2026-12-15): a tabled type
-      // (`is_available = false`, e.g. the Nuclear Warhead) is not in this game, and a type that is
+      // (`is_available = false`; the Nuclear Warhead was, until 2026-12-25) is not in this game, and a type that is
       // not for sale (`is_purchasable = false`: the Worker) is never offered. A missing flag means
       // it is on sale. Troops are an ordinary build again (founder, 2026-12-17).
       const canBePurchased = item.is_purchasable !== false && !isTabled(item);

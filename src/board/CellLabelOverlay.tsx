@@ -14,7 +14,7 @@ import type { PaintLayer } from '../lib/cellPaint';
 import { axialToWorld } from '../lib/hex';
 import { planetLayout } from '../lib/planetPresets';
 import type { GeneratedPlanet } from '../lib/generatePlanet';
-import { TERRAIN_SWATCH, ownerSwatch } from './cellPaintStyle';
+import { cellSwatch, ownerSwatch } from './cellPaintStyle';
 
 export interface CellLabelOverlayProps {
   labels: LabelSet;
@@ -51,7 +51,7 @@ export function CellLabelOverlay({ labels, layer, chosenColors, planet, cellSize
       const w = axialToWorld(cell, layout);
       pos.set(w.x, planet.field.get(cell.q, cell.r) + LIFT, w.z);
       mesh.setMatrixAt(i, m.compose(pos, LAY_FLAT, scale));
-      color.set(layer === 'terrain' ? TERRAIN_SWATCH[cell.terrain] : ownerSwatch(cell.owner, chosenColors));
+      color.set(layer === 'terrain' ? cellSwatch(cell.terrain) : ownerSwatch(cell.owner, chosenColors));
       mesh.setColorAt(i, color);
     });
     mesh.count = cells.length;

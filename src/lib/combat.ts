@@ -27,10 +27,16 @@ export const CRUISE_MISSILE_TYPE = 'Cruise Missile';
  * never shot down and never shoots one down (founder, 2026-12-16).
  */
 export const ICBM_TYPE = 'ICBM';
+/**
+ * The ICBM's bigger sibling (founder, 2026-12-25): the ICBM's art, hosts and rules, never shot down,
+ * but every cell of its blast takes 99999 — and, aimed at a planet's ground, those cells become
+ * nuclear wasteland for the rest of the game (src/lib/wasteland.ts).
+ */
+export const NUCLEAR_WARHEAD_TYPE = 'Nuclear Warhead';
 /** The host whose radar watches everywhere, open space included (rule 7). */
 export const MISSILE_SATELLITE_TYPE = 'Missile Satellite';
 /** The riders that are launched rather than used in place. */
-export const MISSILE_TYPES: readonly string[] = [CRUISE_MISSILE_TYPE, ICBM_TYPE];
+export const MISSILE_TYPES: readonly string[] = [CRUISE_MISSILE_TYPE, ICBM_TYPE, NUCLEAR_WARHEAD_TYPE];
 /**
  * The missiles that can shoot an incoming one down: Cruise Missiles only — "only cruise missiles can
  * shoot down other cruise missiles. ICBM cannot shoot down or be shot down." (founder, 2026-12-16;

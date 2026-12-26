@@ -58,6 +58,8 @@ import { planetCenter, planetLocalToWorld, planetPointToWorld, worldToPlanetLoca
 import { PLANET_WORLD_RADIUS, DEFAULT_HEX_CELL_SIZE, planetLayout } from '../lib/planetPresets';
 import { type GeneratedPlanet } from '../lib/generatePlanet';
 import { axialDistance, axialToWorld, worldToAxial, type Axial } from '../lib/hex';
+import { WastelandOverlay } from './WastelandOverlay';
+import { wastelandOn, withWasteland } from '../lib/wasteland';
 import { buildTravelGrid } from '../lib/travelGrid';
 import { flightCost, stepPosition, type RoutePlanet } from '../lib/crossFrame';
 import { isFlying, isWater, type Domain } from '../lib/terrain';
@@ -79,7 +81,7 @@ import { PlacementBar, type BoardMode } from './PlacementBar';
 import { CellPaintPanel } from './CellPaintPanel';
 import { CellLabelOverlay } from './CellLabelOverlay';
 import { useCellPainting, type SlotInfo } from './useCellPainting';
-import { withLabels, labelKey, ownedCellsOnly, type LabelSet } from '../lib/cellLabels';
+import { DELETED_CELL, withLabels, labelKey, ownedCellsOnly, type LabelSet } from '../lib/cellLabels';
 import LinkLineLayer, { LinkHintOverlay } from './LinkLineLayer';
 import { canLink, hasLinkPartner, tradeLinkFrom, type LinkPiece } from '../lib/linking';
 import { activeBuildRights } from '../lib/placement';
@@ -804,6 +806,14 @@ interface TileInteract {
   /** The host's painted labels, drawn over the planet while painting. Null otherwise. */
   paintOverlay?: { labels: LabelSet; layer: PaintLayer; colors: Readonly<Record<string, string>> } | null;
   /**
+   * The map a click must land on, when it is not `map`. While the host paints, a cell painted
+   * "deleted" is gone from `map` (the rules read the draft), but must still take a click so it can
+   * be painted back — so painting passes the whole planet here.
+   */
+  clickMap?: PlanetMap;
+  /** Nuclear wasteland on this planet, drawn charred and draped on the ground (Nuclear Warhead, 2026-12-25). */
+  wasteland?: readonly Axial[];
+  /**
    * The stored trading links on THIS planet. Drawn as a line between the joined cells — the whole UI
    * for linking lives on the board, not on the piece cards (founder, 2026-12-14).
    */
@@ -873,6 +883,8 @@ function Tile({
   routePreviewCruise,
   gameNow,
   paintOverlay,
+  clickMap,
+  wasteland,
   hitGhosts,
 }: ClockProps & { tile: PlanetTile; position: [number, number, number] } & TileInteract) {
   const groupRef = useRef<Group>(null);
@@ -989,6 +1001,7 @@ function Tile({
   // cross the token more than once, so only its NEAREST hit counts; a hit just off the disc is not
   // stopped, and falls through to open space (somewhere to park) — never to the token's far side.
   const lastClick = useRef<Event | null>(null);
+  const surfaceRef = useRef<Group>(null);
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     if (lastClick.current === e.nativeEvent) return;
     lastClick.current = e.nativeEvent;
@@ -996,7 +1009,7 @@ function Tile({
     if (!g) return;
     const local = g.worldToLocal(new Vector3().copy(e.point));
     const hex = worldToAxial({ x: local.x, z: local.z }, planetLayout(CELL));
-    if (!map.tileAt(hex.q, hex.r)) return; // off the disc
+    if (!(clickMap ?? map).tileAt(hex.q, hex.r)) return; // off the disc
     e.stopPropagation();
     onCellClick(tile.slot, hex.q, hex.r, e.nativeEvent.detail || 1);
   };
@@ -1009,10 +1022,16 @@ function Tile({
             No level-of-detail swap: after coplanar merging the art is light enough to draw
             always, and swapping between voxel art and a smooth mesh looked like two different
             planets popping back and forth. */}
-        {artRef ? (
-          <ArtPlanet assetRef={artRef} manifest={manifest} worldRadius={PLANET_R} sink={artSink} />
-        ) : (
-          <BiomePlanet planet={planet} seed={tile.slot + 1} profile={profile} worldRadius={PLANET_R} />
+        {/* Only the planet's drawing, so overlays that drape onto the ground land on it, not on pieces. */}
+        <group ref={surfaceRef}>
+          {artRef ? (
+            <ArtPlanet assetRef={artRef} manifest={manifest} worldRadius={PLANET_R} sink={artSink} />
+          ) : (
+            <BiomePlanet planet={planet} seed={tile.slot + 1} profile={profile} worldRadius={PLANET_R} />
+          )}
+        </group>
+        {wasteland && wasteland.length > 0 && (
+          <WastelandOverlay cells={wasteland} surface={surfaceRef} cellSize={CELL} />
         )}
         {/* The LIVE layer: real DB rows at their stored cells. Cells outside this
             planet's generated disc are skipped rather than drawn floating in space. */}
@@ -1445,6 +1464,8 @@ function BoardScene() {
     missileStrikes,
     // Every nation's cells just hit (rule 12, R2-9) — each flashes red for a few seconds.
     boardHits,
+    // Every nation's nuclear wasteland (Nuclear Warhead, 2026-12-25) — drawn charred, and kept off.
+    wastelandCells,
     // What the board lets you PLACE: your own nation's rows, and only those. The two are
     // deliberately different reads — you can see everybody's pieces and move none but your own.
     units,
@@ -1608,9 +1629,15 @@ function BoardScene() {
     },
     [labelsFor],
   );
+  // Nuclear wasteland per slot (Nuclear Warhead, 2026-12-25): drawn charred on its planet, and
+  // flagged on the rules map below so no route, placement or landing is offered there.
+  const wastelandBySlot = useMemo(
+    () => computedMaps.map((_, slot) => wastelandOn(wastelandCells ?? [], planetForSlot(dbPlanets, slot)?.planet_id)),
+    [computedMaps, wastelandCells, dbPlanets],
+  );
   const maps = useMemo(
-    () => computedMaps.map((m, slot) => withLabels(m, labelsFor(slot))),
-    [computedMaps, labelsFor],
+    () => computedMaps.map((m, slot) => withWasteland(withLabels(m, labelsFor(slot)), wastelandBySlot[slot] ?? [])),
+    [computedMaps, labelsFor, wastelandBySlot],
   );
   // The nations' borders, for anyone who turns them on in the settings (founder, 2026-12-17): the
   // host's painted owners, owned cells only. Memoised per slot so the overlay is rebuilt only when
@@ -3292,7 +3319,7 @@ function BoardScene() {
       paintedWaterFor: (planetId: string) => {
         const slot = slotOfPlanet.get(planetId);
         const labels = slot === undefined ? null : labelsFor(slot);
-        return labels ? [...labels.cells.values()].filter((c) => isWater(c.terrain)) : [];
+        return labels ? [...labels.cells.values()].filter((c) => c.terrain !== DELETED_CELL && isWater(c.terrain)) : [];
       },
       // A unit whose arrival time has passed stands where the server left it (it may have stopped short).
       now: gameNow,
@@ -4096,6 +4123,8 @@ function BoardScene() {
               routePreviewCruise={routePreviewCruise}
               gameNow={gameNow}
               paintOverlay={paintOverlayFor(tile.slot)}
+              clickMap={cellPainting.painting ? computedMaps[tile.slot] : undefined}
+              wasteland={wastelandBySlot[tile.slot]}
               links={linksFor(planetIdForSlot(tile.slot))}
               linkHint={linkHint && linkHint.slot === tile.slot ? linkHint : null}
               pickHint={pickHintFor(tile.slot)}

@@ -52,6 +52,11 @@ export function withArticle(name: string): string {
   return `${/^[aeiou]/i.test(name) ? 'an' : 'a'} ${name}`;
 }
 
+/** "A Nuclear Warhead" / "An ICBM" — {@link withArticle} to start a sentence. */
+export function withCapitalArticle(name: string): string {
+  return `${/^[aeiou]/i.test(name) ? 'An' : 'A'} ${name}`;
+}
+
 /** The player-facing reason for a building in the way. Mirrors the SQL sentence word for word. */
 export const buildingReason = (name: string): string => `Blocked: ${withArticle(name)} stands in the way.`;
 

@@ -30,6 +30,12 @@ export interface MapTile {
    * per-cell types alone (the behaviour that let a truck cross a thin channel).
    */
   waterEdges?: number;
+  /**
+   * Nuclear wasteland (a Nuclear Warhead struck its ground — `nuclear_wasteland`, founder
+   * 2026-12-25): nothing is built, placed, driven, sailed, landed or stopped here; a flyer may only
+   * pass over. Set by `withWasteland` (src/lib/wasteland.ts), never baked.
+   */
+  wasteland?: boolean;
 }
 
 /** All baked tiles for one planet, with O(1) lookup. */

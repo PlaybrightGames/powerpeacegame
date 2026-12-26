@@ -514,6 +514,7 @@ type Refusal = Extract<PlaceResult, { ok: false }>['reason'];
 
 export const REFUSAL_MESSAGE: Record<Refusal, string> = {
   'off-map': 'That cell is off the edge of the planet.',
+  wasteland: '☢ That cell is nuclear wasteland: nothing can be built or placed there.',
   'unbuildable-terrain': 'That ground cannot be built on — pick land, not ocean or open space.',
   'not-coast': 'This has to be built on the shore — pick land right next to water. The moon has no shore.',
   occupied: 'Another structure already stands on that cell.',

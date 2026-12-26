@@ -37,7 +37,8 @@ describe('demand-gated reads: displaying implies declaring', () => {
     { fields: ['gameFeed', 'adminFeed'], hook: 'useLiveFeed' },
     // Missiles in the air are board data (MILITARY_DESIGN.md §5.2 E0): read with the board, on
     // the board's demand, and re-read on its broadcast. So are the cells just hit (§8.1 R2-9).
-    { fields: ['boardPieces', 'worldShipments', 'missileStrikes', 'boardHits'], hook: 'useLiveBoard' },
+    // So is the nuclear wasteland (20261226045038).
+    { fields: ['boardPieces', 'worldShipments', 'missileStrikes', 'boardHits', 'wastelandCells'], hook: 'useLiveBoard' },
   ];
 
   it('every component reading the gated data also registers demand for it', () => {

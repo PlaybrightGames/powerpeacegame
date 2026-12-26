@@ -16,6 +16,8 @@ const filters: Record<string, [string, unknown][]> = {};
 let strikesResult: { data: unknown; error: { message: string } | null } = { data: [], error: null };
 /** What `board_hits` answers: rows, or an error. */
 let hitsResult: { data: unknown; error: { message: string } | null } = { data: [], error: null };
+/** What `nuclear_wasteland` answers: rows, or an error. */
+let wasteResult: { data: unknown; error: { message: string } | null } = { data: [], error: null };
 /** Every builder call asked of `board_hits`, in order: `[method, ...args]`. */
 const hitCalls: unknown[][] = [];
 const channelCalls: unknown[][] = [];
@@ -31,7 +33,9 @@ function makeQuery(table: string) {
         ? strikesResult
         : table === 'board_hits'
           ? hitsResult
-          : { data: [], error: null };
+          : table === 'nuclear_wasteland'
+            ? wasteResult
+            : { data: [], error: null };
   const q: Record<string, unknown> = {};
   for (const m of ['select', 'or', 'order', 'limit', 'gte']) {
     q[m] = (...args: unknown[]) => {
@@ -76,6 +80,7 @@ beforeEach(() => {
   tables.length = 0;
   for (const k of Object.keys(filters)) delete filters[k];
   strikesResult = { data: [], error: null };
+  wasteResult = { data: [], error: null };
   hitsResult = { data: [], error: null };
   hitCalls.length = 0;
   channelCalls.length = 0;
@@ -103,7 +108,7 @@ describe('the live board broadcast', () => {
     handlers.board_changed();
     handlers.board_changed();
     vi.advanceTimersByTime(300);
-    expect(tables).toEqual(['board_pieces', 'world_shipments', 'missile_strikes', 'board_hits']);
+    expect(tables).toEqual(['board_pieces', 'world_shipments', 'missile_strikes', 'board_hits', 'nuclear_wasteland']);
   });
 });
 
@@ -196,6 +201,45 @@ describe('cells just hit (MILITARY_DESIGN.md §8.1 R2-9)', () => {
     await waitFor(() => expect(tables).toContain('board_hits'));
     await new Promise((r) => setTimeout(r, 50));
     expect(held).toEqual([hit]);
+    warn.mockRestore();
+  });
+});
+
+describe('nuclear wasteland (Nuclear Warhead, 2026-12-25)', () => {
+  const cell = { planet_id: 'p1', q: 2, r: 0 };
+  let held: { planet_id: string; q: number; r: number }[] = [];
+  function BoardProbe() {
+    useLiveBoard();
+    held = useGameData().wastelandCells;
+    return null;
+  }
+
+  it('reads it with the board and hands it to the board', async () => {
+    wasteResult = { data: [cell], error: null };
+    render(<GameProvider><BoardProbe /></GameProvider>);
+    await waitFor(() => expect(held).toEqual([cell]));
+  });
+
+  it('is not read at all when nothing shows the board', async () => {
+    render(<GameProvider><div /></GameProvider>);
+    await waitFor(() => expect(tables).toContain('nation'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(tables).not.toContain('nuclear_wasteland');
+  });
+
+  it('re-reads it on the board broadcast, and keeps it when a re-read fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<GameProvider><BoardProbe /></GameProvider>);
+    await waitFor(() => expect(handlers.board_changed).toBeDefined());
+    wasteResult = { data: [cell], error: null };
+    handlers.board_changed();
+    await waitFor(() => expect(held).toEqual([cell]));
+    wasteResult = { data: null, error: { message: 'relation "nuclear_wasteland" does not exist' } };
+    tables.length = 0;
+    handlers.board_changed();
+    await waitFor(() => expect(tables).toContain('nuclear_wasteland'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(held).toEqual([cell]);
     warn.mockRestore();
   });
 });

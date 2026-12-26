@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  DELETED_CELL,
   PLANET_TERRAINS,
   changedCells,
   decodeCells,
@@ -21,6 +22,7 @@ import { loadPlanetMap, type MapTile, type PlanetMap } from './mapData';
 import { hexesInRange, type Axial } from './hex';
 import { findPath } from './pathfinding';
 import { DEFAULT_TUNING } from './tuning';
+import { canPlace } from './placement';
 import type { TerrainType } from './terrain';
 
 /** A flat planet of the given cells, every one `type` unless `types` says otherwise. */
@@ -157,6 +159,42 @@ describe('a hand-painted river (regression: trucks crossed thin water)', () => {
   });
 });
 
+describe('a deleted cell (founder, 2026-12-25: cells hanging off a planet)', () => {
+  const strip = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }];
+
+  it('is gone from the rules map, so it reads as past the planet’s edge', () => {
+    const map = flatMap(strip);
+    const rules = withLabels(map, relabel(seedLabels(map, 'p0', 'k'), { '2,0': { terrain: DELETED_CELL } }));
+    expect(rules.tileAt(2, 0)).toBeUndefined();
+    expect(rules.tiles.map((t) => labelKey(t.q, t.r))).toEqual(['0,0', '1,0']);
+    expect(canPlace(2, 0, { map: rules })).toEqual({ ok: false, reason: 'off-map' });
+  });
+
+  it('cannot be driven through or flown to', () => {
+    const map = flatMap(strip);
+    const rules = withLabels(map, relabel(seedLabels(map, 'p0', 'k'), { '1,0': { terrain: DELETED_CELL } }));
+    expect(findPath(rules, { q: 0, r: 0 }, { q: 2, r: 0 }, 'surface', DEFAULT_TUNING)).toBeNull();
+    expect(findPath(rules, { q: 0, r: 0 }, { q: 1, r: 0 }, 'air', DEFAULT_TUNING)).toBeNull();
+  });
+
+  it('travels the wire and the export file like any terrain', () => {
+    const decoded = decodeCells('0,0,plain,;1,0,deleted,A');
+    expect(decoded.errors).toEqual([]);
+    expect(decoded.cells[1]).toEqual({ q: 1, r: 0, terrain: DELETED_CELL, owner: 'A' });
+    expect(encodeCells(decoded.cells)).toBe('0,0,plain,;1,0,deleted,A');
+    const set: LabelSet = {
+      planetId: 'p0', mapKey: 'k', sourceFingerprint: 'f',
+      cells: new Map(decoded.cells.map((c) => [labelKey(c.q, c.r), c])),
+    };
+    const back = parseLabelFile(exportLabelFile([set]));
+    expect(back.ok && back.sets[0].cells.get('1,0')?.terrain).toBe(DELETED_CELL);
+  });
+
+  it('is not a terrain a planet can be seeded or drawn with', () => {
+    expect(PLANET_TERRAINS).not.toContain(DELETED_CELL);
+  });
+});
+
 describe('labelFit', () => {
   it('reports labels painted on this exact art as a match', () => {
     const map = flatMap(DISC);
@@ -277,5 +315,11 @@ describe('ownedCellsOnly', () => {
   it('hands back the same set when every cell is owned', () => {
     const all = set(['A', 'B']);
     expect(ownedCellsOnly(all)).toBe(all);
+  });
+  it('shows no border on a deleted cell, even one that was owned', () => {
+    const s = set(['A', 'A']);
+    const cells = new Map(s.cells);
+    cells.set('1,0', { q: 1, r: 0, terrain: DELETED_CELL, owner: 'A' });
+    expect([...ownedCellsOnly({ ...s, cells }).cells.keys()]).toEqual(['0,0']);
   });
 });

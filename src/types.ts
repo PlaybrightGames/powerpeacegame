@@ -226,7 +226,7 @@ export interface UnitType {
     /** Most pieces one carrier holds as cargo (Plane 1); null = no limit. Carriers only. */
     cargo_capacity: number | null;
     /**
-     * False = tabled for this game (e.g. Nuclear Warhead): hidden from the store and refused by
+     * False = tabled for this game (none right now; the Nuclear Warhead was until 2026-12-25): hidden from the store and refused by
      * the server. Declared `| null` rather than optional because the index signature below does
      * not admit `undefined` — a row read before the column existed still arrives without it at
      * RUNTIME, so read it as `!== false`.

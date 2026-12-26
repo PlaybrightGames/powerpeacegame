@@ -92,6 +92,21 @@ describe('CellPaintPanel', () => {
     expect(onTerrainChange).toHaveBeenCalledWith('swamp');
   });
 
+  it('offers Delete cell on the terrain brush, and explains it only once chosen', async () => {
+    const onTerrainChange = vi.fn();
+    const { rerender, container } = render(<CellPaintPanel {...props({ onTerrainChange })} />);
+    const del = screen.getByRole('button', { name: 'Delete cell' });
+    expect(del).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.queryByText(/leaves the board/)).toBeNull();
+    fireEvent.click(del);
+    expect(onTerrainChange).toHaveBeenCalledWith('deleted');
+
+    rerender(<CellPaintPanel {...props({ onTerrainChange, terrain: 'deleted' })} />);
+    expect(screen.getByRole('button', { name: 'Delete cell' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Saving takes any piece on it off the board/)).toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
+  });
+
   it('switches to owners, offering Unclaimed and all 26 nations', () => {
     const onLayerChange = vi.fn();
     const onOwnerChange = vi.fn();

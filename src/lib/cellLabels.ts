@@ -34,13 +34,26 @@ import type { MapTile, PlanetMap } from './mapData';
  */
 export const PLANET_TERRAINS: readonly TerrainType[] = TERRAIN_TYPES.filter((t) => t !== 'space');
 
+/**
+ * The label for a cell the host DELETED (founder, 2026-12-25 — cells hanging off a planet's edge).
+ * Painted with the terrain brush and saved like any terrain, so undo, fill and export all work and
+ * painting a terrain back restores the cell. A deleted cell is past the planet's edge: the rules map
+ * ({@link withLabels}) leaves it out, so nothing moves, builds or stands there. The database agrees
+ * (`board_cell_exists`, migration 20261226035244).
+ */
+export const DELETED_CELL = 'deleted';
+
+/** What a cell's terrain label may hold: a planet terrain, or {@link DELETED_CELL}. */
+export type CellTerrain = TerrainType | typeof DELETED_CELL;
+
 const PLANET_TERRAIN_SET: ReadonlySet<string> = new Set(PLANET_TERRAINS);
+const LABEL_TERRAIN_SET: ReadonlySet<string> = new Set<string>([...PLANET_TERRAINS, DELETED_CELL]);
 
 /** One labelled cell. `owner` is a nation id, or `null` for unclaimed land. */
 export interface CellLabel {
   q: number;
   r: number;
-  terrain: TerrainType;
+  terrain: CellTerrain;
   owner: string | null;
 }
 
@@ -98,7 +111,8 @@ export function seedLabels(map: PlanetMap, planetId: string, mapKey: string): La
 
 /**
  * The map the game RULES should read: `map` with every labelled cell's type replaced by its
- * label. No labels → `map` itself, untouched.
+ * label, and every DELETED cell gone (so it reads as past the planet's edge). No labels → `map`
+ * itself, untouched.
  *
  * A labelled cell also drops its computed `waterEdges`. Those were the bake's attempt to find
  * thin water between cells; once a person has decided which cells are water, that guess is the
@@ -108,14 +122,16 @@ export function seedLabels(map: PlanetMap, planetId: string, mapKey: string): La
 export function withLabels(map: PlanetMap, labels: LabelSet | null | undefined): PlanetMap {
   if (!labels || labels.cells.size === 0) return map;
   const index = new Map<string, MapTile>();
-  const tiles: MapTile[] = map.tiles.map((t) => {
+  const tiles: MapTile[] = [];
+  for (const t of map.tiles) {
     const label = labels.cells.get(labelKey(t.q, t.r));
+    if (label?.terrain === DELETED_CELL) continue;
     const tile: MapTile = label
       ? { q: t.q, r: t.r, height: t.height, layer: t.layer, type: label.terrain }
       : t;
     index.set(labelKey(t.q, t.r), tile);
-    return tile;
-  });
+    tiles.push(tile);
+  }
   return { planetId: map.planetId, tiles, tileAt: (q, r) => index.get(labelKey(q, r)) };
 }
 
@@ -175,7 +191,7 @@ export function decodeCells(text: string): DecodeResult {
       errors.push(`bad position "${token}"`);
       continue;
     }
-    if (!PLANET_TERRAIN_SET.has(terrain)) {
+    if (!LABEL_TERRAIN_SET.has(terrain)) {
       errors.push(`unknown terrain "${terrain}" at ${q},${r}`);
       continue;
     }
@@ -185,7 +201,7 @@ export function decodeCells(text: string): DecodeResult {
       continue;
     }
     seen.add(key);
-    cells.push({ q, r, terrain: terrain as TerrainType, owner: owner || null });
+    cells.push({ q, r, terrain: terrain as CellTerrain, owner: owner || null });
   }
   return { cells, errors };
 }
@@ -224,7 +240,7 @@ export function labelSetsFromRows(rows: readonly CellSetRow[]): { sets: LabelSet
 }
 
 /** The `p_cells` argument `save_planet_cells()` takes: `[[q, r, terrain, owner|null], …]`. */
-export function toSaveCells(set: LabelSet): [number, number, TerrainType, string | null][] {
+export function toSaveCells(set: LabelSet): [number, number, CellTerrain, string | null][] {
   return [...set.cells.values()]
     .sort((a, b) => a.q - b.q || a.r - b.r)
     .map((c) => [c.q, c.r, c.terrain, c.owner]);
@@ -314,7 +330,10 @@ export function parseLabelFile(
  * Returns the same set when every cell is owned, so a caller's memo keeps its identity.
  */
 export function ownedCellsOnly(labels: LabelSet): LabelSet {
-  const owned = [...labels.cells].filter(([, cell]) => cell.owner != null && cell.owner !== '');
+  // A deleted cell is not on the board, so it shows no border even if it was owned before.
+  const owned = [...labels.cells].filter(
+    ([, cell]) => cell.owner != null && cell.owner !== '' && cell.terrain !== DELETED_CELL,
+  );
   if (owned.length === labels.cells.size) return labels;
   return { ...labels, cells: new Map(owned) };
 }

@@ -49,7 +49,7 @@ export function isBuildable(
   rules: BuildRules = {},
 ): boolean {
   const tile = map.tileAt(q, r);
-  if (!tile) return false;
+  if (!tile || tile.wasteland) return false;
   const nonBuildable = rules.nonBuildableTypes ?? DEFAULT_NON_BUILDABLE;
   if (nonBuildable.includes(tile.type)) return false;
   if (rules.maxSlope !== undefined) {
@@ -78,7 +78,7 @@ export function isCoastal(map: PlanetMap, q: number, r: number): boolean {
 /** Why a placement failed (or that it's allowed). */
 export type PlaceResult =
   | { ok: true }
-  | { ok: false; reason: 'off-map' | 'unbuildable-terrain' | 'not-coast' | 'occupied' | 'not-your-land' };
+  | { ok: false; reason: 'off-map' | 'wasteland' | 'unbuildable-terrain' | 'not-coast' | 'occupied' | 'not-your-land' };
 
 /** Inputs for a placement check on one planet. */
 export interface PlaceContext {
@@ -102,6 +102,7 @@ export const cellKey = (q: number, r: number): string => `${q},${r}`;
  */
 export function canPlace(q: number, r: number, ctx: PlaceContext): PlaceResult {
   if (!ctx.map.tileAt(q, r)) return { ok: false, reason: 'off-map' };
+  if (ctx.map.tileAt(q, r)?.wasteland) return { ok: false, reason: 'wasteland' };
   if (!isBuildable(ctx.map, q, r, ctx.rules)) return { ok: false, reason: 'unbuildable-terrain' };
   if (ctx.requiresCoast && !isCoastal(ctx.map, q, r)) return { ok: false, reason: 'not-coast' };
   if (ctx.occupied?.has(cellKey(q, r))) return { ok: false, reason: 'occupied' };
