@@ -132,9 +132,13 @@ describe('Military Base options', () => {
     ]);
   });
 
-  it('offers every own base for a new unit to be sent to', () => {
-    expect(deliveryBaseOptions(facilities).map((b) => b.id)).toEqual([10, 11, 12, 14]);
-    expect(deliveryBaseOptions(facilities).every((b) => b.unavailable === undefined)).toBe(true);
+  it('offers every own base for a new unit, marking one that is not on the board (it stores nothing)', () => {
+    expect(deliveryBaseOptions(facilities)).toEqual([
+      { id: 10, label: 'Military Base #1' },
+      { id: 11, label: 'Military Base #2' },   // switched off is fine for a delivery
+      { id: 12, label: 'Fort Ada (Military Base #3)' },
+      { id: 14, label: 'Military Base #4', unavailable: 'not on the board' },
+    ]);
   });
 });
 

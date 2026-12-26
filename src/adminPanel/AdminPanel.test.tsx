@@ -458,8 +458,9 @@ describe('AdminPanel — pre-attached combinations (rule 1)', () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_list_pieces', { p_nation_id: 'A' }));
     const where = within(box).getByLabelText('Where it goes');
     expect(await within(where).findByRole('option', { name: 'Stored in Military Base #2 “North”' })).toBeInTheDocument();
-    // A base not on the board yet is offered, and says so.
-    expect(within(where).getByRole('option', { name: 'Stored in Military Base #3 (not placed)' })).toBeInTheDocument();
+    // A base not on the board stores nothing: listed, greyed out, and says why.
+    const unplaced = within(where).getByRole('option', { name: 'Stored in Military Base #3 (not on the board — cannot store)' });
+    expect(unplaced).toBeDisabled();
     fireEvent.change(where, { target: { value: '52' } });
     expect(
       within(box).getByText('Adds 1 × Battleship with 2 × Cruise Missile attached to Nation A, stored dormant in Military Base #2. It is not on the board.'),

@@ -190,8 +190,8 @@ export function FactoryStore() {
   // A military unit (any class but Trade and Labor, default D8) can be built straight into a base.
   const offersBase = !!confirmItem && selectedType === 'unit' && canGoToBase(confirmItem.unit_type, unitTypes);
   const baseOptions = useMemo(() => deliveryBaseOptions(facilities), [facilities]);
-  // A base that has since gone is not sent; the order falls back to "place on the board".
-  const deliverBase = offersBase ? baseOptions.find(b => String(b.id) === deliverTo) ?? null : null;
+  // A base that has since gone (or left the board) is not sent; the order falls back to "place on the board".
+  const deliverBase = offersBase ? baseOptions.find(b => String(b.id) === deliverTo && !b.unavailable) ?? null : null;
 
   const openConfirm = (item: UnitType | FacilityType) => {
     setConfirmItem(item);
@@ -386,7 +386,9 @@ export function FactoryStore() {
                 >
                   <option value="">Place on the board when built</option>
                   {baseOptions.map(b => (
-                    <option key={b.id} value={b.id}>Send to base: {b.label}</option>
+                    <option key={b.id} value={b.id} disabled={!!b.unavailable}>
+                      Send to base: {b.label}{b.unavailable ? ` (${b.unavailable})` : ''}
+                    </option>
                   ))}
                 </select>
                 <p style={DELIVER_HELP_STYLE}>

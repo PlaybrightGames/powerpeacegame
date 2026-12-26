@@ -126,7 +126,7 @@ export function MakeChange({
   const wantPieces = needsPiece || offerBase;
   const { pieces, reload: reloadPieces } = usePieces(nationId, wantPieces, report);
   const bases = offerBase ? militaryBases(pieces) : [];
-  const base = bases.find((b) => String(b.global_id) === pickedBase) ?? null;
+  const base = bases.find((b) => String(b.global_id) === pickedBase && !!b.planet_id) ?? null;
   // Storage only lists pieces that hold resources (settlements and facilities).
   const eligible = (pieces ?? []).filter((p) => (kind === 'storage' ? p.resources !== null : true));
   const piece = eligible.find((p) => pieceKey(p) === pickedPiece) ?? eligible[0] ?? null;
@@ -433,10 +433,11 @@ export function MakeChange({
                         </option>
                       )}
                       {bases.map((b) => (
-                        <option key={b.global_id} value={String(b.global_id)}>
+                        // A base off the board stores nothing (founder, 2026-12-25; the database refuses it).
+                        <option key={b.global_id} value={String(b.global_id)} disabled={!b.planet_id}>
                           Stored in {pieceLabel(b)}
                           {b.custom_name ? ` “${b.custom_name}”` : ''}
-                          {b.planet_id ? '' : ' (not placed)'}
+                          {b.planet_id ? '' : ' (not on the board — cannot store)'}
                         </option>
                       ))}
                     </select>

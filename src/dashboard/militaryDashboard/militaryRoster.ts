@@ -133,11 +133,16 @@ export function storeBaseChoices(
 }
 
 /**
- * Bases a NEW unit can be sent to — a store build (`create_order … p_base_id`) or converted Troops.
- * The server only asks that it is your Military Base, so none is refused here.
+ * Bases a NEW unit can be sent to — a store build (`create_order … p_base_id`). A base that is not
+ * on the board stores nothing (founder, 2026-12-25; `create_order` refuses it), so it is listed
+ * marked, for the player to see why. A switched-off base is fine: the server does not ask.
  */
 export function deliveryBaseOptions(facilities: readonly Facility[]): BaseOption[] {
-  return ownBases(facilities).map((f) => ({ id: Number(f.global_id), label: facilityNameWithType(f) }));
+  return ownBases(facilities).map((f) => {
+    const label = facilityNameWithType(f);
+    if (!isOnBoard(f)) return { id: Number(f.global_id), label, unavailable: 'not on the board' };
+    return { id: Number(f.global_id), label };
+  });
 }
 
 /** One base and what is in it. */

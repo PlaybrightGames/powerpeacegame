@@ -154,8 +154,10 @@ describe('FactoryStore and military units', () => {
   ];
   const withBases = [
     ...factories,
-    { global_id: 30, type_id: 1, facility_type: 'Military Base', custom_name: 'Fort Ada', is_active: true },
-    { global_id: 31, type_id: 2, facility_type: 'Military Base', custom_name: null, is_active: true },
+    { global_id: 30, type_id: 1, facility_type: 'Military Base', custom_name: 'Fort Ada', is_active: true, planet_id: 'p1', q: 0, r: 0 },
+    { global_id: 31, type_id: 2, facility_type: 'Military Base', custom_name: null, is_active: true, planet_id: 'p1', q: 5, r: 0 },
+    // Not on the board: stores nothing (founder, 2026-12-25), so it is listed but cannot be picked.
+    { global_id: 32, type_id: 3, facility_type: 'Military Base', custom_name: null, is_active: true, planet_id: null, q: null, r: null },
   ];
 
   beforeEach(() => {
@@ -226,6 +228,7 @@ describe('FactoryStore and military units', () => {
     expect(screen.getByRole('option', { name: 'Place on the board when built' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Send to base: Fort Ada (Military Base #1)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Send to base: Military Base #2' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Send to base: Military Base #3 (not on the board)' })).toBeDisabled();
   });
 
   it('sends the picked base to create_order', async () => {
