@@ -17,6 +17,7 @@ import {
 } from '../adminApi';
 import { ChangeField, ColorPicker, Switch, type AdminStatus } from '../adminUi';
 import type { PieceRef } from '../adminApi';
+import { RemovalFallout } from '../RemovalFallout';
 import { pieceKey, usePieces } from '../usePieces';
 
 /**
@@ -407,14 +408,17 @@ function PieceEditor({ piece, nationId, done }: { piece: AdminPiece; nationId: s
         </>
       )}
       {confirmRemove ? (
-        <div className="ap-row ap-row-center" role="group" aria-label="Confirm removal">
-          <span>Remove {label} from Nation {nationId}? This cannot be undone.</span>
-          <button type="button" className="ap-btn ap-btn-danger" onClick={async () => void done(await removePiece(piece), `Removed ${label}.`, true)}>
-            Yes, remove
-          </button>
-          <button type="button" className="ap-btn" onClick={() => setConfirmRemove(false)}>
-            Cancel
-          </button>
+        <div role="group" aria-label="Confirm removal">
+          <p style={{ margin: '0 0 2px' }}>Remove {label} from Nation {nationId}? This cannot be undone.</p>
+          <RemovalFallout piece={piece} />
+          <div className="ap-row ap-row-center" style={{ marginTop: 8 }}>
+            <button type="button" className="ap-btn ap-btn-danger" onClick={async () => void done(await removePiece(piece), `Removed ${label}.`, true)}>
+              Yes, remove
+            </button>
+            <button type="button" className="ap-btn" onClick={() => setConfirmRemove(false)}>
+              Cancel
+            </button>
+          </div>
         </div>
       ) : (
         <button type="button" className="ap-btn ap-btn-danger" onClick={() => setConfirmRemove(true)}>

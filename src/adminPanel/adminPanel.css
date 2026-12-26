@@ -165,6 +165,10 @@
 .ap-preview-bad { color: #ff8a80; font-family: inherit; }
 .ap-muted { color: #a0a0a0; }
 .ap-hint { color: #a0a0a0; font-size: 0.75rem; margin: 4px 0 8px; line-height: 1.4; }
+/* What a removal takes with it (RemovalFallout): a warning the host reads before confirming. */
+.ap-fallout { font-size: 0.85rem; margin: 6px 0 0; }
+.ap-fallout-head { color: #ffcc80; font-weight: 600; margin: 0 0 2px; }
+.ap-fallout-list { color: #e0e0e0; margin: 0; padding-left: 1.2em; line-height: 1.5; }
 
 /* ── Cards / panels: economyStyles .summary-container / .facility-card ── */
 .ap-panel { border: 1px solid #333; border-radius: 8px; overflow: hidden; padding: 0; background: transparent; }

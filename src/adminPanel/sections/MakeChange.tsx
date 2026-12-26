@@ -29,6 +29,7 @@ import type { AdminStatus } from '../adminUi';
 import { comboChoices, militaryBases, ridersText, type ComboChoice } from '../comboChoices';
 import { useLoadoutManifest } from '../useLoadoutManifest';
 import { useMeasuredWidth } from '../useMeasuredWidth';
+import { RemovalFallout } from '../RemovalFallout';
 import { pieceKey, usePieces } from '../usePieces';
 
 /**
@@ -515,14 +516,13 @@ export function MakeChange({
                 base ? `, stored dormant in ${pieceLabel(base)}. It is not on the board.` : '. It is not on the board until placed.'
               }`}
             {kind === 'add' && manifestError && ` ${manifestError}`}
-            {kind === 'remove' &&
-              piece &&
-              `Removes ${pieceLabel(piece)} from Nation ${nationId}, with its workers and shipments. This cannot be undone.`}
+            {kind === 'remove' && piece && `Removes ${pieceLabel(piece)} from Nation ${nationId}. This cannot be undone.`}
             {kind === 'storage' &&
               !piecesLoading &&
               eligible.length === 0 &&
               `Nation ${nationId} has no facilities or settlements.`}
           </p>
+          {kind === 'remove' && piece && <RemovalFallout piece={piece} />}
         </form>
       </div>
     </section>

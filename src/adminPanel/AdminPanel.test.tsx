@@ -137,6 +137,7 @@ function answer(overrides: Record<string, unknown> = {}) {
     if (fn === 'admin_change_resource') return { data: 25, error: null };
     if (fn === 'admin_change_health') return { data: 7, error: null };
     if (fn === 'admin_change_treasury') return { data: 950, error: null };
+    if (fn === 'admin_removal_fallout') return { data: [], error: null };
     return { data: 'SUCCESS', error: null };
   });
 }
@@ -383,6 +384,28 @@ describe('AdminPanel — Make a change', () => {
     fireEvent.click(within(box).getByRole('button', { name: 'Yes, remove Factory #3' }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_remove_piece', { p_kind: 'facility', p_global_id: 41 }));
     expect(rpc).not.toHaveBeenCalledWith('delete_piece', expect.anything());
+  });
+
+  it('lists everything else a removal deletes before the host confirms (founder, 2026-12-26)', async () => {
+    // Removing a Military Base took its radar and two stored Cruise Missiles, and nothing said so.
+    const stored = (id: number, n: number) => ({ relation: 'stored', global_id: id, piece_type: 'Cruise Missile', type_id: n, custom_name: null, group_size: 1, via_global_id: null, detail: null });
+    answer({
+      admin_removal_fallout: {
+        data: [stored(15, 1), stored(42, 4), { ...stored(39, 1), relation: 'attached', piece_type: 'Defense Radar' }],
+        error: null,
+      },
+    });
+    const { container } = render(<AdminPanel />);
+    await ready();
+    const box = makeChange();
+    fireEvent.click(within(box).getByRole('radio', { name: 'Remove a piece' }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_removal_fallout', { p_kind: 'facility', p_global_id: 41 }));
+    expect(await within(box).findByText('It also deletes 3 pieces:')).toBeInTheDocument();
+    expect(within(box).getByText('Defense Radar #1, attached to it')).toBeInTheDocument();
+    expect(within(box).getByText('Cruise Missile #4, stored inside')).toBeInTheDocument();
+    // The old wording claimed only "workers and shipments" went with it.
+    expect(within(box).queryByText(/with its workers and shipments/)).not.toBeInTheDocument();
+    expect(await axe(container)).toHaveNoViolations();
   });
 
   it('never offers a tabled unit type (Nuclear Warhead) to add', async () => {
@@ -661,6 +684,35 @@ describe('AdminPanel — nations', () => {
     fireEvent.change(within(editor).getByLabelText('Change health by'), { target: { value: '-2' } });
     fireEvent.click(within(editor).getByRole('button', { name: 'Apply' }));
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_change_health', { p_kind: 'unit', p_global_id: 77, p_delta: -2 }));
+  });
+
+  it('lists what else goes when removing from the window, before Yes, remove (founder, 2026-12-26)', async () => {
+    answer({
+      admin_removal_fallout: {
+        data: [
+          { relation: 'aboard', global_id: 90, piece_type: 'ICBM', type_id: 2, custom_name: null, group_size: 1, via_global_id: null, detail: null },
+          { relation: 'shipment', global_id: 5, piece_type: 'Shipment', type_id: null, custom_name: null, group_size: 1, via_global_id: null, detail: '20 Steel to Nation B' },
+        ],
+        error: null,
+      },
+    });
+    render(<AdminPanel />);
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Nation A/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Nation A' });
+    fireEvent.click(await within(dialog).findByRole('tab', { name: 'Pieces (2)' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /Truck #9/ }));
+    const editor = within(dialog).getByRole('region', { name: 'Truck #9' });
+    expect(rpc).not.toHaveBeenCalledWith('admin_removal_fallout', expect.anything());
+    fireEvent.click(within(editor).getByRole('button', { name: 'Remove this piece…' }));
+    const confirm = within(editor).getByRole('group', { name: 'Confirm removal' });
+    expect(await within(confirm).findByText('It also deletes 1 piece and 1 shipment:')).toBeInTheDocument();
+    expect(within(confirm).getByText('ICBM #2, carried aboard')).toBeInTheDocument();
+    expect(within(confirm).getByText('The shipment it is carrying: 20 Steel to Nation B')).toBeInTheDocument();
+    expect(rpc).toHaveBeenCalledWith('admin_removal_fallout', { p_kind: 'unit', p_global_id: 77 });
+    expect(rpc).not.toHaveBeenCalledWith('admin_remove_piece', expect.anything());
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Yes, remove' }));
+    await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_remove_piece', { p_kind: 'unit', p_global_id: 77 }));
   });
 
   it('shows a group\'s size in the window, and warns that a cut removes members (R2-7, review 2026-12-16)', async () => {

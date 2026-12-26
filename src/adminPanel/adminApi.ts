@@ -142,9 +142,50 @@ export async function addCombo(
   );
 }
 
-/** Remove one piece, picked by its id. The server does the clean-up (workers, shipments). */
+/**
+ * Remove one piece, picked by its id. Whatever goes with it (stored pieces, Workers, everything
+ * attached or aboard, a unit's shipments) goes too — {@link removalFallout} lists it first.
+ */
 export async function removePiece(piece: AdminPiece): Promise<Result> {
   return call('admin_remove_piece', { p_kind: piece.kind, p_global_id: piece.global_id }, 'The piece could not be removed.');
+}
+
+/** One piece (or shipment) a removal deletes along with the piece removed. */
+export interface FalloutRow {
+  relation: 'stored' | 'attached' | 'aboard' | 'worker' | 'shipment';
+  /** The unit's id, or the shipment's. */
+  global_id: number;
+  /** The unit type, or 'Shipment'. */
+  piece_type: string;
+  /** The per-type number players see; null for a shipment. */
+  type_id: number | null;
+  custom_name: string | null;
+  group_size: number | null;
+  /** The unit it is attached to or aboard, when that one goes too. */
+  via_global_id: number | null;
+  /** A shipment's cargo and destination. */
+  detail: string | null;
+}
+
+const FALLOUT_FAILED = 'Could not check what goes with it.';
+
+/**
+ * What removing this piece also deletes (founder, 2026-12-26: removing a Military Base took its radar
+ * and two stored Cruise Missiles with it, unannounced). `admin_removal_fallout` (20261226052438)
+ * answers by the delete's own rules, and its test checks the answer against a real removal.
+ */
+export async function removalFallout(piece: Pick<AdminPiece, 'kind' | 'global_id'>): Promise<Result<FalloutRow[]>> {
+  try {
+    const { data, error } = await supabase.rpc('admin_removal_fallout', { p_kind: piece.kind, p_global_id: piece.global_id });
+    // PGRST202: the function is not in the API's schema — its database update has not been pushed.
+    if (error?.code === 'PGRST202')
+      return { ok: false, error: 'This check needs the latest database update, which has not been pushed yet.' };
+    if (error) return failure(error, FALLOUT_FAILED);
+    if (!Array.isArray(data)) return { ok: false, error: FALLOUT_FAILED };
+    return { ok: true, value: data as FalloutRow[] };
+  } catch (err) {
+    return failure(err, FALLOUT_FAILED);
+  }
 }
 
 /**
