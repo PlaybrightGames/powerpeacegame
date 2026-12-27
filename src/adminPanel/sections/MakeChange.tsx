@@ -1,11 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import {
-  HEALTH_RULE,
   POINTS_RULE,
   RESOURCE_RULE,
   TREASURY_RULE,
   formatChange,
   groupAfterHealth,
+  healthRuleFor,
   heldResources,
   hostNationOrder,
   pieceLabel,
@@ -58,8 +58,9 @@ import {
  * military unit as its host may go straight into one of the nation's Military Bases, stored
  * dormant, instead of waiting unplaced.
  *
- * Add a settlement (founder, 2026-12-26): the host types type, name, health and the 16 consumption
- * rates, which start at the middle value of that type's settlements. It is added unplaced.
+ * Add a settlement (founder, 2026-12-26): the host types type, name and the 16 consumption rates,
+ * which start at the middle value of that type's settlements. It is added unplaced, at its type's
+ * full health (Capital 350, City 250, Town 150).
  */
 
 /** Below this box width the kind list becomes a dropdown, rather than squeezing the form. */
@@ -203,7 +204,7 @@ export function MakeChange({
     what = resource.name;
   } else if (kind === 'health' && piece) {
     current = piece.health ?? 0;
-    rule = HEALTH_RULE;
+    rule = healthRuleFor(piece);
     what = 'Health';
   }
   const preview = current === null ? null : previewChange(current, amount, rule);
@@ -545,15 +546,6 @@ export function MakeChange({
                     onChange={(e) => setSettlementName(e.target.value)}
                   />
                 </label>
-                <label className="ap-field">
-                  <span className="ap-label">Health</span>
-                  <input
-                    className="ap-input ap-input-num"
-                    inputMode="numeric"
-                    value={settlementValue('health')}
-                    onChange={(e) => typeField('health', e.target.value)}
-                  />
-                </label>
               </>
             )}
 
@@ -631,9 +623,13 @@ export function MakeChange({
             {kind === 'settlement' &&
               nationId &&
               settlementType &&
-              (suggestion && Object.keys(suggestion).length > 0
-                ? `Adds a ${settlementType} to Nation ${nationId}, not on the board until placed. The numbers start at the middle of today's ${settlementType}s — change any of them.`
-                : `Adds a ${settlementType} to Nation ${nationId}, not on the board until placed. There is no ${settlementType} yet to suggest numbers from.`)}
+              `Adds a ${settlementType} to Nation ${nationId} at full health${
+                suggestion?.max_health ? ` (${fmt(suggestion.max_health)})` : ''
+              }, not on the board until placed. ${
+                SETTLEMENT_RATES.some((r) => suggestion?.[r.column] !== undefined)
+                  ? `The rates start at the middle of today's ${settlementType}s — change any of them.`
+                  : `There is no ${settlementType} yet to suggest rates from.`
+              }`}
             {kind === 'remove' && piece && `Removes ${pieceLabel(piece)} from Nation ${nationId}. This cannot be undone.`}
             {kind === 'storage' &&
               !piecesLoading &&

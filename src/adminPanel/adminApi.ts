@@ -143,7 +143,7 @@ export async function addSettlement(
 ): Promise<Result<string>> {
   return call<string>(
     'admin_add_settlement',
-    { p_nation_id: nationId, p_settlement_type: settlementType, p_name: args.name, p_health: args.health, p_rates: args.rates },
+    { p_nation_id: nationId, p_settlement_type: settlementType, p_name: args.name, p_rates: args.rates },
     'The settlement could not be added.',
   );
 }

@@ -37,12 +37,23 @@ export interface ChangeRule {
   min?: number;
   /** Shown when the result would fall below `min`. */
   belowMin?: string;
+  max?: number;
+  /** Shown when the result would rise above `max`. */
+  aboveMax?: string;
 }
 
 export const HEALTH_RULE: ChangeRule = {
   min: 1,
   belowMin: 'Health cannot go below 1. To remove a piece, delete it.',
 };
+/**
+ * A settlement's health stops at its type's max (Capital 350, City 250, Town 150 — 20261227040745);
+ * the server refuses more. Units and facilities have no cap.
+ */
+export function healthRuleFor(piece: { kind: string; piece_type: string; max_health: number | null } | null): ChangeRule {
+  if (piece?.kind !== 'settlement' || !piece.max_health) return HEALTH_RULE;
+  return { ...HEALTH_RULE, max: piece.max_health, aboveMax: `A ${piece.piece_type}'s health can be at most ${piece.max_health}.` };
+}
 export const RESOURCE_RULE: ChangeRule = { min: 0, belowMin: 'A resource cannot go below 0.' };
 /** Treasury may go negative: debt is a real game state (`process_treasury_debt`). */
 export const TREASURY_RULE: ChangeRule = {};
@@ -60,6 +71,9 @@ export function previewChange(current: number, text: string, rule: ChangeRule): 
   const result = current + parsed.delta;
   if (rule.min !== undefined && result < rule.min) {
     return { kind: 'invalid', message: rule.belowMin ?? `Cannot go below ${rule.min}.` };
+  }
+  if (rule.max !== undefined && result > rule.max) {
+    return { kind: 'invalid', message: rule.aboveMax ?? `Cannot go above ${rule.max}.` };
   }
   return { kind: 'ok', delta: parsed.delta, result };
 }

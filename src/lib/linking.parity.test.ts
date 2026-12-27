@@ -89,7 +89,7 @@ function seedSql(pieces: P[], tradeLinks: [string, string][] = []): string {
   for (const t of facTypes) {
     s += `insert into facility_types(facility_type, output_type, input_type) values (${q(t.typeName)}, ${t.output ? q(t.output) : 'null'}, ${t.input ? q(t.input) : 'null'}) on conflict (facility_type) do update set output_type=excluded.output_type, input_type=excluded.input_type;\n`;
   }
-  for (const t of setTypes) s += `insert into settlement_types(settlement_type) values (${q(t)}) on conflict do nothing;\n`;
+  for (const t of setTypes) s += `insert into settlement_types(settlement_type, max_health) values (${q(t)}, 150) on conflict do nothing;\n`;
   for (const p of pieces) {
     if (p.kind === 'facility') {
       s += `insert into facilities(global_id, owner_nation, facility_type, planet_id, q, r, is_active) values (${p.gid}, ${q(p.nation)}, ${q(p.typeName)}, 'p0', ${p.q}, ${p.r}, true);\n`;

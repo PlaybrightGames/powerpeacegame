@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { HEALTH_RULE, POINTS_RULE, RESOURCE_RULE, TREASURY_RULE, heldResources, pieceLabel } from '../../lib/adminAdjust';
+import { POINTS_RULE, RESOURCE_RULE, TREASURY_RULE, healthRuleFor, heldResources, pieceLabel } from '../../lib/adminAdjust';
 import { groupSizeOf } from '../../lib/unitGroups';
 import { nationColor, type ChosenColors } from '../../lib/nationPalette';
 import { typesInPlay } from '../../lib/tabledTypes';
@@ -375,7 +375,7 @@ function PieceEditor({ piece, nationId, done }: { piece: AdminPiece; nationId: s
       <ChangeField
         label="Health"
         current={piece.health ?? 0}
-        rule={HEALTH_RULE}
+        rule={healthRuleFor(piece)}
         suffix={piece.max_health ? `of ${piece.max_health}` : undefined}
         onApply={async (delta) => done(await changeHealth(piece, delta), `${label}: health changed.`, true)}
       />

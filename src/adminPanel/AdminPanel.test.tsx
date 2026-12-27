@@ -146,7 +146,7 @@ function answer(overrides: Record<string, unknown> = {}) {
     if (fn === 'admin_removal_fallout') return { data: [], error: null };
     if (fn === 'admin_reset_counts') return { data: RESET_COUNTS, error: null };
     if (fn === 'admin_settlement_suggestions') {
-      return { data: { Capital: { health: 250, food_cr: 15 }, City: {}, Town: { health: 140, food_cr: 10, treasury_cr: 25000 } }, error: null };
+      return { data: { Capital: { max_health: 350, food_cr: 15 }, City: { max_health: 250 }, Town: { max_health: 150, food_cr: 10, treasury_cr: 25000 } }, error: null };
     }
     if (fn === 'admin_reset_game') return { data: { cleared: ['game history', 'points'] }, error: null };
     return { data: 'SUCCESS', error: null };
@@ -379,7 +379,9 @@ describe('AdminPanel — Make a change', () => {
     fireEvent.click(within(box).getByRole('radio', { name: 'Add a settlement' }));
     const type = (await within(box).findByRole('option', { name: 'Town' })).closest('select') as HTMLSelectElement;
     fireEvent.change(type, { target: { value: 'Town' } });
-    expect((within(box).getByLabelText('Health') as HTMLInputElement).value).toBe('140');
+    // Health is not typed: a new settlement starts at its type's max (founder, 2026-12-26).
+    expect(within(box).queryByLabelText('Health')).not.toBeInTheDocument();
+    expect(within(box).getByText(/Adds a Town to Nation A at full health \(150\)/)).toBeInTheDocument();
     expect((within(box).getByLabelText('Food') as HTMLInputElement).value).toBe('10');
     expect((within(box).getByLabelText('Gold') as HTMLInputElement).value).toBe('');
     expect(within(box).getByRole('button', { name: 'Add' })).toBeDisabled();   // no name yet
@@ -392,22 +394,21 @@ describe('AdminPanel — Make a change', () => {
         p_nation_id: 'A',
         p_settlement_type: 'Town',
         p_name: 'New Hope',
-        p_health: 140,
         p_rates: expect.objectContaining({ food_cr: 10, energy_cr: 12000, treasury_cr: 25000, gold_cr: 0 }),
       }),
     );
     expect(await screen.findByText('Gave Nation A a Town, “New Hope”. It is not on the board until placed.')).toBeInTheDocument();
   });
 
-  it('a type with no settlements yet starts with empty numbers, and says why', async () => {
+  it('a type with no settlements yet starts with empty rates, and says why', async () => {
     render(<AdminPanel />);
     await ready();
     const box = makeChange();
     fireEvent.click(within(box).getByRole('radio', { name: 'Add a settlement' }));
     const type = (await within(box).findByRole('option', { name: 'City' })).closest('select') as HTMLSelectElement;
     fireEvent.change(type, { target: { value: 'City' } });
-    expect((within(box).getByLabelText('Health') as HTMLInputElement).value).toBe('');
-    expect(within(box).getByText(/There is no City yet to suggest numbers from/)).toBeInTheDocument();
+    expect((within(box).getByLabelText('Food') as HTMLInputElement).value).toBe('');
+    expect(within(box).getByText(/at full health \(250\).*There is no City yet to suggest rates from/)).toBeInTheDocument();
   });
 
   it('can give single military units straight into a base that is not on the board yet', async () => {

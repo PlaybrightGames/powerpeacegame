@@ -1,8 +1,9 @@
 /**
  * The host's "Add a settlement" form (founder, 2026-12-26: "option B, but with example/suggested
- * numbers"): the host types the name, health and all 16 consumption rates, starting from the middle
- * value of that type's settlements (`admin_settlement_suggestions`, 20261227032628). Pure, so the
- * numbers the host sends are tested; `admin_add_settlement` checks them again.
+ * numbers"): the host types the name and all 16 consumption rates, starting from the middle value of
+ * that type's settlements (`admin_settlement_suggestions`, 20261227032628). Health is not typed: a
+ * new settlement starts at its type's max (Capital 350, City 250, Town 150 — 20261227040745). Pure,
+ * so the numbers the host sends are tested; `admin_add_settlement` checks them again.
  */
 
 /** The 16 consumption rates, in the order the form shows them. `column` is the settlements column. */
@@ -26,10 +27,13 @@ export const SETTLEMENT_RATES = [
 ] as const;
 
 export type RateColumn = (typeof SETTLEMENT_RATES)[number]['column'];
-export type SettlementField = 'health' | RateColumn;
+export type SettlementField = RateColumn;
 
-/** Per type: the suggested number for each field. A type with no settlements yet has `{}`. */
-export type SettlementSuggestions = Record<string, Partial<Record<SettlementField, number>>>;
+/**
+ * Per type: its max health, and the suggested number for each rate. A type with no settlements yet
+ * has only its max health.
+ */
+export type SettlementSuggestions = Record<string, Partial<Record<SettlementField, number>> & { max_health?: number }>;
 
 /** The types to offer, in a steady order (Capital, City, Town). */
 export const settlementTypesFrom = (s: SettlementSuggestions | null) => Object.keys(s ?? {}).sort();
@@ -38,7 +42,7 @@ export const settlementTypesFrom = (s: SettlementSuggestions | null) => Object.k
 export function fieldValue(
   field: SettlementField,
   typed: Partial<Record<SettlementField, string>>,
-  suggestion: Partial<Record<SettlementField, number>> | undefined,
+  suggestion: SettlementSuggestions[string] | undefined,
 ): string {
   const t = typed[field];
   if (t !== undefined) return t;
@@ -46,9 +50,9 @@ export function fieldValue(
   return s === undefined ? '' : String(s);
 }
 
-export type SettlementArgs = { name: string; health: number; rates: Record<RateColumn, number> };
+export type SettlementArgs = { name: string; rates: Record<RateColumn, number> };
 
-/** Read the form: whole numbers only, health 1 or more, a rate left empty is 0. */
+/** Read the form: whole numbers only, a rate left empty is 0. */
 export function readSettlementForm(
   name: string,
   value: (field: SettlementField) => string,
@@ -60,8 +64,6 @@ export function readSettlementForm(
     const t = raw.replace(/,/g, '').trim();
     return /^\d+$/.test(t) ? Number(t) : null;
   };
-  const health = whole(value('health'));
-  if (health === null || health < 1) return { ok: false, message: 'Health must be a whole number, 1 or more.' };
   const rates = {} as Record<RateColumn, number>;
   for (const r of SETTLEMENT_RATES) {
     const raw = value(r.column);
@@ -69,5 +71,5 @@ export function readSettlementForm(
     if (n === null) return { ok: false, message: `The ${r.label} rate must be a whole number, 0 or more.` };
     rates[r.column] = n;
   }
-  return { ok: true, args: { name: trimmed, health, rates } };
+  return { ok: true, args: { name: trimmed, rates } };
 }

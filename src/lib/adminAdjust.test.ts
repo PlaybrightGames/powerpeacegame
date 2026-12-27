@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   HEALTH_RULE,
+  healthRuleFor,
   RESOURCE_RULE,
   TREASURY_RULE,
   formatChange,
@@ -37,6 +38,19 @@ describe('parseChange', () => {
     expect(parseChange('ten').kind).toBe('invalid');
     expect(parseChange('0')).toEqual({ kind: 'invalid', message: 'A change of 0 would do nothing.' });
     expect(parseChange('99999999999999999999').kind).toBe('invalid');
+  });
+});
+
+// Founder, 2026-12-26: Capital 350, City 250, Town 150 is a settlement's start and max.
+describe('healthRuleFor', () => {
+  const town = { kind: 'settlement', piece_type: 'Town', max_health: 150 };
+  it('stops a settlement at its type\'s max, and says so', () => {
+    expect(previewChange(140, '+10', healthRuleFor(town))).toMatchObject({ kind: 'ok', result: 150 });
+    expect(previewChange(140, '+11', healthRuleFor(town))).toEqual({ kind: 'invalid', message: "A Town's health can be at most 150." });
+  });
+  it('leaves units and facilities uncapped, as before', () => {
+    expect(healthRuleFor({ kind: 'unit', piece_type: 'Tank', max_health: 20 })).toBe(HEALTH_RULE);
+    expect(healthRuleFor(null)).toBe(HEALTH_RULE);
   });
 });
 
