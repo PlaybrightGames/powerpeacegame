@@ -55,6 +55,18 @@ describe('StandingsPanel', () => {
     for (const key of history) expect(screen.queryByText(new RegExp(key))).not.toBeInTheDocument();
   });
 
+  // Land points (20261227015822, founder 2026-12-26): +1 per 3 tiles owned, each cycle.
+  it('names land points in the breakdown, not by their raw key', () => {
+    mockUseGameData.mockReturnValue({
+      ...context(),
+      eventTypes: [{ event_type: 'land_points' }],
+      scoreBreakdown: { grand_total: 34, land_points: 34 },
+    });
+    render(<StandingsPanel />);
+    expect(screen.getByText('+34 from Land Owned')).toBeInTheDocument();
+    expect(screen.queryByText(/land_points/)).not.toBeInTheDocument();
+  });
+
   it('shows the leaderboard, your points and your feed on one screen', () => {
     mockUseGameData.mockReturnValue(context());
     render(<StandingsPanel />);

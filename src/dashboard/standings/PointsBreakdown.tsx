@@ -28,6 +28,7 @@ const SCORING_EVENTS: Record<string, string> = {
   'in_debt': 'Intervals in debt',
   'industrial_index': 'Industrial Index',
   'population_index': 'Population Index',
+  'land_points': 'Land Owned',
   'resource_refined': 'Resources Refined',
   'admin_decision': 'Admin Decisions',
 };
@@ -118,6 +119,14 @@ export function PointsBreakdown() {
                       <td>Population Index</td>
                       <td>Total number of workers. Awarded each cycle.</td>
                       <td className="pos-val">+ Workers / 2</td>
+                    </tr>
+                    <tr>
+                      <td>Land Owned</td>
+                      <td>
+                        Tiles you own, plus any tile your facilities or settlements stand on. Nuclear wasteland never counts. A leftover
+                        2 tiles count as 3; a leftover 1 does not. Awarded each cycle.
+                      </td>
+                      <td className="pos-val">+1 per 3 tiles</td>
                     </tr>
                     <tr>
                       <td>Resource Refined</td>
