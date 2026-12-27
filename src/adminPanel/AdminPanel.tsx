@@ -16,6 +16,7 @@ import { NationWindow, type NationWindowTab } from './sections/NationWindow';
 import { NationsPanel } from './sections/NationsPanel';
 import { RunSheet } from './sections/RunSheet';
 import './adminPanel.css';
+import { ChimeToggle } from '../chime/ChimeToggle';
 
 /**
  * The host's page — the "interval run-sheet" (founder's pick, 2026-12-13, mockup C revised).
@@ -240,6 +241,7 @@ function AdminPanelContent() {
             ))}
           </div>
           <div className="ap-spacer" />
+          <ChimeToggle className="ap-chime-btn" />
           <button type="button" className="ap-host-btn" onClick={() => navigate('/dashboard')}>
             NATION VIEW
           </button>

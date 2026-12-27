@@ -8,6 +8,7 @@ import { Unit, Facility, Settlement, Shipment, gameStateData, FacilityType, Unit
 import { RealtimeChannel } from '@supabase/supabase-js';
 import { boardRowsFromOwnTables, type BoardPieceRow, type WorldShipmentRow } from './board/livePieces';
 import { ATTACK_RECORDS_READ } from './dashboard/attackRecords';
+import { IntervalChime } from './chime/IntervalChime';
 
 interface GameContextType {
   units: Unit[];
@@ -946,6 +947,8 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
         shipmentItems, registerFeedDemand, registerBoardDemand
     }}>
       {children}
+      {/* The end-of-interval chime (founder, 2026-12-27): here, so it runs on every page with the game open. */}
+      <IntervalChime />
     </GameContext.Provider>
   );
 };

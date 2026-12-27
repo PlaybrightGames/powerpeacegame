@@ -81,6 +81,18 @@
   white-space: nowrap;
 }
 .ap-host-btn:hover { background: #c2620f; }
+/* Mute / unmute the end-of-interval chime: an icon button, 32px so it is easy to hit. */
+.ap-chime-btn {
+  background: transparent;
+  border: none;
+  color: #fff;
+  font-size: 20px;
+  min-width: 32px;
+  min-height: 32px;
+  cursor: pointer;
+  border-radius: 4px;
+}
+.ap-chime-btn:hover { background: #333; }
 
 /* ── Layout ── */
 .ap-body { display: flex; gap: 20px; align-items: flex-start; padding: clamp(8px, 2vw, 20px); }

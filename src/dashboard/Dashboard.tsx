@@ -23,6 +23,7 @@ import {
 import { NotificationWindow } from './NotificationWindow'; 
 import { inNationPanel } from '../lib/notificationScope';
 import { subscribePlacementRequest } from '../lib/placeRequest';
+import { ChimeToggle } from '../chime/ChimeToggle';
 
 const LOADING_STYLE: React.CSSProperties = { textAlign: 'center', fontFamily: 'sans-serif', marginTop: '1rem', color: 'white' };
 /** Chrome that really is drawn, and so really should take the clicks over it. */
@@ -65,6 +66,7 @@ const TAB_CONTAINER_STYLE: React.CSSProperties = { display: 'flex', flexWrap: 'w
 // across two lines when the row is tight.
 const TAB_STYLE: React.CSSProperties = { cursor: 'pointer', fontWeight: 'bold', fontSize: 'clamp(13px, 1.1vw, 16px)', textTransform: 'uppercase', color: '#ffffff', padding: '6px clamp(6px, 0.9vw, 10px)', minHeight: '32px', whiteSpace: 'nowrap', border: 'none', backgroundColor: 'transparent', fontFamily: 'inherit', borderRadius: '10px' };
 const ACTIVE_TAB_STYLE: React.CSSProperties = { ...TAB_STYLE, backgroundColor: '#333333' };
+const CHIME_BTN_STYLE: React.CSSProperties = { cursor: 'pointer', fontSize: '20px', border: 'none', background: 'transparent', padding: '0 4px', minHeight: '32px', minWidth: '32px', color: 'inherit' };
 const DASHBOARD_CONTAINER: React.CSSProperties = { width: '100%', padding: '0px', boxSizing: 'border-box', height: '100%' };
 // The shell body: panel on the left, permanent operations rail on the right. `minWidth: 0`
 // on the panel is what stops a wide table from shoving the rail off-screen at laptop width.
@@ -242,6 +244,9 @@ function DashboardContent() {
                 </span>
               )}
             </button>
+
+            {/* Mute / unmute the end-of-interval chime on this device (founder, 2026-12-27). */}
+            <ChimeToggle style={CHIME_BTN_STYLE} />
 
             {/* Founder, 2026-12-26: players get the how-to-play guide where the host's ADMIN VIEW sits.
                 The guide is a static page in public/guide/, opened in its own tab. */}
