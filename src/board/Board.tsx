@@ -2136,8 +2136,8 @@ function BoardScene() {
 
 
   const placeable = useMemo(
-    () => unplacedPieces({ units, facilities: dbFacilities, settlements: dbSettlements, nationId, facilityTypes }),
-    [units, dbFacilities, dbSettlements, nationId, facilityTypes],
+    () => unplacedPieces({ units, facilities: dbFacilities, settlements: dbSettlements, nationId, facilityTypes, unitTypes }),
+    [units, dbFacilities, dbSettlements, nationId, facilityTypes, unitTypes],
   );
   // The selection is derived, never mirrored: once a piece is placed it leaves this list on
   // the next refetch, and a stale key simply resolves to "nothing selected".

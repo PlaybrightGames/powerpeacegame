@@ -17,6 +17,7 @@ import {
   terrainRuleOf,
   unplacedPieces,
   type PlaceablePiece,
+  seaUnitTerrains,
 } from './placementModel';
 import { livePieces, type LivePiece } from './livePieces';
 import { loadPlanetMap, type PlanetMap } from '../lib/mapData';
@@ -473,6 +474,32 @@ describe('placementIntent', () => {
     });
   });
 
+  // Founder, 2026-12-26 (bug): sea units were refused on water and allowed on land — units carried
+  // no terrain rule, so they fell back to the land-only default. A sea unit goes on water only.
+  describe('a sea unit', () => {
+    const unitTypes = [{ unit_type: 'Barge', domain: 'sea' }, { unit_type: 'Truck', domain: 'surface' }];
+    const map = discMap(3, 'plain', { '1,0': 'ocean' });
+
+    it('is placed on water and refused on land, from the real piece list', () => {
+      const pieces = unplacedPieces({ units: [unit(5, 'A', UNPLACED, 'Barge'), unit(6, 'A', UNPLACED, 'Truck')], facilities: [], settlements: [], nationId: 'A', unitTypes });
+      const barge = pieces.find((p) => p.globalId === 5)!;
+      const truck = pieces.find((p) => p.globalId === 6)!;
+      expect(placementIntent({ ...base, map, piece: barge, q: 1, r: 0 }).ok).toBe(true);
+      const onLand = placementIntent({ ...base, map, piece: barge, q: 2, r: 0 });
+      expect(onLand.ok === false && onLand.status.message).toBe('This can only be placed on Water.');
+      // A land unit is unchanged: land yes, water no.
+      expect(placementIntent({ ...base, map, piece: truck, q: 2, r: 0 }).ok).toBe(true);
+      expect(placementIntent({ ...base, map, piece: truck, q: 1, r: 0 }).ok).toBe(false);
+    });
+
+    it('only the sea domain gets the water rule', () => {
+      expect(seaUnitTerrains('sea')).toEqual(['ocean']);
+      expect(seaUnitTerrains('air')).toBeUndefined();
+      expect(seaUnitTerrains('surface')).toBeUndefined();
+      expect(seaUnitTerrains(null)).toBeUndefined();
+    });
+  });
+
   // Balance sheet 0.7b (founder, 2026-12-26): each facility's allowed terrain, port and edge.
   describe('a facility with terrain rules', () => {
     const rig = { key: 'facility:9', kind: 'facility', globalId: 9, typeKey: 'Oil Rig', label: 'Oil Rig #9', allowedTerrains: ['ocean'] } as const;
@@ -489,9 +516,9 @@ describe('placementIntent', () => {
 
     it('is refused on the wrong terrain, naming the right one', () => {
       const intent = placementIntent({ ...base, piece: well, q: 1, r: 0 });
-      expect(intent.ok === false && intent.status.message).toBe('This can only be built on Desert.');
+      expect(intent.ok === false && intent.status.message).toBe('This can only be placed on Desert.');
       const onLand = placementIntent({ ...base, piece: rig, q: 1, r: 0 });
-      expect(onLand.ok === false && onLand.status.message).toBe('This can only be built on Water.');
+      expect(onLand.ok === false && onLand.status.message).toBe('This can only be placed on Water.');
     });
 
     it('port: water next to land, not open sea', () => {

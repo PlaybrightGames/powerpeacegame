@@ -23,7 +23,8 @@
  *     the gate is not applied to its first piece — otherwise the very first placement on a
  *     home planet would be impossible. See {@link placeContextFor}.
  */
-import type { Facility, FacilityType, Planet, Settlement, Unit } from '../types';
+import type { Facility, FacilityType, Planet, Settlement, Unit, UnitType } from '../types';
+import { DEFAULT_TUNING } from '../lib/tuning';
 import type { PlanetMap } from '../lib/mapData';
 import {
   BRIDGE_BUILD_RULES,
@@ -104,9 +105,21 @@ export interface PlaceableInput {
     FacilityType,
     'facility_type' | 'requires_coast' | 'allowed_terrains' | 'requires_port' | 'requires_edge'
   >[];
+  /** The unit types, for each unit's movement domain: a sea unit may only be placed on water. */
+  unitTypes?: readonly Pick<UnitType, 'unit_type' | 'domain'>[];
 }
 
 /** The terrain rules one facility type carries, as {@link PlaceablePiece} holds them. */
+/**
+ * Where a unit of this movement domain may be PLACED: a sea unit (Barge, Frigate, Battleship) only on
+ * water — the same cells it may sail ({@link DEFAULT_TUNING}`.passability.sea`). Founder, 2026-12-26:
+ * sea units were refused on water and allowed on land, because units carried no terrain rule and fell
+ * back to the land-only default. Other domains keep that default (undefined).
+ */
+export function seaUnitTerrains(domain: string | null | undefined): readonly TerrainType[] | undefined {
+  return domain === 'sea' ? DEFAULT_TUNING.passability.sea : undefined;
+}
+
 type TerrainRule = Pick<PlaceablePiece, 'requiresCoast' | 'allowedTerrains' | 'requiresPort' | 'requiresEdge'>;
 
 /**
@@ -222,10 +235,12 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
     });
   }
 
+  const unitDomains = new Map((input.unitTypes ?? []).map((t) => [t.unit_type, t.domain]));
   for (const u of input.units ?? []) {
     if (!unitIsPlaceable(u) || !ownedBy(u.nation_id, nationId)) continue;
     const typeKey = typeof u.unit_type === 'string' ? u.unit_type : null;
     const base = baseOf(u, input.facilities ?? []);
+    const water = typeKey ? seaUnitTerrains(unitDomains.get(typeKey)) : undefined;
     out.push({
       key: `unit:${u.global_id}`,
       kind: 'unit',
@@ -235,6 +250,7 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
         ? `${pieceLabel('unit', typeKey, u.global_id)} — in ${base.label}`
         : pieceLabel('unit', typeKey, u.global_id),
       ...(base ? { base } : {}),
+      ...(water ? { allowedTerrains: water } : {}),
     });
   }
 
@@ -622,7 +638,7 @@ export const TONE_LABEL: Record<RpcSeverity, string> = {
 /** A client-side refusal, phrased for the player. Never reaches the server. */
 export function refusalStatus(reason: Refusal, allowed?: readonly TerrainType[]): PlacementStatus {
   if (reason === 'wrong-terrain' && allowed && allowed.length > 0) {
-    return { tone: 'notice', message: `This can only be built on ${terrainList(allowed)}.` };
+    return { tone: 'notice', message: `This can only be placed on ${terrainList(allowed)}.` };
   }
   return { tone: 'notice', message: REFUSAL_MESSAGE[reason] };
 }
