@@ -27,6 +27,7 @@ import {
 } from '../adminApi';
 import type { AdminStatus } from '../adminUi';
 import { comboChoices, militaryBases, ridersText, type ComboChoice } from '../comboChoices';
+import { isMilitaryClass } from '../../lib/militaryState';
 import { useLoadoutManifest } from '../useLoadoutManifest';
 import { useMeasuredWidth } from '../useMeasuredWidth';
 import { RemovalFallout } from '../RemovalFallout';
@@ -120,22 +121,25 @@ export function MakeChange({
   const { manifest, error: manifestError } = useLoadoutManifest(kind === 'add');
   const combos = comboChoices(manifest, allUnitTypes, allFacilityTypes, hostingCompat);
   const combo = pieceType.startsWith(COMBO_PREFIX) ? (combos.find((c) => comboValue(c) === pieceType) ?? null) : null;
-  // A combination with a military unit host may be stored in one of the nation's bases.
-  const offerBase = kind === 'add' && !!combo?.storable;
+  const typeOptions = [...unitTypes.map((u) => u.unit_type), ...facilityTypes.map((f) => f.facility_type)];
+  const chosenType = combo ? '' : (pieceType && !pieceType.startsWith(COMBO_PREFIX) ? pieceType : typeOptions[0] || '');
+  // A military unit, or a combination with one as its host, may be stored in one of the nation's
+  // bases — even one not on the board yet: the host stocks bases while setting up a game
+  // (founder, 2026-12-26; players still cannot store into an unplaced base).
+  const chosenIsMilitary = isMilitaryClass(unitTypes.find((u) => u.unit_type === chosenType));
+  const offerBase = kind === 'add' && (combo ? combo.storable : chosenIsMilitary);
 
   const needsPiece = kind === 'storage' || kind === 'health' || kind === 'remove';
   const wantPieces = needsPiece || offerBase;
   const { pieces, reload: reloadPieces } = usePieces(nationId, wantPieces, report);
   const bases = offerBase ? militaryBases(pieces) : [];
-  const base = bases.find((b) => String(b.global_id) === pickedBase && !!b.planet_id) ?? null;
+  const base = bases.find((b) => String(b.global_id) === pickedBase) ?? null;
   // Storage only lists pieces that hold resources (settlements and facilities).
   const eligible = (pieces ?? []).filter((p) => (kind === 'storage' ? p.resources !== null : true));
   const piece = eligible.find((p) => pieceKey(p) === pickedPiece) ?? eligible[0] ?? null;
   const held = heldResources(piece?.resources);
   const resource = held.find((r) => r.column === pickedResource) ?? held.find((r) => r.amount > 0) ?? held[0] ?? null;
 
-  const typeOptions = [...unitTypes.map((u) => u.unit_type), ...facilityTypes.map((f) => f.facility_type)];
-  const chosenType = combo ? '' : (pieceType && !pieceType.startsWith(COMBO_PREFIX) ? pieceType : typeOptions[0] || '');
 
   const pickKind = (next: ChangeKind) => {
     setKind(next);
@@ -207,11 +211,13 @@ export function MakeChange({
           });
           return;
         }
-        const r = await addPieces(chosenType, nationId, n);
+        const r = await addPieces(chosenType, nationId, n, base?.global_id ?? null);
         await finish(
           r.ok,
           r.ok ? undefined : r.error,
-          `Gave Nation ${nationId} ${n} × ${chosenType}. They are not on the board until placed.`,
+          base
+            ? `Gave Nation ${nationId} ${n} × ${chosenType}, stored dormant in ${pieceLabel(base)}.`
+            : `Gave Nation ${nationId} ${n} × ${chosenType}. They are not on the board until placed.`,
         );
         return;
       }
@@ -434,11 +440,11 @@ export function MakeChange({
                         </option>
                       )}
                       {bases.map((b) => (
-                        // A base off the board stores nothing (founder, 2026-12-25; the database refuses it).
-                        <option key={b.global_id} value={String(b.global_id)} disabled={!b.planet_id}>
+                        // The host may stock a base that is not on the board yet (founder, 2026-12-26).
+                        <option key={b.global_id} value={String(b.global_id)}>
                           Stored in {pieceLabel(b)}
                           {b.custom_name ? ` “${b.custom_name}”` : ''}
-                          {b.planet_id ? '' : ' (not on the board — cannot store)'}
+                          {b.planet_id ? '' : ' (not on the board yet)'}
                         </option>
                       ))}
                     </select>
@@ -508,7 +514,9 @@ export function MakeChange({
             {kind === 'add' &&
               nationId &&
               !combo &&
-              `Adds ${count || 0} × ${chosenType} to Nation ${nationId}. They are not on the board until placed.`}
+              `Adds ${count || 0} × ${chosenType} to Nation ${nationId}${
+                base ? `, stored dormant in ${pieceLabel(base)}.` : '. They are not on the board until placed.'
+              }`}
             {kind === 'add' &&
               nationId &&
               combo &&

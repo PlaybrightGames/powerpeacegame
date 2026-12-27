@@ -99,6 +99,7 @@ describe('the host change log', () => {
     [row({ kind: 'colour', detail: '#f1498d' }), 'Nation G color → Deep Rose'],
     [row({ kind: 'colour', detail: 'default' }), 'Nation G color set back to its default'],
     [row({ kind: 'add', subject: 'Truck', delta: 2 }), 'Nation G given 2 × Truck'],
+    [row({ kind: 'add', subject: 'Tank', delta: 2, detail: 'stored in Military Base #3' }), 'Nation G given 2 × Tank, stored in Military Base #3'],
     [row({ kind: 'remove', subject: 'Truck #9' }), 'Nation G · Truck #9 removed'],
     [
       row({ kind: 'off_board', subject: 'Mine #2', detail: 'its cell (3, -1) on p1 was deleted' }),

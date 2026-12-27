@@ -165,7 +165,7 @@ export function describeHostChange(c: HostChange): string {
       return `${nation} color → ${paletteEntry(c.detail)?.name ?? c.detail}`;
     }
     case 'add':
-      return `${nation} given ${plain(d)} × ${c.subject ?? 'piece'}`;
+      return `${nation} given ${plain(d)} × ${c.subject ?? 'piece'}${c.detail ? `, ${c.detail}` : ''}`;
     case 'remove':
       return `${nation} · ${c.subject ?? 'a piece'} removed`;
     case 'off_board':

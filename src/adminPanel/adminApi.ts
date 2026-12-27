@@ -111,10 +111,20 @@ export async function changeResource(piece: AdminPiece, column: string, delta: n
   );
 }
 
-export async function addPieces(pieceType: string, nationId: string, count: number): Promise<Result<string>> {
+/**
+ * Give a nation `count` pieces of one type. `baseId` puts military units straight into that
+ * Military Base, stored dormant — the base may not be on the board yet (20261227005043); null
+ * leaves them unplaced, for the nation to place.
+ */
+export async function addPieces(
+  pieceType: string,
+  nationId: string,
+  count: number,
+  baseId: number | null = null,
+): Promise<Result<string>> {
   return call<string>(
     'admin_add_pieces',
-    { p_piece_type: pieceType, p_nation_id: nationId, p_count: count },
+    { p_piece_type: pieceType, p_nation_id: nationId, p_count: count, p_base_id: baseId },
     'The pieces could not be added.',
   );
 }

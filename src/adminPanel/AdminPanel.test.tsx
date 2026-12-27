@@ -361,9 +361,38 @@ describe('AdminPanel — Make a change', () => {
     fireEvent.change(within(box).getByLabelText('How many'), { target: { value: '2' } });
     fireEvent.click(within(box).getByRole('button', { name: 'Add' }));
     await waitFor(() =>
-      expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Truck', p_nation_id: 'A', p_count: 2 }),
+      expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Truck', p_nation_id: 'A', p_count: 2, p_base_id: null }),
     );
     expect(rpc).not.toHaveBeenCalledWith('add_piece', expect.anything());
+  });
+
+  it('can give single military units straight into a base that is not on the board yet', async () => {
+    answer({ admin_list_pieces: { data: PIECES_WITH_BASES, error: null } });
+    render(<AdminPanel />);
+    await ready();
+    const box = makeChange();
+    fireEvent.click(within(box).getByRole('radio', { name: 'Add pieces' }));
+    fireEvent.change(within(box).getByLabelText('Piece type'), { target: { value: 'Convoy' } });
+    fireEvent.change(within(box).getByLabelText('How many'), { target: { value: '3' } });
+    const where = within(box).getByLabelText('Where it goes');
+    await within(where).findByRole('option', { name: 'Stored in Military Base #3 (not on the board yet)' });
+    fireEvent.change(where, { target: { value: '53' } });
+    expect(within(box).getByText('Adds 3 × Convoy to Nation A, stored dormant in Military Base #3.')).toBeInTheDocument();
+    fireEvent.click(within(box).getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Convoy', p_nation_id: 'A', p_count: 3, p_base_id: 53 }),
+    );
+    expect(await screen.findByText('Gave Nation A 3 × Convoy, stored dormant in Military Base #3.')).toBeInTheDocument();
+  });
+
+  it('offers no base for a piece that cannot be stored (a Truck is not military)', async () => {
+    answer({ admin_list_pieces: { data: PIECES_WITH_BASES, error: null } });
+    render(<AdminPanel />);
+    await ready();
+    const box = makeChange();
+    fireEvent.click(within(box).getByRole('radio', { name: 'Add pieces' }));
+    fireEvent.change(within(box).getByLabelText('Piece type'), { target: { value: 'Truck' } });
+    expect(within(box).queryByLabelText('Where it goes')).not.toBeInTheDocument();
   });
 
   it('offers mines but not the facilities tabled for this game', async () => {
@@ -489,9 +518,9 @@ describe('AdminPanel — pre-attached combinations (rule 1)', () => {
     await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_list_pieces', { p_nation_id: 'A' }));
     const where = within(box).getByLabelText('Where it goes');
     expect(await within(where).findByRole('option', { name: 'Stored in Military Base #2 “North”' })).toBeInTheDocument();
-    // A base not on the board stores nothing: listed, greyed out, and says why.
-    const unplaced = within(where).getByRole('option', { name: 'Stored in Military Base #3 (not on the board — cannot store)' });
-    expect(unplaced).toBeDisabled();
+    // Founder, 2026-12-26: the host may stock a base that is not on the board yet.
+    const unplaced = within(where).getByRole('option', { name: 'Stored in Military Base #3 (not on the board yet)' });
+    expect(unplaced).not.toBeDisabled();
     fireEvent.change(where, { target: { value: '52' } });
     expect(
       within(box).getByText('Adds 1 × Battleship with 2 × Cruise Missile attached to Nation A, stored dormant in Military Base #2. It is not on the board.'),
@@ -564,7 +593,7 @@ describe('AdminPanel — pre-attached combinations (rule 1)', () => {
     expect(within(box).queryByRole('group', { name: 'Pre-attached combinations' })).not.toBeInTheDocument();
     fireEvent.click(within(box).getByRole('button', { name: 'Add' }));
     await waitFor(() =>
-      expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Truck', p_nation_id: 'A', p_count: 1 }),
+      expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Truck', p_nation_id: 'A', p_count: 1, p_base_id: null }),
     );
   });
 
