@@ -6,6 +6,7 @@ import {
   checkPlacement,
   layerAt,
   occupiedStructureCells,
+  offLandWarning,
   pieceLabel,
   placeContextFor,
   placementIntent,
@@ -521,6 +522,45 @@ describe('placementIntent', () => {
     expect(intent).toEqual({
       ok: false,
       status: { tone: 'notice', message: REFUSAL_MESSAGE['not-your-land'] },
+    });
+  });
+
+  // Founder, 2026-12-26: "Host can go anywhere, but if outside of the nation's owned land, give that
+  // warning before placing".
+  describe('the host placing for a nation', () => {
+    it('may place on another nation’s land (warned, not refused)', () => {
+      const map = discMap(6, 'plain');
+      const cellOwner = (q: number, r: number) => (q === 2 && r === 0 ? 'B' : null);
+      const intent = placementIntent({ ...base, map, cellOwner, q: 2, r: 0, host: true });
+      expect(intent.ok === true && intent.args).toMatchObject({ p_kind: 'settlement', p_q: 2, p_r: 0 });
+    });
+
+    it('may place a stored unit away from its base', () => {
+      const stored: PlaceablePiece = {
+        key: 'unit:4', kind: 'unit', globalId: 4, typeKey: 'Tank', label: 'Tank #4',
+        base: { globalId: 9, label: 'Military Base #1', planetId: null, q: null, r: null },
+      };
+      expect(placementIntent({ ...base, piece: stored, q: 2, r: 0, host: true }).ok).toBe(true);
+    });
+
+    it('still keeps land pieces off water and off occupied cells', () => {
+      expect(placementIntent({ ...base, map: discMap(3, 'ocean'), host: true }).ok).toBe(false);
+      const pieces = live({ facilities: [facility(5, 'A', { planet_id: 'p-test', q: 1, r: 0 })] });
+      expect(placementIntent({ ...base, pieces, host: true }).ok).toBe(false);
+    });
+  });
+
+  describe('offLandWarning', () => {
+    const owner = (q: number) => (q === 1 ? 'A' : q === 2 ? 'C' : null);
+    const at = (q: number, extra: Partial<Parameters<typeof offLandWarning>[0]> = {}) =>
+      offLandWarning({ nationId: 'A', frontier: false, cellOwner: owner, q, r: 0, ...extra });
+    it('is silent on the nation’s own land', () => expect(at(1)).toBeNull());
+    it('names the nation whose land it is', () =>
+      expect(at(2)).toBe("This cell is not Nation A's land — it belongs to Nation C."));
+    it('says when nobody owns the cell', () => expect(at(3)).toBe("This cell is not Nation A's land — nobody owns it."));
+    it('is silent on the open frontier and on a planet nobody has painted', () => {
+      expect(at(3, { frontier: true })).toBeNull();
+      expect(at(3, { cellOwner: undefined })).toBeNull();
     });
   });
 

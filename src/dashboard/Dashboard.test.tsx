@@ -2,7 +2,7 @@
 // fourth surface carrying the pause-freeze logic), the tab set, the board tab, and the
 // permanent operations rail. Heavy child panels and the 3D board are stubbed so only the
 // shell renders; useGameData, supabase auth, and the router are mocked.
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { Mock } from 'vitest';
@@ -120,6 +120,24 @@ describe('Dashboard nav countdown (pause freeze)', () => {
     const { container } = render(<Dashboard />);
     await act(async () => {}); // let the auth-check effect resolve
     expect(await axe(container)).toHaveNoViolations();
+  });
+
+  // Founder, 2026-12-26: the host's nation switcher lists only the nations that are playing.
+  it('offers the host only the playing nations to switch to', async () => {
+    vi.useRealTimers();
+    mockUseGameData.mockReturnValue({
+      ...context(),
+      profile: { role: 'Admin' },
+      nationScores: [
+        { id: 'A', isactive: true, total_points: 0 },
+        { id: 'B', isactive: true, total_points: 0 },
+        { id: 'Q', isactive: false, total_points: 0 },
+      ],
+    });
+    render(<Dashboard />);
+    await act(async () => {});
+    const options = within(screen.getByRole('combobox', { name: 'Switch nation' })).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['A', 'B']);
   });
 
   it('has no WCAG A/AA violations for an admin (nation switcher + tabs present)', async () => {

@@ -90,10 +90,11 @@ describe('placingBlockedByPause', () => {
   it('lets the host with controls on place a facility while paused', () => {
     expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'facility' })).toBe(false);
   });
-  it('blocks a unit or settlement, or nothing chosen, even for the host', () => {
-    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'unit' })).toBe(true);
-    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'settlement' })).toBe(true);
-    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: null })).toBe(true);
+  // Founder, 2026-12-26: "I really just need the host to be able to place things without starting the game".
+  it('lets the host with controls on place a unit or settlement while paused too', () => {
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'unit' })).toBe(false);
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: 'settlement' })).toBe(false);
+    expect(placingBlockedByPause({ paused: true, hostControls: true, kind: null })).toBe(false);
   });
   it('blocks the host with controls off, exactly as a nation sees it', () => {
     expect(placingBlockedByPause({ paused: true, hostControls: false, kind: 'facility' })).toBe(true);
@@ -107,8 +108,8 @@ describe('showsPausedNotice', () => {
     expect(showsPausedNotice({ paused: true, hostControls: true, kind: undefined })).toBe(false);
     expect(showsPausedNotice({ paused: true, hostControls: true, kind: 'facility' })).toBe(false);
   });
-  it('shows once the host picks a piece they cannot place while paused', () => {
-    expect(showsPausedNotice({ paused: true, hostControls: true, kind: 'unit' })).toBe(true);
+  it('stays quiet for the host whatever they pick — they can place anything while paused', () => {
+    expect(showsPausedNotice({ paused: true, hostControls: true, kind: 'unit' })).toBe(false);
   });
   it('shows to a player, or the host with Admin off, whatever is picked', () => {
     expect(showsPausedNotice({ paused: true, hostControls: false, kind: undefined })).toBe(true);

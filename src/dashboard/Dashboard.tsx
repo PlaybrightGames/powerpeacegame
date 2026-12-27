@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { switchableNations } from '../lib/switchableNations';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { supabase } from '../supabaseClient';
 import { GameProvider, useGameData } from '../GameContext';
@@ -108,7 +109,7 @@ function DashboardContent() {
   // placing the piece (src/lib/placeRequest.ts). The shell only switches tabs; it never reads it.
   useEffect(() => subscribePlacementRequest(() => openView(BOARD_VIEW)), [openView]);
   const boardMounted = isBoardMounted(activeView, shellMode);
-  const { loading, nationId, notifications, profile } = useGameData();
+  const { loading, nationId, notifications, profile, nationScores } = useGameData();
   const timerString = useIntervalCountdown();
   const [showNotifications, setShowNotifications] = useState(false);
   const navigate = useNavigate();
@@ -144,7 +145,8 @@ function DashboardContent() {
   }, []);
 
   const isAdmin = profile?.role === 'Admin';
-  const alphabet = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i));
+  // Only the playing nations (founder, 2026-12-26), plus the one the host is on now.
+  const switchable = switchableNations(nationScores, nationId);
 
   // UNREAD, not undismissed. Before `is_read` existed this counted everything not
   // dismissed, so the badge only cleared by making a notification disappear — reading
@@ -190,8 +192,10 @@ function DashboardContent() {
             <span>Nation: {nationId}</span>
             {isAdmin && (
               <select aria-label="Switch nation" value={nationId || ''} onChange={handleNationChange} style={SELECT_STYLE}>
-                {alphabet.map(letter => (
-                  <option key={letter} value={letter}>{letter}</option>
+                {switchable.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.playing ? n.id : `${n.id} (not playing)`}
+                  </option>
                 ))}
               </select>
             )}

@@ -57,21 +57,21 @@ export function hostControlsOn(role: string | null | undefined, setting: boolean
 /**
  * Whether placing a piece is blocked by the pause. Founder, 2026-12-17: "When the admin control
  * option is on, the admin should also be allowed to place facilities while the game is paused."
- * The server already lets the host write while paused (`play_is_locked` exempts `is_admin()`).
+ * Widened 2026-12-26 to EVERY piece — "I really just need the host to be able to place things
+ * without starting the game". The server already lets the host write while paused
+ * (`play_is_locked` exempts `is_admin()`). Players are still blocked.
  */
 export function placingBlockedByPause(input: { paused: boolean; hostControls: boolean; kind: string | null | undefined }): boolean {
   if (!input.paused) return false;
-  return !(input.hostControls && input.kind === 'facility');
+  return !input.hostControls;
 }
 
 /**
- * Whether the Pieces panel says "the game is paused … nothing can be changed". Not to the host with
- * admin controls on before they have picked a piece: they CAN place facilities, so telling them
- * nothing can be changed is wrong. Once they pick a unit, it is true again and shows.
+ * Whether the Pieces panel says "the game is paused … nothing can be changed". Never to the host with
+ * admin controls on, who can place anything while paused (2026-12-26).
  */
 export function showsPausedNotice(input: { paused: boolean; hostControls: boolean; kind: string | null | undefined }): boolean {
-  if (!placingBlockedByPause(input)) return false;
-  return !(input.hostControls && input.kind == null);
+  return placingBlockedByPause(input);
 }
 
 /**

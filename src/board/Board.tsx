@@ -164,6 +164,7 @@ import {
   placementIntent,
   statusFromRpc,
   unplacedPieces,
+  offLandWarning,
   type PlacementStatus,
   planetForSlot,
   layerAt,
@@ -2504,6 +2505,7 @@ function BoardScene() {
     const intent = placementIntent({
       piece: selected,
       nationId,
+      host: hostControls,   // the host may place anywhere (2026-12-26); off its land is warned, not refused
       slot,
       planets: dbPlanets,
       q,
@@ -2544,6 +2546,7 @@ function BoardScene() {
     const intent = placementIntent({
       piece: selected,
       nationId,
+      host: hostControls,   // the host may place anywhere (2026-12-26); off its land is warned, not refused
       slot,
       planets: dbPlanets,
       q,
@@ -2583,6 +2586,20 @@ function BoardScene() {
       setPlacing(false);
     }
   };
+
+  /** The host's warning for a pending piece off its nation's land, or null. */
+  const pendingWarning = (() => {
+    if (!hostControls || !pending || !nationId) return null;
+    const planet = planetForSlot(dbPlanets, pending.slot);
+    if (!planet) return null;
+    return offLandWarning({
+      nationId,
+      frontier: planet.is_frontier,
+      cellOwner: cellOwnerFor(pending.slot),
+      q: pending.q,
+      r: pending.r,
+    });
+  })();
 
   /**
    * Ship mode is two clicks with the same handler: the FIRST picks the structure to ship from, the
@@ -4477,6 +4494,7 @@ function BoardScene() {
           setPending(null);
           setStatus(null);
         }}
+        pendingWarning={pendingWarning}
         preview={
           selected ? (
             <PiecePreview

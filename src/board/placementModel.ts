@@ -364,6 +364,14 @@ export interface PlacementIntentInput {
    * cell. Omitted, every piece on a journey is taken to be on its way.
    */
   now?: number;
+  /**
+   * The HOST is placing (admin controls on), for `nationId` — which may be another nation. The host
+   * may go anywhere (founder, 2026-12-26): the land rule and the stored-unit "next to its base" rule
+   * are skipped, as `place_piece` skips them for `is_admin()`. Terrain, occupancy and the board's
+   * edge still apply. A cell off that nation's land is warned about before confirming
+   * ({@link offLandWarning}), not refused.
+   */
+  host?: boolean;
 }
 
 /** `cell_taken_refusal`'s structure-on-structure answer; the board says that one its own way. */
@@ -416,7 +424,7 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     };
   }
 
-  const fromBase = baseRefusal(piece.base, planet.planet_id, q, r);
+  const fromBase = input.host ? null : baseRefusal(piece.base, planet.planet_id, q, r);
   if (fromBase) return { ok: false, status: { tone: 'notice', message: fromBase } };
 
   // One piece per cell — Troops and Tanks may share (founder, 2026-12-16; `place_piece` since
@@ -435,7 +443,8 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     map,
     pieces,
     nationId,
-    frontier: planet.is_frontier,
+    // The host may place on any nation's land: no land gate, exactly as on the open frontier.
+    frontier: planet.is_frontier || input.host === true,
     cellOwner: input.cellOwner,
     buildRights: input.buildRights,
     planetId: planet.planet_id,
@@ -471,6 +480,27 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
       p_facing: facing,
     },
   };
+}
+
+/**
+ * The host's warning before placing a piece off its nation's land (founder, 2026-12-26: "Host can go
+ * anywhere, but if outside of the nation's owned land, give that warning before placing"). Null on
+ * the nation's own land, on the open frontier, and on a planet with no painted owners (where nobody
+ * owns anything, so "outside its land" means nothing).
+ */
+export function offLandWarning(input: {
+  nationId: string;
+  frontier: boolean;
+  cellOwner?: (q: number, r: number) => string | null;
+  q: number;
+  r: number;
+}): string | null {
+  if (input.frontier || !input.cellOwner) return null;
+  const owner = input.cellOwner(input.q, input.r);
+  if (owner === input.nationId) return null;
+  return owner
+    ? `This cell is not Nation ${input.nationId}'s land — it belongs to Nation ${owner}.`
+    : `This cell is not Nation ${input.nationId}'s land — nobody owns it.`;
 }
 
 /**

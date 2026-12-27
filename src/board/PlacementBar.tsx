@@ -110,6 +110,8 @@ export interface PlacementBarProps {
   onConfirmPlacement?: () => void;
   /** Take it back off the board without writing anything. */
   onCancelPlacement?: () => void;
+  /** Said above "Place it here" when the host's pending piece is off that nation's land. */
+  pendingWarning?: string | null;
 }
 
 /**
@@ -178,6 +180,7 @@ export function PlacementBar({
   pendingPlacement = false,
   onConfirmPlacement,
   onCancelPlacement,
+  pendingWarning,
 }: PlacementBarProps) {
   const hasPieces = pieces.length > 0;
   const selected = pieces.find((p) => p.key === selectedKey) ?? null;
@@ -278,6 +281,11 @@ export function PlacementBar({
                   then there is nothing to confirm — and hidden again the moment it is written, so
                   the panel never offers to place a piece that is already placed. The board owns
                   both verbs; this bar only decides when they are on offer. */}
+              {pendingPlacement && pendingWarning && (
+                <p style={{ ...STATUS_STYLE, color: '#ffcc80' }} role="alert">
+                  {pendingWarning} Place it here anyway?
+                </p>
+              )}
               {pendingPlacement && (
                 <div style={CONFIRM_ROW_STYLE}>
                   <button
