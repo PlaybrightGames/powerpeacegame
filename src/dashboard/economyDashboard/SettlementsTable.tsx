@@ -5,6 +5,7 @@ import { useGameData } from '../../GameContext';
 import '../../styles/economyStyles.css'; 
 import { negativeTextColor, resourceColors, stableTextColor } from '../../styleConstants';
 import { createPortal } from 'react-dom';
+import { settlementRate } from '../../lib/settlementRate';
 
 
 const DISPLAY_RESOURCES = [
@@ -129,7 +130,7 @@ export function SettlementsTable() {
 
                     // 1. Keep them as pure numbers for the calculations down the chain
                     let reserveVal: number = 0;
-                    const crVal: number = Number(s[`${backendKey}_cr` as keyof Settlement]) || 0;
+                    const crVal: number = settlementRate(s, backendKey); // + unit fuel on a capital (balance 0.7)
 
                     if (res === 'Treasury') {
                       // Treat Treasury as 0 or map specific logic if it doesn't experience consumption

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useGameData } from '../../GameContext';
+import { settlementRate } from '../../lib/settlementRate';
 import '../../styles/economyStyles.css'; 
 
 const resourceColors: Record<string, string> = {
@@ -159,7 +160,7 @@ export function NationalEconomyHeader() {
       totals.consumption['Oxygen'] += (Number(s.oxygen_cr) || 0);
       totals.consumption['Food'] += (Number(s.food_cr) || 0);
       totals.consumption['Water'] += (Number(s.water_cr) || 0);
-      totals.consumption['Fuel'] += (Number(s.fuel_cr) || 0);
+      totals.consumption['Fuel'] += settlementRate(s, 'fuel'); // + unit fuel (balance 0.7)
     });
 
     return totals;

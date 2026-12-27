@@ -37,6 +37,8 @@ import {
 } from '../lib/placement';
 import { classifyRpcMessage, type RpcSeverity } from '../lib/rpcStatus';
 import { axialDistance, axialNeighbors, type Axial } from '../lib/hex';
+import { TERRAIN_TYPES, type TerrainType } from '../lib/terrain';
+import { TERRAIN_LABEL } from './cellPaintStyle';
 import { MILITARY_BASE_TYPE, WORKER_TYPE, unitState } from '../lib/militaryState';
 import { PIECE_KIND_LABEL, type LivePiece, type PieceKind } from './livePieces';
 import { cellTakenRefusal, occupantsAt } from '../lib/cellOccupancy';
@@ -58,6 +60,12 @@ export interface PlaceablePiece {
   label: string;
   /** Must stand on the shore — a facility whose type has `requires_coast` (Oxygen Condenser). */
   requiresCoast?: boolean;
+  /** The only terrains it may stand on — its facility type's `allowed_terrains` (Oil Well: desert). */
+  allowedTerrains?: readonly TerrainType[];
+  /** Must stand on water touching land — its type's `requires_port` (Hydro Power Plant). */
+  requiresPort?: boolean;
+  /** Must stand on the planet's outer edge — its type's `requires_edge` (Solar Power Plant). */
+  requiresEdge?: boolean;
   /**
    * The Military Base a STORED unit is waiting in. Rule 2: "When placing, it MUST be
    * placed in a cell right next to the military base" — so a piece carrying this may only go on a
@@ -88,8 +96,36 @@ export interface PlaceableInput {
    * `null`/omitted keeps every row (used by tests and by the admin view of the data).
    */
   nationId?: string | null;
-  /** The facility types, for each facility's `requires_coast`. Omitted, no facility needs a shore. */
-  facilityTypes?: readonly Pick<FacilityType, 'facility_type' | 'requires_coast'>[];
+  /**
+   * The facility types, for each facility's terrain rules (`requires_coast`, `allowed_terrains`,
+   * `requires_port`, `requires_edge`). Omitted, every facility may go on any land.
+   */
+  facilityTypes?: readonly Pick<
+    FacilityType,
+    'facility_type' | 'requires_coast' | 'allowed_terrains' | 'requires_port' | 'requires_edge'
+  >[];
+}
+
+/** The terrain rules one facility type carries, as {@link PlaceablePiece} holds them. */
+type TerrainRule = Pick<PlaceablePiece, 'requiresCoast' | 'allowedTerrains' | 'requiresPort' | 'requiresEdge'>;
+
+/**
+ * A facility type's terrain rules, from its row (balance sheet 0.7b). Only the rules it actually
+ * has are set; an unknown terrain name in `allowed_terrains` is dropped rather than trusted.
+ */
+export function terrainRuleOf(
+  type: Pick<FacilityType, 'requires_coast' | 'allowed_terrains' | 'requires_port' | 'requires_edge'> | undefined,
+): TerrainRule {
+  if (!type) return {};
+  const allowed = (type.allowed_terrains ?? []).filter((t): t is TerrainType =>
+    (TERRAIN_TYPES as readonly string[]).includes(t),
+  );
+  return {
+    ...(type.requires_coast === true ? { requiresCoast: true } : {}),
+    ...(allowed.length > 0 ? { allowedTerrains: allowed } : {}),
+    ...(type.requires_port === true ? { requiresPort: true } : {}),
+    ...(type.requires_edge === true ? { requiresEdge: true } : {}),
+  };
 }
 
 /**
@@ -172,9 +208,7 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
     });
   }
 
-  const coastTypes = new Set(
-    (input.facilityTypes ?? []).filter((t) => t.requires_coast === true).map((t) => t.facility_type),
-  );
+  const typeRows = new Map((input.facilityTypes ?? []).map((t) => [t.facility_type, t]));
   for (const f of input.facilities ?? []) {
     if (!isUnplaced(f) || !ownedBy(f.owner_nation, nationId)) continue;
     const typeKey = typeof f.facility_type === 'string' ? f.facility_type : null;
@@ -184,7 +218,7 @@ export function unplacedPieces(input: PlaceableInput): PlaceablePiece[] {
       globalId: f.global_id,
       typeKey,
       label: pieceLabel('facility', typeKey, f.global_id),
-      ...(typeKey && coastTypes.has(typeKey) ? { requiresCoast: true } : {}),
+      ...terrainRuleOf(typeKey ? typeRows.get(typeKey) : undefined),
     });
   }
 
@@ -260,6 +294,10 @@ export interface PlaceContextInput {
   piece?: PlacingPiece | null;
   /** The piece must stand on the shore (its facility type's `requires_coast`). */
   requiresCoast?: boolean;
+  /** Its facility type's `allowed_terrains`, `requires_port` and `requires_edge` (balance 0.7b). */
+  allowedTerrains?: readonly TerrainType[];
+  requiresPort?: boolean;
+  requiresEdge?: boolean;
   /** The piece is a bridge section, which may stand on water ({@link BRIDGE_BUILD_RULES}). */
   bridge?: boolean;
 }
@@ -278,12 +316,18 @@ export function placeContextFor(input: PlaceContextInput): PlaceContext {
   const occupied = occupiedStructureCells(input.pieces);
   const requiresCoast = input.requiresCoast === true;
   const rules = input.bridge ? BRIDGE_BUILD_RULES : undefined;
-  if (input.frontier) return { map: input.map, occupied, requiresCoast, rules };
+  const terrain = {
+    ...(input.allowedTerrains && input.allowedTerrains.length > 0 ? { allowedTerrains: input.allowedTerrains } : {}),
+    ...(input.requiresPort ? { requiresPort: true } : {}),
+    ...(input.requiresEdge ? { requiresEdge: true } : {}),
+  };
+  if (input.frontier) return { map: input.map, occupied, requiresCoast, rules, ...terrain };
   return {
     map: input.map,
     occupied,
     requiresCoast,
     rules,
+    ...terrain,
     onOwnLand: buildOwnedLand({
       nationId: input.nationId ?? '',
       cellOwner: input.cellOwner,
@@ -450,9 +494,12 @@ export function placementIntent(input: PlacementIntentInput): PlacementIntent {
     planetId: planet.planet_id,
     piece: { kind: piece.kind, id: piece.globalId },
     requiresCoast: piece.requiresCoast,
+    allowedTerrains: piece.allowedTerrains,
+    requiresPort: piece.requiresPort,
+    requiresEdge: piece.requiresEdge,
     bridge,
   });
-  if (!verdict.ok) return { ok: false, status: refusalStatus(verdict.reason) };
+  if (!verdict.ok) return { ok: false, status: refusalStatus(verdict.reason, piece.allowedTerrains) };
 
   // A bridge joins the sections along its line, up to three (`place_piece` counts the same way).
   if (bridge) {
@@ -546,7 +593,10 @@ export const REFUSAL_MESSAGE: Record<Refusal, string> = {
   'off-map': 'That cell is off the edge of the planet.',
   wasteland: '☢ That cell is nuclear wasteland: nothing can be built or placed there.',
   'unbuildable-terrain': 'That ground cannot be built on — pick land, not ocean or open space.',
+  'wrong-terrain': 'That terrain is not allowed for this piece.',
   'not-coast': 'This has to be built on the shore — pick land right next to water. The moon has no shore.',
+  'not-port': 'This has to be built on water right next to land.',
+  'not-edge': 'This has to be built on the outer edge of the planet.',
   occupied: 'Another structure already stands on that cell.',
   'not-your-land':
     'That cell belongs to another nation. You need a build-rights contract to build there.',
@@ -570,8 +620,17 @@ export const TONE_LABEL: Record<RpcSeverity, string> = {
 };
 
 /** A client-side refusal, phrased for the player. Never reaches the server. */
-export function refusalStatus(reason: Refusal): PlacementStatus {
+export function refusalStatus(reason: Refusal, allowed?: readonly TerrainType[]): PlacementStatus {
+  if (reason === 'wrong-terrain' && allowed && allowed.length > 0) {
+    return { tone: 'notice', message: `This can only be built on ${terrainList(allowed)}.` };
+  }
   return { tone: 'notice', message: REFUSAL_MESSAGE[reason] };
+}
+
+/** "Desert", "Water", "Plain, Forest or Swamp" — the paint panel's own names. */
+export function terrainList(types: readonly TerrainType[]): string {
+  const names = types.map((t) => TERRAIN_LABEL[t]);
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
 }
 
 /**

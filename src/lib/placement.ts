@@ -75,10 +75,46 @@ export function isCoastal(map: PlanetMap, q: number, r: number): boolean {
   });
 }
 
+/**
+ * Is cell `(q, r)` a PORT cell — water with land in at least one of its six neighbours? "Port
+ * required means it has to be placed on a water cell that is touching a land cell" (founder,
+ * 2026-12-26) — the mirror of {@link isCoastal}.
+ */
+export function isPort(map: PlanetMap, q: number, r: number): boolean {
+  const tile = map.tileAt(q, r);
+  if (!tile || !isWater(tile.type)) return false;
+  return axialNeighbors({ q, r }).some((nb) => {
+    const nt = map.tileAt(nb.q, nb.r);
+    return nt !== undefined && !isWater(nt.type) && nt.type !== 'space';
+  });
+}
+
+/**
+ * Is cell `(q, r)` on the planet's OUTER EDGE — one of its six neighbours is off the planet? "Edge
+ * required means it has to be placed on the very outer edge of cells on a planet" (founder,
+ * 2026-12-26). A cell the host deleted is past the edge too, so the cell inside it counts.
+ */
+export function isEdge(map: PlanetMap, q: number, r: number): boolean {
+  if (!map.tileAt(q, r)) return false;
+  return axialNeighbors({ q, r }).some((nb) => map.tileAt(nb.q, nb.r) === undefined);
+}
+
 /** Why a placement failed (or that it's allowed). */
 export type PlaceResult =
   | { ok: true }
-  | { ok: false; reason: 'off-map' | 'wasteland' | 'unbuildable-terrain' | 'not-coast' | 'occupied' | 'not-your-land' };
+  | {
+      ok: false;
+      reason:
+        | 'off-map'
+        | 'wasteland'
+        | 'unbuildable-terrain'
+        | 'wrong-terrain'
+        | 'not-coast'
+        | 'not-port'
+        | 'not-edge'
+        | 'occupied'
+        | 'not-your-land';
+    };
 
 /** Inputs for a placement check on one planet. */
 export interface PlaceContext {
@@ -90,6 +126,15 @@ export interface PlaceContext {
   rules?: BuildRules;
   /** The piece must stand on the shore ({@link isCoastal}) — a facility type's `requires_coast`. */
   requiresCoast?: boolean;
+  /**
+   * The only terrains it may stand on — a facility type's `allowed_terrains`, water included when
+   * it lists `ocean`. Absent: the usual buildable ground ({@link isBuildable}).
+   */
+  allowedTerrains?: readonly TerrainType[];
+  /** Must stand on water touching land ({@link isPort}) — a facility type's `requires_port`. */
+  requiresPort?: boolean;
+  /** Must stand on the planet's outer edge ({@link isEdge}) — a facility type's `requires_edge`. */
+  requiresEdge?: boolean;
 }
 
 /** The cell key used in the occupancy set — `"q,r"`. */
@@ -103,8 +148,15 @@ export const cellKey = (q: number, r: number): string => `${q},${r}`;
 export function canPlace(q: number, r: number, ctx: PlaceContext): PlaceResult {
   if (!ctx.map.tileAt(q, r)) return { ok: false, reason: 'off-map' };
   if (ctx.map.tileAt(q, r)?.wasteland) return { ok: false, reason: 'wasteland' };
-  if (!isBuildable(ctx.map, q, r, ctx.rules)) return { ok: false, reason: 'unbuildable-terrain' };
+  if (ctx.allowedTerrains && ctx.allowedTerrains.length > 0) {
+    const type = ctx.map.tileAt(q, r)?.type;
+    if (type === undefined || !ctx.allowedTerrains.includes(type)) return { ok: false, reason: 'wrong-terrain' };
+  } else if (!isBuildable(ctx.map, q, r, ctx.rules)) {
+    return { ok: false, reason: 'unbuildable-terrain' };
+  }
   if (ctx.requiresCoast && !isCoastal(ctx.map, q, r)) return { ok: false, reason: 'not-coast' };
+  if (ctx.requiresPort && !isPort(ctx.map, q, r)) return { ok: false, reason: 'not-port' };
+  if (ctx.requiresEdge && !isEdge(ctx.map, q, r)) return { ok: false, reason: 'not-edge' };
   if (ctx.occupied?.has(cellKey(q, r))) return { ok: false, reason: 'occupied' };
   if (ctx.onOwnLand && !ctx.onOwnLand(q, r)) return { ok: false, reason: 'not-your-land' };
   return { ok: true };

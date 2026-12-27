@@ -358,6 +358,15 @@ export interface FacilityType {
      */
     requires_coast?: boolean;
     /**
+     * The painted terrains it may be built on (balance sheet 0.7b, 20261227045918) — e.g. Oil Well
+     * `['desert']`, Fishing Boat `['ocean']` (painted Water). Null = any land. Checked by `canPlace`.
+     */
+    allowed_terrains?: string[] | null;
+    /** Must stand on a water cell touching land (Hydro Power Plant). Checked by `canPlace`. */
+    requires_port?: boolean;
+    /** Must stand on the planet's outer edge (Solar Power Plant). Checked by `canPlace`. */
+    requires_edge?: boolean;
+    /**
      * Health a new facility of this type starts with (Military Base 300, Launcher 30). Null = the
      * `facilities.health` column default — read it through `facilityMaxHealth()`.
      */
@@ -407,6 +416,8 @@ export interface Settlement extends BoardPositionFields {
     water_cr: number;
     food_cr: number;
     oxygen_cr: number;
+    /** Fuel its nation's units on the board burn each cycle — capital only, else 0 (20261227043651). */
+    unit_fuel_cr: number | null;
     steel_cr: number;
     aluminum_cr: number;
     copper_cr: number;

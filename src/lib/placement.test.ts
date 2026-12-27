@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { isBuildable, canPlace, cellKey, buildOwnedLand, isCoastal, activeBuildRights } from './placement';
+import { isBuildable, canPlace, cellKey, buildOwnedLand, isCoastal, isPort, isEdge, activeBuildRights } from './placement';
 import { loadPlanetMap, type PlanetMap } from './mapData';
 import { hexesInRange } from './hex';
 import type { TerrainType } from './terrain';
@@ -170,5 +170,74 @@ describe('build rights by landowner, place and piece', () => {
       { from: 'B', planetId: 'p1', q: 2, r: 3, piece: null },
     ]);
     expect(activeBuildRights(contracts, [grant], null)).toEqual([]);
+  });
+});
+
+// Balance sheet 0.7b (founder, 2026-12-26): terrain lists, port and edge.
+describe('isPort ("a water cell that is touching a land cell")', () => {
+  const m = map();
+  it('is water next to land', () => {
+    expect(isPort(m, 3, 0)).toBe(true); // ocean, next to the (2,0) plain
+  });
+  it('is never land, and never open water with no land beside it', () => {
+    expect(isPort(m, 2, 0)).toBe(false);
+    const sea = loadPlanetMap({
+      planetId: 'sea',
+      tiles: hexesInRange(2).map(({ q, r }) => ({ q, r, height: 0, layer: 0, type: 'ocean' as TerrainType })),
+    });
+    expect(isPort(sea, 0, 0)).toBe(false);
+  });
+  it('is false off the map', () => {
+    expect(isPort(m, 9, 9)).toBe(false);
+  });
+});
+
+describe('isEdge ("the very outer edge of cells on a planet")', () => {
+  const m = map();
+  it('is a cell with a neighbour off the planet', () => {
+    expect(isEdge(m, -3, 0)).toBe(true);
+    expect(isEdge(m, 3, 0)).toBe(true);
+  });
+  it('is not an inner cell, or a cell off the map', () => {
+    expect(isEdge(m, 0, 0)).toBe(false);
+    expect(isEdge(m, 2, 0)).toBe(false);
+    expect(isEdge(m, 9, 9)).toBe(false);
+  });
+  it('counts a hole (a deleted cell) as past the edge', () => {
+    const holed = loadPlanetMap({
+      planetId: 'holed',
+      tiles: hexesInRange(3)
+        .filter(({ q, r }) => !(q === 1 && r === 0))
+        .map(({ q, r }) => ({ q, r, height: 0, layer: 0, type: 'plain' as TerrainType })),
+    });
+    expect(isEdge(holed, 0, 0)).toBe(true);
+  });
+});
+
+describe('canPlace with terrain rules', () => {
+  const m = map();
+  it('a water-only piece goes on water, and is refused on land', () => {
+    expect(canPlace(3, 0, { map: m, allowedTerrains: ['ocean'] })).toEqual({ ok: true });
+    expect(canPlace(0, 0, { map: m, allowedTerrains: ['ocean'] })).toEqual({ ok: false, reason: 'wrong-terrain' });
+  });
+  it('a land list allows only those terrains', () => {
+    expect(canPlace(0, 0, { map: m, allowedTerrains: ['plain', 'forest', 'swamp'] })).toEqual({ ok: true });
+    expect(canPlace(0, 0, { map: m, allowedTerrains: ['desert'] })).toEqual({ ok: false, reason: 'wrong-terrain' });
+  });
+  it('port: water touching land', () => {
+    expect(canPlace(3, 0, { map: m, allowedTerrains: ['ocean'], requiresPort: true })).toEqual({ ok: true });
+    const sea = loadPlanetMap({
+      planetId: 'sea',
+      tiles: hexesInRange(2).map(({ q, r }) => ({ q, r, height: 0, layer: 0, type: 'ocean' as TerrainType })),
+    });
+    expect(canPlace(0, 0, { map: sea, allowedTerrains: ['ocean'], requiresPort: true })).toEqual({ ok: false, reason: 'not-port' });
+  });
+  it('edge: only the outer ring', () => {
+    expect(canPlace(-3, 0, { map: m, requiresEdge: true })).toEqual({ ok: true });
+    expect(canPlace(0, 0, { map: m, requiresEdge: true })).toEqual({ ok: false, reason: 'not-edge' });
+  });
+  it('terrain + coast together (Snow Cell Power Plant: snow and coast)', () => {
+    expect(canPlace(2, 0, { map: m, allowedTerrains: ['plain'], requiresCoast: true })).toEqual({ ok: true });
+    expect(canPlace(0, 0, { map: m, allowedTerrains: ['plain'], requiresCoast: true })).toEqual({ ok: false, reason: 'not-coast' });
   });
 });

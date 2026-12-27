@@ -13,6 +13,8 @@ import {
   planetForSlot,
   refusalStatus,
   statusFromRpc,
+  terrainList,
+  terrainRuleOf,
   unplacedPieces,
   type PlaceablePiece,
 } from './placementModel';
@@ -468,6 +470,60 @@ describe('placementIntent', () => {
         facilityTypes: [{ facility_type: 'Oxygen Condenser', requires_coast: true }, { facility_type: 'Tier I Factory', requires_coast: false }],
       });
       expect(pieces.map((p) => [p.globalId, p.requiresCoast === true])).toEqual([[7, true], [8, false]]);
+    });
+  });
+
+  // Balance sheet 0.7b (founder, 2026-12-26): each facility's allowed terrain, port and edge.
+  describe('a facility with terrain rules', () => {
+    const rig = { key: 'facility:9', kind: 'facility', globalId: 9, typeKey: 'Oil Rig', label: 'Oil Rig #9', allowedTerrains: ['ocean'] } as const;
+    const well = { key: 'facility:10', kind: 'facility', globalId: 10, typeKey: 'Oil Well', label: 'Oil Well #10', allowedTerrains: ['desert'] } as const;
+    const hydro = { key: 'facility:11', kind: 'facility', globalId: 11, typeKey: 'Hydro Power Plant', label: 'Hydro Power Plant #11', allowedTerrains: ['ocean'], requiresPort: true } as const;
+    const solar = { key: 'facility:12', kind: 'facility', globalId: 12, typeKey: 'Solar Power Plant', label: 'Solar Power Plant #12', requiresEdge: true } as const;
+
+    it('a water piece goes on water — which an ordinary facility may not', () => {
+      const map = discMap(3, 'plain', { '1,0': 'ocean' });
+      expect(placementIntent({ ...base, map, piece: rig, q: 1, r: 0 }).ok).toBe(true);
+      const plainFactory = { key: 'facility:13', kind: 'facility', globalId: 13, typeKey: 'Tier I Factory', label: 'Tier I Factory #13' } as const;
+      expect(placementIntent({ ...base, map, piece: plainFactory, q: 1, r: 0 }).ok).toBe(false);
+    });
+
+    it('is refused on the wrong terrain, naming the right one', () => {
+      const intent = placementIntent({ ...base, piece: well, q: 1, r: 0 });
+      expect(intent.ok === false && intent.status.message).toBe('This can only be built on Desert.');
+      const onLand = placementIntent({ ...base, piece: rig, q: 1, r: 0 });
+      expect(onLand.ok === false && onLand.status.message).toBe('This can only be built on Water.');
+    });
+
+    it('port: water next to land, not open sea', () => {
+      const map = discMap(3, 'ocean', { '0,0': 'plain' });
+      expect(placementIntent({ ...base, map, piece: hydro, q: 1, r: 0 }).ok).toBe(true);
+      const far = placementIntent({ ...base, map, piece: hydro, q: 3, r: 0 });
+      expect(far.ok === false && far.status.message).toMatch(/water right next to land/);
+    });
+
+    it('edge: the outer ring only', () => {
+      expect(placementIntent({ ...base, piece: solar, q: 3, r: 0 }).ok).toBe(true);
+      const inner = placementIntent({ ...base, piece: solar, q: 1, r: 0 });
+      expect(inner.ok === false && inner.status.message).toMatch(/outer edge/);
+    });
+
+    it('reads every rule from its facility type, and drops an unknown terrain name', () => {
+      expect(terrainRuleOf({ allowed_terrains: ['snow'], requires_coast: true })).toEqual({ allowedTerrains: ['snow'], requiresCoast: true });
+      expect(terrainRuleOf({ allowed_terrains: ['ocean'], requires_port: true })).toEqual({ allowedTerrains: ['ocean'], requiresPort: true });
+      expect(terrainRuleOf({ requires_edge: true })).toEqual({ requiresEdge: true });
+      expect(terrainRuleOf({ allowed_terrains: ['lava'] })).toEqual({});
+      expect(terrainRuleOf(undefined)).toEqual({});
+      const pieces = unplacedPieces({
+        ...EMPTY_ROWS,
+        facilities: [facility(9, 'A', {}, 'Crop Field')],
+        facilityTypes: [{ facility_type: 'Crop Field', allowed_terrains: ['plain', 'forest', 'swamp'] }],
+      });
+      expect(pieces[0].allowedTerrains).toEqual(['plain', 'forest', 'swamp']);
+    });
+
+    it('names terrains the way the paint panel does', () => {
+      expect(terrainList(['plain', 'forest', 'swamp'])).toBe('Plain, Forest or Swamp');
+      expect(terrainList(['ocean'])).toBe('Water');
     });
   });
 

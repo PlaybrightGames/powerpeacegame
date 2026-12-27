@@ -1,6 +1,7 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { Facility, Settlement, ShipmentItem, Unit, UnitType } from '../../types';
 import { totalInTransit } from './shipmentManifest';
+import { settlementRate } from '../../lib/settlementRate';
 import { useGameData } from '../../GameContext';
 import { supabase } from '../../supabaseClient';
 import { OperatingCostsTable } from './OperatingCostsTable';
@@ -115,7 +116,7 @@ import { HoverPopover } from '../HoverPopover';
     let value = true;
 
     settlements.forEach(s => {
-      if (settlementAmount(s, getBackendKey(resource)) < settlementAmount(s, getBackendKey(resource)+'_cr'))
+      if (settlementAmount(s, getBackendKey(resource)) < settlementRate(s, getBackendKey(resource)))
         {
           value = false
         }
@@ -226,7 +227,7 @@ export function NationalResourceFlowTable() {
       totals.consumption['Oxygen'] += (Number(s.oxygen_cr) || 0);
       totals.consumption['Food'] += (Number(s.food_cr) || 0);
       totals.consumption['Water'] += (Number(s.water_cr) || 0);
-      totals.consumption['Fuel'] += (Number(s.fuel_cr) || 0);
+      totals.consumption['Fuel'] += settlementRate(s, 'fuel'); // + unit fuel (balance 0.7)
     });
 
     //console.log("Raw Production Data:", totals.rawProduction);
@@ -410,10 +411,10 @@ function StockpileFeedbackIcon({ resource: r, stockpileAmount: rA, consumptionAm
                   <div key={s.global_id} className='storage-pill' style={{fontSize: 'small', fontFamily: 'inherit', gap: '5px'}}> 
                       <div style={{color: stableTextColor}}>{s.name}: </div>
                       {
-                        (settlementAmount(s, getBackendKey(r)) >= settlementAmount(s, getBackendKey(r)+'_cr')) ?
-                        <div style={{color: additiveTextColor}}> {settlementAmount(s, getBackendKey(r)).toLocaleString()}/{settlementAmount(s, getBackendKey(r)+'_cr').toLocaleString()} {r} ✅ </div>
+                        (settlementAmount(s, getBackendKey(r)) >= settlementRate(s, getBackendKey(r))) ?
+                        <div style={{color: additiveTextColor}}> {settlementAmount(s, getBackendKey(r)).toLocaleString()}/{settlementRate(s, getBackendKey(r)).toLocaleString()} {r} ✅ </div>
                         :
-                        <div style={{color: negativeTextColor}}> {settlementAmount(s, getBackendKey(r)).toLocaleString()}/{settlementAmount(s, getBackendKey(r)+'_cr').toLocaleString()} {r} ⚠️ </div>
+                        <div style={{color: negativeTextColor}}> {settlementAmount(s, getBackendKey(r)).toLocaleString()}/{settlementRate(s, getBackendKey(r)).toLocaleString()} {r} ⚠️ </div>
                       }
                   </div>
                 ))
