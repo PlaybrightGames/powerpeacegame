@@ -176,6 +176,19 @@
 .ap-card { background: #1e1e1e; border: 1px solid #333; border-radius: 6px; padding: 0.9rem; }
 .ap-card h3 { margin: 0 0 8px; font-size: 0.9rem; text-align: left; color: #fff; }
 .ap-card-danger { border-color: #5a2a2a; }
+/* The reset menu (ResetMenu): every choice spelled out, then what goes and what stays. */
+.ap-reset-group { border: none; margin: 12px 0 0; padding: 0; min-width: 0; }
+.ap-reset-group legend { margin-bottom: 4px; }
+.ap-reset-opt { display: flex; gap: 10px; align-items: flex-start; padding: 6px 8px; border-radius: 4px; cursor: pointer; line-height: 1.45; }
+.ap-reset-opt:hover { background: #262626; }
+.ap-reset-opt input { margin-top: 3px; accent-color: #ff8a80; flex: none; }
+.ap-reset-sub { display: block; color: #a0a0a0; font-size: 0.75rem; }
+.ap-reset-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 14px; }
+.ap-reset-box { background: #161616; border: 1px solid #333; border-radius: 4px; padding: 10px; }
+.ap-reset-box h4 { margin: 0; font-size: 0.8rem; font-weight: 600; text-align: left; }
+.ap-reset-box ul { margin: 4px 0 0; padding-left: 1.1em; line-height: 1.6; }
+.ap-reset-clears { color: #ff8a80; }
+.ap-reset-keeps { color: #9be29b; }
 .ap-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); }
 .ap-section-title {
   font-size: 0.65rem; /* economyStyles .section-title */

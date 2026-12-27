@@ -100,6 +100,12 @@ describe('the host change log', () => {
     [row({ kind: 'colour', detail: 'default' }), 'Nation G color set back to its default'],
     [row({ kind: 'add', subject: 'Truck', delta: 2 }), 'Nation G given 2 × Truck'],
     [row({ kind: 'remove', subject: 'Truck #9' }), 'Nation G · Truck #9 removed'],
+    [
+      row({ kind: 'off_board', subject: 'Mine #2', detail: 'its cell (3, -1) on p1 was deleted' }),
+      'Nation G · Mine #2 taken off the board (its cell (3, -1) on p1 was deleted)',
+    ],
+    // A reset is for the whole game: no nation (20261227003319).
+    [row({ kind: 'reset', nation_id: null, detail: 'game history, points, money' }), 'Game reset: cleared game history, points, money'],
   ])('words %o as one sentence', (change, text) => {
     expect(describeHostChange(change)).toBe(text);
   });

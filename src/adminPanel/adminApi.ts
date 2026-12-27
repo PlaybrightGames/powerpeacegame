@@ -12,6 +12,7 @@ import { supabase } from '../supabaseClient';
 import { classifyRpcMessage } from '../lib/rpcStatus';
 import type { HostChange } from '../lib/adminAdjust';
 import type { LoadoutRider } from '../lib/loadouts';
+import type { ResetChoices, ResetCounts } from './resetChoices';
 
 export type Result<T = void> = ({ ok: true } & (T extends void ? unknown : { value: T })) | { ok: false; error: string };
 
@@ -228,4 +229,17 @@ export async function dismissAlert(id: number): Promise<Result> {
   } catch (err) {
     return failure(err, 'Could not dismiss the alert.');
   }
+}
+
+/** How much each reset choice would clear (`admin_reset_counts`, 20261227003319). */
+export async function fetchResetCounts(): Promise<Result<ResetCounts>> {
+  return call<ResetCounts>('admin_reset_counts', undefined, 'Could not count what a reset would clear.');
+}
+
+/**
+ * Reset the game by the host's choices (`admin_reset_game`, 20261227003319). Settlements, cells and
+ * colours are always kept; the game is left paused. Returns what was cleared.
+ */
+export async function resetGame(choices: ResetChoices): Promise<Result<{ cleared: string[] }>> {
+  return call<{ cleared: string[] }>('admin_reset_game', { p_choices: choices }, 'The reset was refused.');
 }

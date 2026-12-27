@@ -27,7 +27,7 @@ import './adminPanel.css';
  *
  *   Game      — the game's run state (green playing / red paused), Advance, the clock, Make a change,
  *               alerts, what changed; nations on the right
- *   Settings  — interval length, planet spin, restart
+ *   Settings  — interval length, planet spin, the reset menu (what to clear, ticked by the host)
  *   a nation  — click its row: a window with everything about it (incl. switching it on/off)
  *
  * Founder, 2026-12-14: no purple, no pill tabs, "This interval" renamed, the pause button first and
@@ -295,7 +295,7 @@ function AdminPanelContent() {
             {activeTab === 'nations' && nationsPanel}
 
             {activeTab === 'game' && (
-              <GameSection gameState={gameState} planets={planets} refresh={refresh} report={report} advance={advance} />
+              <GameSection gameState={gameState} planets={planets} refresh={refresh} report={report} />
             )}
           </main>
 

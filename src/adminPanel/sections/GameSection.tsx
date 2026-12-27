@@ -5,22 +5,20 @@ import { resolveIntervalMs } from '../../lib/interval';
 import { resolveSpinDirection, type SpinDirection } from '../../lib/rotation';
 import type { gameStateData, Planet } from '../../types';
 import type { AdminStatus } from '../adminUi';
+import { ResetMenu } from './ResetMenu';
 
 export interface GameSectionProps {
   gameState: gameStateData;
   planets: readonly Planet[];
   refresh: () => Promise<void> | void;
   report: (status: AdminStatus) => void;
-  /** Restart runs through the same advance the header's button uses. */
-  advance: () => Promise<void>;
 }
 
-/** Game settings: how long an interval is, which way each planet turns, and restarting. */
-export function GameSection({ gameState, planets, refresh, report, advance }: GameSectionProps) {
+/** Game settings: how long an interval is, which way each planet turns, and the reset menu. */
+export function GameSection({ gameState, planets, refresh, report }: GameSectionProps) {
   const currentMinutes = resolveIntervalMs(gameState.interval_length_ms) / 60000;
   const [minutes, setMinutes] = useState(String(currentMinutes));
   const [busy, setBusy] = useState(false);
-  const [confirmRestart, setConfirmRestart] = useState(false);
 
   const saveInterval = async () => {
     const value = Number(minutes);
@@ -53,16 +51,6 @@ export function GameSection({ gameState, planets, refresh, report, advance }: Ga
       // Refetch rather than wait on realtime, which is not reliably delivering changes.
       await refresh();
     }
-  };
-
-  const restart = async () => {
-    setConfirmRestart(false);
-    setBusy(true);
-    // Restart is a full reset inside interval_update(), queued and then run by one advance.
-    const { error } = await supabase.from('game_state').update({ queue_action: 'restart' }).eq('id', gameState.id);
-    if (error) report({ tone: 'error', message: error.message });
-    else await advance();
-    setBusy(false);
   };
 
   const changed = Number(minutes) !== currentMinutes;
@@ -123,29 +111,9 @@ export function GameSection({ gameState, planets, refresh, report, advance }: Ga
             );
           })}
         </div>
-
-        <div className="ap-card ap-card-danger">
-          <h3>Restart the game</h3>
-          <p className="ap-hint">Resets the whole game to its starting state at once. This cannot be undone.</p>
-          {confirmRestart ? (
-            <div className="ap-row" role="group" aria-label="Confirm restart">
-              <span>Restart the game now?</span>
-              <button type="button" className="ap-btn ap-btn-danger" onClick={() => void restart()} disabled={busy}>
-                Yes, restart
-              </button>
-              <button type="button" className="ap-btn" onClick={() => setConfirmRestart(false)}>
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <div className="ap-row">
-              <button type="button" className="ap-btn ap-btn-danger" onClick={() => setConfirmRestart(true)} disabled={busy}>
-                Restart game…
-              </button>
-            </div>
-          )}
-        </div>
       </div>
+
+      <ResetMenu refresh={refresh} report={report} />
     </section>
   );
 }

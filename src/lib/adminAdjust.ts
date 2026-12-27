@@ -116,13 +116,19 @@ export function groupAfterHealth(
   return { size, left: Math.min(size, Math.max(1, Math.ceil(newHealth / each))) };
 }
 
-export type HostChangeKind = 'treasury' | 'points' | 'health' | 'resource' | 'playing' | 'colour' | 'add' | 'remove';
+export type HostChangeKind =
+  | 'treasury' | 'points' | 'health' | 'resource' | 'playing' | 'colour' | 'add' | 'remove'
+  /** A piece taken off the board because the host deleted its cell (20261226035244). */
+  | 'off_board'
+  /** A game reset (20261227003319): for the whole game, so `nation_id` is null. */
+  | 'reset';
 
 /** One row of the host's change log (`host_changes`, migration 20261213220000). */
 export interface HostChange {
   id: number;
   created_at: string;
-  nation_id: string;
+  /** Null only for a game-wide change (a reset). */
+  nation_id: string | null;
   kind: HostChangeKind;
   subject: string | null;
   resource: string | null;
@@ -162,6 +168,10 @@ export function describeHostChange(c: HostChange): string {
       return `${nation} given ${plain(d)} × ${c.subject ?? 'piece'}`;
     case 'remove':
       return `${nation} · ${c.subject ?? 'a piece'} removed`;
+    case 'off_board':
+      return `${nation} · ${c.subject ?? 'a piece'} taken off the board (${c.detail ?? 'its cell was deleted'})`;
+    case 'reset':
+      return c.detail ? `Game reset: cleared ${c.detail}` : 'Game reset';
   }
 }
 

@@ -128,6 +128,12 @@ const LOG = [
   { id: 2, created_at: new Date().toISOString(), nation_id: 'C', kind: 'treasury', subject: null, resource: null, delta: -200, result: 1340, detail: null, reason: 'fine for the dispute' },
 ];
 
+const RESET_COUNTS = {
+  feed: 33711, notifications: 66, scoring_events: 12, contracts: 4, host_log: 46, wasteland: 0,
+  facilities: 13, units: 16, moving_units: 0, missiles_in_flight: 0, build_orders: 0, shipments: 1,
+  cycle: 370, interval: 3705,
+};
+
 /** RPCs answered by name; anything else is a plain SUCCESS. */
 function answer(overrides: Record<string, unknown> = {}) {
   rpc.mockImplementation(async (fn: string) => {
@@ -138,6 +144,8 @@ function answer(overrides: Record<string, unknown> = {}) {
     if (fn === 'admin_change_health') return { data: 7, error: null };
     if (fn === 'admin_change_treasury') return { data: 950, error: null };
     if (fn === 'admin_removal_fallout') return { data: [], error: null };
+    if (fn === 'admin_reset_counts') return { data: RESET_COUNTS, error: null };
+    if (fn === 'admin_reset_game') return { data: { cleared: ['game history', 'points'] }, error: null };
     return { data: 'SUCCESS', error: null };
   });
 }
@@ -816,14 +824,58 @@ describe('AdminPanel — Game settings', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Only the host can change which way a planet spins/);
   });
 
-  it('asks before restarting, and restarts only on the second click', async () => {
+  // Founder, 2026-12-26: the old "Restart game" only set the clock to 0 and un-paused the game.
+  it('has no old Restart button: the reset menu replaced it', async () => {
     render(<AdminPanel />);
     await openSettings();
-    fireEvent.click(screen.getByRole('button', { name: 'Restart game…' }));
-    expect(rpc).not.toHaveBeenCalledWith('admin_advance_interval');
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, restart' }));
-    await waitFor(() => expect(rpc).toHaveBeenCalledWith('admin_advance_interval'));
-    expect(from).toHaveBeenCalledWith('game_state');
+    expect(screen.queryByRole('button', { name: 'Restart game…' })).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Reset the game' })).toBeInTheDocument();
+  });
+
+  it('shows real numbers, and a shortcut ticks the founder\'s restart that keeps every piece', async () => {
+    render(<AdminPanel />);
+    await openSettings();
+    expect(await screen.findByText('Delete every unit (16)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Restart, keep all pieces' }));
+    expect(screen.getByRole('checkbox', { name: /^Game history/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Money: every nation/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Delete every facility/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /^Delete every unit/ })).not.toBeChecked();
+    // Points come from the history, so they go with it and cannot be unticked on their own.
+    expect(screen.getByRole('checkbox', { name: /^Points back to 0/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /^Points back to 0/ })).toBeChecked();
+    const keeps = screen.getByRole('heading', { name: 'Stays as it is' }).parentElement as HTMLElement;
+    expect(within(keeps).getByText('Settlements, where they stand')).toBeInTheDocument();
+    expect(within(keeps).getByText('Units (not ticked)')).toBeInTheDocument();
+  });
+
+  it('runs nothing until RESET is typed, then sends exactly what is ticked', async () => {
+    render(<AdminPanel />);
+    await openSettings();
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^Game history/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reset the game' }));
+    expect(await screen.findByText('Type RESET to confirm.')).toBeInTheDocument();
+    expect(rpc).not.toHaveBeenCalledWith('admin_reset_game', expect.anything());
+    fireEvent.change(screen.getByLabelText('Type RESET to confirm'), { target: { value: 'RESET' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset the game' }));
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith('admin_reset_game', {
+        p_choices: {
+          clock: false, history: true, points: true, contracts: false, host_log: false,
+          wasteland: false, money: false, materials: false, facilities: false, units: false,
+        },
+      }),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('Game reset: cleared game history, points. The game is paused.');
+  });
+
+  it('refuses to run with nothing ticked', async () => {
+    render(<AdminPanel />);
+    await openSettings();
+    fireEvent.change(await screen.findByLabelText('Type RESET to confirm'), { target: { value: 'RESET' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset the game' }));
+    expect(await screen.findByText('Tick at least one thing to reset.')).toBeInTheDocument();
+    expect(rpc).not.toHaveBeenCalledWith('admin_reset_game', expect.anything());
   });
 
   it('has no WCAG A/AA accessibility violations', async () => {
