@@ -42,16 +42,17 @@ export const REFERENCE_PLANET_AUTHORED_DIAMETER = 2112;
 export const PIECE_WORLD_SCALE = ((PLANET_WORLD_RADIUS * 2) / REFERENCE_PLANET_AUTHORED_DIAMETER) * CELL_SCALE;
 
 /**
- * The tallest piece the board draws, in AUTHORED units: the Bomber carrying an ICBM (2026-12-15
- * art), whose missile stands nearly upright on its back — 136.43 against the City's 128.55.
+ * The tallest piece the board draws, in AUTHORED units: the Capital (2026-12-26 art), whose
+ * flagpole tops out at 143.04 — over the Bomber carrying an ICBM (136.43, its missile nearly upright
+ * on its back) and the City (128.55).
  *
  * Measured from the shipped pack (`public/packs/base/pieces/*.glb`, every node transform applied),
  * not guessed — `pieceClearance.integration.test.ts` re-measures the pack and fails if new art
- * outgrows it, which is exactly how the City and then the Bomber + ICBM were caught. A bomber is
+ * outgrows it, which is exactly how the City, the Bomber + ICBM and then the Capital were caught. A bomber is
  * a flyer, but it also stands on the ground between flights, and other craft must clear it there.
  * For scale: the City is 128.55, the Tier IV Factory 50.5, a Tier I 33.5, a truck 27.2.
  */
-export const TALLEST_PIECE_AUTHORED_HEIGHT = 136.43;
+export const TALLEST_PIECE_AUTHORED_HEIGHT = 143.04;
 
 /** That piece's drawn height, at the one scale every piece is drawn at. */
 export const TALLEST_PIECE_WORLD_HEIGHT = TALLEST_PIECE_AUTHORED_HEIGHT * PIECE_WORLD_SCALE;
@@ -82,14 +83,18 @@ export function pieceScaleForCellSize(cellSize: number): number {
  * (founder, 2026-11-29). Mountains look after themselves — the lift is measured from the ground
  * directly below, so a flight rises with the terrain it crosses. BUILDINGS do not: they stand on
  * that ground and have height of their own, and the tallest of them — the City — is 2.28 units of
- * it (3.04 before pieces shrank with the cells, 2026-12-24). An earlier 2.40 cruise flew a whisker UNDER the Tier IV Factory's roof. Half again over the
- * tallest piece leaves it clearly above everything on the board, and it tracks the art: the number
- * is derived, so new, taller art raises the cruise instead of flying through it.
+ * it (3.04 before pieces shrank with the cells, 2026-12-24). An earlier 2.40 cruise flew a whisker UNDER the Tier IV Factory's roof.
+ *
+ * Three times the tallest piece (the Capital, 2026-12-26): founder, 2026-12-26 — flyers should fly
+ * high enough that there is "a clear space vs ground", and chose an empty gap TWO buildings tall
+ * between the top of the tallest piece and a flyer (it was 1.6×, a gap of 0.6 of a building). It
+ * tracks the art: the number is derived, so new, taller art raises the cruise instead of flying
+ * through it.
  *
  * Between planets is a different number (`FLIGHT_ALTITUDE`): nothing to clear out there, and the
  * board is six times wider, so the arc has to be bigger to read at all.
  */
-export const AIR_CRUISE_ALTITUDE = TALLEST_PIECE_WORLD_HEIGHT * 1.6;
+export const AIR_CRUISE_ALTITUDE = TALLEST_PIECE_WORLD_HEIGHT * 3;
 
 /**
  * The world-unit span of ONE board cell, in each axis.
@@ -125,5 +130,8 @@ export function cellFill(
  *
  * Its own number, not `AIR_CRUISE_ALTITUDE`: there is nothing to clear out in open space, and the
  * board is six times wider than a planet, so the climb has to be bigger to read as a flight at all.
+ * It must stay ABOVE the on-planet cruise, or a craft leaving for another planet would dip on the
+ * way: a quarter over it (it was a fixed 6 while the cruise was about 4; the cruise rose to about
+ * 7.6 on 2026-12-26, so this follows it, about 9.5).
  */
-export const FLIGHT_ALTITUDE = 6;
+export const FLIGHT_ALTITUDE = AIR_CRUISE_ALTITUDE * 1.25;

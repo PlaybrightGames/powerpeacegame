@@ -660,6 +660,15 @@
       "source": "artist",
       "team_color": true,
       "team_color_note": "almost the whole model"
+    },
+    {
+      "key": "Capital",
+      "display_name": "Capital",
+      "asset_ref": "pieces/capital",
+      "added": "2026-12-26",
+      "source": "artist",
+      "team_color": true,
+      "team_color_note": "almost the whole model, the flagpole on top included"
     }
   ],
   "loadouts": [

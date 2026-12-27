@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 import {
   AIR_CRUISE_ALTITUDE,
+  FLIGHT_ALTITUDE,
   PIECE_WORLD_SCALE,
   TALLEST_PIECE_AUTHORED_HEIGHT,
 } from './pieceScale';
@@ -123,6 +124,16 @@ describe('a flyer clears everything on the ground', () => {
     expect(AIR_CRUISE_ALTITUDE).toBeGreaterThan(worldHeight);
     // Not merely a hair over it: new art should not need a code change to stay clear.
     expect(AIR_CRUISE_ALTITUDE / worldHeight).toBeGreaterThan(1.25);
+  });
+
+  it('leaves an empty gap two buildings tall over the tallest piece (founder, 2026-12-26)', () => {
+    const worldHeight = measured[0].authored * PIECE_WORLD_SCALE;
+    // 1.99, not 2: the recorded tallest height is rounded to two decimals (143.04 against 143.045).
+    expect(AIR_CRUISE_ALTITUDE - worldHeight).toBeGreaterThan(1.99 * worldHeight);
+  });
+
+  it('flies between planets higher than over one, so a craft leaving never dips', () => {
+    expect(FLIGHT_ALTITUDE).toBeGreaterThan(AIR_CRUISE_ALTITUDE);
   });
 
   it('keeps the recorded tallest-piece height honest', () => {
