@@ -10,6 +10,7 @@ import { ShipmentHistory } from './ShipmentHistory';
 import { shippingUnits } from './shippingUnits';
 import { carrierName, facilityNameWithType, unitName, unitNameWithType, unitTypeLabel } from '../../lib/pieceNames';
 import { RenamePieceDialog } from '../RenamePieceDialog';
+import { SendEnergyDialog } from './SendEnergyDialog';
 
 /**
  * Cargo is moved from the 3D board now — that is where you can see what sits next to what, and a
@@ -21,7 +22,8 @@ import { RenamePieceDialog } from '../RenamePieceDialog';
  * back, untouched. Tracked in DEFERRED_TODO.md.
  *
  * "Send Payment" (`pay_nation`) is deliberately NOT hidden: paying another nation is not a board
- * action, and this is the only place in the app that offers it.
+ * action, and this is the only place in the app that offers it. "Send Energy" (`send_energy`,
+ * founder 2026-12-26) sits beside it for the same reason: energy moves instantly, not by shipment.
  */
 const SHOW_CARGO_ACTIONS = false;
 
@@ -33,7 +35,7 @@ const SHOW_CARGO_ACTIONS = false;
 export function ShipmentsTable({ showCargoActions = SHOW_CARGO_ACTIONS }: { showCargoActions?: boolean } = {}) {
   const { shipments, shipmentItems, units, facilityTypes, unitTypes, profile, settlements, facilities } = useGameData();
   
-  const [activeModal, setActiveModal] = useState<null | 'delivery' | 'payment' | 'transfer' | 'load'>(null);
+  const [activeModal, setActiveModal] = useState<null | 'delivery' | 'payment' | 'transfer' | 'load' | 'energy'>(null);
   const [transferForm, setTransferForm] = useState({ shipmentId: '', resource: '', amount: '', unitGlobalId: '' });
   const transferSourceShipment = shipments?.find(s => s.shipment_id === parseInt(transferForm.shipmentId));
   const [payNationInput, setPayNationInput] = useState('');
@@ -181,6 +183,9 @@ const handleTransfer = async (e: React.FormEvent) => {
 
         <button className="btn-primary" onClick={() => setActiveModal('payment')}>
           Send Payment
+        </button>
+        <button className="btn-primary" onClick={() => setActiveModal('energy')}>
+          Send Energy
         </button>
       </header>
 
@@ -528,6 +533,8 @@ const handleTransfer = async (e: React.FormEvent) => {
     </div>
   </div>
 )}
+
+{activeModal === 'energy' && <SendEnergyDialog onClose={closeModal} />}
 
 {activeModal === 'payment' && (
   <div className="modal-overlay">

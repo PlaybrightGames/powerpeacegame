@@ -15,7 +15,7 @@ import { axe } from '../../test/axe';
 
 // ShipmentsTable now mounts ShipmentHistory, which declares the feed with `useLiveFeed()`. The
 // provider is mocked away here, so a no-op is all this suite needs from it.
-vi.mock('../../GameContext', () => ({ useGameData: vi.fn(), useLiveFeed: () => {} }));
+vi.mock('../../GameContext', () => ({ useGameData: vi.fn(), useLiveFeed: () => {}, useLiveBoard: () => {} }));
 const mockRpc = vi.fn();
 vi.mock('../../supabaseClient', () => ({
   supabase: { from: vi.fn(), rpc: (...a: unknown[]) => mockRpc(...a) },
