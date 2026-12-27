@@ -14,6 +14,7 @@ import { classifyRpcMessage } from '../lib/rpcStatus';
 import type { HostChange } from '../lib/adminAdjust';
 import type { LoadoutRider } from '../lib/loadouts';
 import type { ResetChoices, ResetCounts } from './resetChoices';
+import type { GamePreset } from './presets';
 
 export type Result<T = void> = ({ ok: true } & (T extends void ? unknown : { value: T })) | { ok: false; error: string };
 
@@ -271,4 +272,24 @@ export async function fetchResetCounts(): Promise<Result<ResetCounts>> {
  */
 export async function resetGame(choices: ResetChoices): Promise<Result<{ cleared: string[] }>> {
   return call<{ cleared: string[] }>('admin_reset_game', { p_choices: choices }, 'The reset was refused.');
+}
+
+// ── Game presets (migration 20261227054844) ───────────────────────────────────────────────────────
+/** The saved presets, newest first, without their snapshots. */
+export async function fetchPresets(): Promise<Result<GamePreset[]>> {
+  return call<GamePreset[]>('admin_list_presets', undefined, 'Could not load the presets.');
+}
+/** Save the game's starting setup as a new preset; the server dates it. */
+export async function savePreset(name: string, note: string): Promise<Result<{ id: number; name: string }>> {
+  return call<{ id: number; name: string }>('admin_save_preset', { p_name: name, p_note: note || null }, 'The preset was not saved.');
+}
+/** Replace every piece, nation's economy and painted cell with the preset's. Pauses the game. */
+export async function loadPreset(id: number): Promise<Result<{ name: string }>> {
+  return call<{ name: string }>('admin_load_preset', { p_id: id }, 'The preset was not loaded.');
+}
+export async function renamePreset(id: number, name: string, note: string): Promise<Result<string>> {
+  return call<string>('admin_rename_preset', { p_id: id, p_name: name, p_note: note || null }, 'The preset was not renamed.');
+}
+export async function deletePreset(id: number): Promise<Result<string>> {
+  return call<string>('admin_delete_preset', { p_id: id }, 'The preset was not deleted.');
 }

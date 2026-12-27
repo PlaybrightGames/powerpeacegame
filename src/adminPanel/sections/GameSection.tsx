@@ -6,6 +6,7 @@ import { resolveSpinDirection, type SpinDirection } from '../../lib/rotation';
 import type { gameStateData, Planet } from '../../types';
 import type { AdminStatus } from '../adminUi';
 import { ResetMenu } from './ResetMenu';
+import { PresetsMenu } from './PresetsMenu';
 
 export interface GameSectionProps {
   gameState: gameStateData;
@@ -113,6 +114,7 @@ export function GameSection({ gameState, planets, refresh, report }: GameSection
         </div>
       </div>
 
+      <PresetsMenu refresh={refresh} report={report} />
       <ResetMenu refresh={refresh} report={report} />
     </section>
   );

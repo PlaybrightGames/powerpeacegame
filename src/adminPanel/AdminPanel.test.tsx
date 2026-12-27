@@ -145,6 +145,7 @@ function answer(overrides: Record<string, unknown> = {}) {
     if (fn === 'admin_change_treasury') return { data: 950, error: null };
     if (fn === 'admin_removal_fallout') return { data: [], error: null };
     if (fn === 'admin_reset_counts') return { data: RESET_COUNTS, error: null };
+    if (fn === 'admin_list_presets') return { data: [], error: null };
     if (fn === 'admin_settlement_suggestions') {
       return { data: { Capital: { max_health: 350, food_cr: 15 }, City: { max_health: 250 }, Town: { max_health: 150, food_cr: 10, treasury_cr: 25000 } }, error: null };
     }

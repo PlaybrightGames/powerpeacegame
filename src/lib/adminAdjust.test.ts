@@ -121,6 +121,10 @@ describe('the host change log', () => {
     ],
     // A reset is for the whole game: no nation (20261227003319).
     [row({ kind: 'reset', nation_id: null, detail: 'game history, points, money' }), 'Game reset: cleared game history, points, money'],
+    // Presets (20261227054844): game-wide, named by subject.
+    [row({ kind: 'preset_saved', nation_id: null, subject: 'Standard 12' }), 'Saved the game as the preset "Standard 12"'],
+    [row({ kind: 'preset_loaded', nation_id: null, subject: 'Standard 12' }), 'Loaded the preset "Standard 12"'],
+    [row({ kind: 'preset_deleted', nation_id: null, subject: 'Standard 12' }), 'Deleted the preset "Standard 12"'],
   ])('words %o as one sentence', (change, text) => {
     expect(describeHostChange(change)).toBe(text);
   });

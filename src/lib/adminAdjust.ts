@@ -135,7 +135,9 @@ export type HostChangeKind =
   /** A piece taken off the board because the host deleted its cell (20261226035244). */
   | 'off_board'
   /** A game reset (20261227003319): for the whole game, so `nation_id` is null. */
-  | 'reset';
+  | 'reset'
+  /** A preset saved, loaded or deleted (20261227054844): game-wide; `subject` is the preset's name. */
+  | 'preset_saved' | 'preset_loaded' | 'preset_deleted';
 
 /** One row of the host's change log (`host_changes`, migration 20261213220000). */
 export interface HostChange {
@@ -186,6 +188,12 @@ export function describeHostChange(c: HostChange): string {
       return `${nation} · ${c.subject ?? 'a piece'} taken off the board (${c.detail ?? 'its cell was deleted'})`;
     case 'reset':
       return c.detail ? `Game reset: cleared ${c.detail}` : 'Game reset';
+    case 'preset_saved':
+      return `Saved the game as the preset "${c.subject ?? ''}"`;
+    case 'preset_loaded':
+      return `Loaded the preset "${c.subject ?? ''}"`;
+    case 'preset_deleted':
+      return `Deleted the preset "${c.subject ?? ''}"`;
   }
 }
 
