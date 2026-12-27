@@ -36,9 +36,10 @@ export const LoginPage = () => {
     setLoading(true);
     setError(null);
 
-    // Basic client-side validation before hitting the API
-    if (username.trim().length < 3) {
-      setError("Player ID must be at least 3 characters.");
+    // Only an empty ID is refused here. Player IDs are short (a1, b2 …, made by
+    // tools/create-player-logins.mjs); a 3-character minimum used to lock every player out.
+    if (username.trim().length === 0) {
+      setError("Enter your Player ID.");
       setLoading(false);
       return;
     }
