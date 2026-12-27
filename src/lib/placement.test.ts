@@ -212,6 +212,21 @@ describe('isEdge ("the very outer edge of cells on a planet")', () => {
     });
     expect(isEdge(holed, 0, 0)).toBe(true);
   });
+  // Founder bug report, 2026-12-26: a real planet's map keeps the cells around the disc the bake's
+  // ray missed, typed 'space'. The outer ring borders those, not nothing — it must still be the edge.
+  it('counts space around the planet as past the edge (the real maps)', () => {
+    const inSpace = loadPlanetMap({
+      planetId: 'baked',
+      tiles: hexesInRange(4).map(({ q, r }) => ({
+        q, r, height: 0, layer: 0,
+        type: (Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r)) === 4 ? 'space' : 'plain') as TerrainType,
+      })),
+    });
+    expect(isEdge(inSpace, 3, 0)).toBe(true);    // the outer ring of land
+    expect(isEdge(inSpace, -3, 3)).toBe(true);
+    expect(isEdge(inSpace, 2, 0)).toBe(false);   // one ring in
+    expect(isEdge(inSpace, 4, 0)).toBe(false);   // a space cell is not the planet's edge
+  });
 });
 
 describe('canPlace with terrain rules', () => {

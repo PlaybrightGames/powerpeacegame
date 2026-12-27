@@ -95,8 +95,16 @@ export function isPort(map: PlanetMap, q: number, r: number): boolean {
  * 2026-12-26). A cell the host deleted is past the edge too, so the cell inside it counts.
  */
 export function isEdge(map: PlanetMap, q: number, r: number): boolean {
-  if (!map.tileAt(q, r)) return false;
-  return axialNeighbors({ q, r }).some((nb) => map.tileAt(nb.q, nb.r) === undefined);
+  const tile = map.tileAt(q, r);
+  if (!tile || tile.type === 'space') return false;
+  // Off the planet is EITHER no cell at all (deleted, or past the baked grid) OR a 'space' cell: the
+  // bake keeps the cells around the disc that its ray missed, typed 'space'. Counting only missing
+  // cells made every real planet edge-less, so a Solar Power Plant was refused on its outer ring
+  // (founder bug report, 2026-12-26).
+  return axialNeighbors({ q, r }).some((nb) => {
+    const nt = map.tileAt(nb.q, nb.r);
+    return nt === undefined || nt.type === 'space';
+  });
 }
 
 /** Why a placement failed (or that it's allowed). */
