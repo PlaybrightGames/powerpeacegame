@@ -140,6 +140,26 @@ describe('Dashboard nav countdown (pause freeze)', () => {
     expect(options.map((o) => o.textContent)).toEqual(['A', 'B']);
   });
 
+  // Founder, 2026-12-26: players get the guide where the host's ADMIN VIEW sits.
+  it('gives a player a How to play link to the guide, opening in a new tab', async () => {
+    vi.useRealTimers();
+    render(<Dashboard />);
+    await act(async () => {});
+    const link = screen.getByRole('link', { name: 'How to play (opens in a new tab)' });
+    expect(link).toHaveAttribute('href', `${import.meta.env.BASE_URL}guide/index.html`);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(screen.queryByRole('button', { name: 'ADMIN VIEW' })).not.toBeInTheDocument();
+  });
+
+  it('shows the host ADMIN VIEW in that spot instead of the guide link', async () => {
+    vi.useRealTimers();
+    mockUseGameData.mockReturnValue({ ...context(), profile: { role: 'Admin' } });
+    render(<Dashboard />);
+    await act(async () => {});
+    expect(screen.getByRole('button', { name: 'ADMIN VIEW' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /How to play/ })).not.toBeInTheDocument();
+  });
+
   it('has no WCAG A/AA violations for an admin (nation switcher + tabs present)', async () => {
     vi.useRealTimers();
     mockUseGameData.mockReturnValue({

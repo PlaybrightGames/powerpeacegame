@@ -85,6 +85,8 @@ const PANEL_COLUMN_STYLE: React.CSSProperties = { ...DASHBOARD_CONTAINER, ...CHR
  */
 const CHROME_LAYER_STYLE: React.CSSProperties = { position: 'relative', zIndex: 1, pointerEvents: 'none' };
 const ADMIN_BTN_STYLE: React.CSSProperties = { backgroundColor: '#d97706', color: 'white', border: 'none', padding: '8px 12px', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', whiteSpace: 'nowrap' };
+// #6b3fd4: the guide's own purple; white on it is 6.9:1 (WCAG AA).
+const GUIDE_LINK_STYLE: React.CSSProperties = { ...ADMIN_BTN_STYLE, backgroundColor: '#6b3fd4', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' };
 const SELECT_STYLE: React.CSSProperties = { backgroundColor: '#333', color: 'white', border: '1px solid #555', borderRadius: '4px', padding: '2px 5px', fontSize: '14px', marginLeft: '10px' };
 
 function DashboardContent() {
@@ -241,7 +243,16 @@ function DashboardContent() {
               )}
             </button>
 
-            {isAdmin && <button onClick={() => navigate('/admin')} style={ADMIN_BTN_STYLE}>ADMIN VIEW</button>}
+            {/* Founder, 2026-12-26: players get the how-to-play guide where the host's ADMIN VIEW sits.
+                The guide is a static page in public/guide/, opened in its own tab. */}
+            {isAdmin ? (
+              <button onClick={() => navigate('/admin')} style={ADMIN_BTN_STYLE}>ADMIN VIEW</button>
+            ) : (
+              <a href={`${import.meta.env.BASE_URL}guide/index.html`} target="_blank" rel="noopener noreferrer" style={GUIDE_LINK_STYLE}
+                aria-label="How to play (opens in a new tab)">
+                HOW TO PLAY
+              </a>
+            )}
           </div>
         </nav>
 
