@@ -1415,8 +1415,14 @@ function CameraRig({
 }
 
 /**
- * The open space between the tiles (placeholder — a plane, not terrain). Clickable: open space is
- * somewhere a spacecraft can park (founder, 2026-09-11).
+ * The open space between the tiles. Clickable: open space is somewhere a spacecraft can park
+ * (founder, 2026-09-11).
+ *
+ * INVISIBLE (founder, 2026-12-26: "remove black bottom from board, just show the chosen space or
+ * black background"): it used to be a dark floor under the planets. It draws nothing now, so the
+ * background behind the board (stars or plain black, from Settings) shows through, but it stays in
+ * the scene because the click that parks a craft in open space lands on it. `colorWrite` and
+ * `depthWrite` off rather than `visible={false}`, which would stop the raycast too.
  */
 function OceanPlane({ onSpaceClick }: { onSpaceClick?: (point: { x: number; z: number }) => void }) {
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
@@ -1431,11 +1437,10 @@ function OceanPlane({ onSpaceClick }: { onSpaceClick?: (point: { x: number; z: n
     <mesh
       rotation={[-Math.PI / 2, 0, 0]}
       position={[0, -BODY_DEPTH - 0.2, 0]}
-      receiveShadow
       onClick={handleClick}
     >
       <planeGeometry args={[BOX_SIZE * 2.6, BOX_SIZE * 2.6]} />
-      <meshStandardMaterial color="#0b141d" roughness={0.95} metalness={0.0} />
+      <meshBasicMaterial colorWrite={false} depthWrite={false} />
     </mesh>
   );
 }
@@ -4084,7 +4089,7 @@ function BoardScene() {
         {/* Fog fades only the distant stars into the background. */}
         <fog attach="fog" args={['#06080b', 200, 560]} />
         <ambientLight intensity={0.55} />
-        {/* Key light (well above the board) casts the tile shadows onto the stage plane. */}
+        {/* Key light (well above the board) casts the pieces' shadows onto the planets. */}
         <directionalLight
           castShadow
           position={[60, 130, 70]}

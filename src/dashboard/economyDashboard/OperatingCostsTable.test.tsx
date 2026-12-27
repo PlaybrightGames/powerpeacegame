@@ -57,6 +57,13 @@ describe('OperatingCostsTable', () => {
     expect(amountAfter('Total:')).toBe(`$${(10000).toLocaleString()}`);
   });
 
+  // Founder, 2026-12-26: "make the operating cost title more obvious" — a real heading, styled apart.
+  it('titles the card with an Operating Costs heading', () => {
+    render(<OperatingCostsTable />);
+    const heading = screen.getByRole('heading', { name: 'Operating Costs' });
+    expect(heading).toHaveClass('costs-title');
+  });
+
   it('has no WCAG A/AA accessibility violations', async () => {
     const { container } = render(<OperatingCostsTable />);
     expect(await axe(container)).toHaveNoViolations();

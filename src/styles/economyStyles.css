@@ -170,6 +170,28 @@
   font-size: 0.75rem;
 }
 
+/* The Operating Costs heading: a divider and a bigger, purple title (matching the card's border)
+   so it reads as its own section rather than the last line of the resource table above it. */
+.costs-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid #333;
+}
+
+.costs-title {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #bb86fc;
+  text-align: left;
+}
+
 .costs-summary-card {
   display: flex;
   justify-content: space-around;

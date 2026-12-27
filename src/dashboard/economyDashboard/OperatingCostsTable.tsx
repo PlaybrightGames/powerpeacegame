@@ -20,8 +20,10 @@ export function OperatingCostsTable() {
 
   return ( 
     <div> 
-      <div style={{display: 'flex', alignItems: 'center', gap: '5px', justifyContent: 'space-between'}}>
-        <h3>Operating Costs</h3> 
+      {/* Set apart from the resource table above it, which it used to blend into (founder,
+          2026-12-26: "make the operating cost title more obvious"). */}
+      <div className="costs-title-row">
+        <h3 className="costs-title">Operating Costs</h3>
 
         <InfoTooltip label="About operating costs" maxWidth={420}>
                   <p>
