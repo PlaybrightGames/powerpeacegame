@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import { supabase } from './supabaseClient';
 import { coalesce } from './lib/coalesce';
+import { spreadRefetchDelay } from './lib/refetchSpread';
 import { applyOrKeep } from './lib/applyFetch';
 import { scoreBreakdownFrom } from './lib/scoreBreakdown';
 import type { WastelandCell } from './lib/wasteland';
@@ -772,8 +773,11 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
     // again on every reconnect. See the note at that callback.
     let boardHasSubscribed = false;
     let isMounted = true;
+    // This browser's place in the spread (see refetchSpread.ts): one fixed delay for the session,
+    // so 25 players' refreshes after a tick reach the server over a few seconds, not all at once.
+    const liveRefetchMs = spreadRefetchDelay(REFETCH_WINDOW_MS);
     // One board refetch per burst of broadcasts (an interval advance sends several).
-    const boardRefetch = coalesce(() => void fetchBoard(), REFETCH_WINDOW_MS);
+    const boardRefetch = coalesce(() => void fetchBoard(), liveRefetchMs);
     // ...and one FULL refetch per burst too. Created here rather than inside `init` so the
     // cleanup below can always cancel it, even if the component unmounts mid-sign-in.
     // `fetchData` needs the nation and role, which only exist once `init` has the profile, so
@@ -782,7 +786,7 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
 
     const fullRefetch = coalesce(() => {
       if (subject) void fetchData(subject.id, subject.role);
-    }, REFETCH_WINDOW_MS);
+    }, liveRefetchMs);
 
     const init = async () => {
       const { data: { user } } = await supabase.auth.getUser();
@@ -822,7 +826,13 @@ const GameProviderRoot = ({ children }: { children: ReactNode }) => {
             event: '*', schema: 'public', table: 'combat_exchanges',
             ...(role === 'Admin' ? {} : { filter: `victim_nation=eq.${id}` }),
           }, () => fullRefetch.call())
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => fullRefetch.call())
+          // A player is only shown its own notifications (see notificationQuery), so it is only woken
+          // by those — unfiltered, the server checked every nation's notification against every
+          // player's access rules. The host keeps the unfiltered one (it reads them all).
+          .on('postgres_changes', {
+            event: '*', schema: 'public', table: 'notifications',
+            ...(role === 'Admin' ? {} : { filter: `receiving_nation=eq.${id}` }),
+          }, () => fullRefetch.call())
           // NOT subscribed: `game_feed`. Measured on production: an ordinary interval writes 2
           // feed rows in total, but a CYCLE boundary writes 1,078 at once — 41 per client on
           // average and 163 for the busiest nation, all inside one second. Every one of those

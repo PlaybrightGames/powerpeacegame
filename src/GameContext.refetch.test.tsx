@@ -88,6 +88,14 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
+// Each browser's place in the refresh spread (refetchSpread.ts) is random; pinned to 0 here so the
+// timing tests below measure the settle window alone. The spread test sets it.
+const spread = vi.hoisted(() => ({ extraMs: 0 }));
+vi.mock('./lib/refetchSpread', () => ({
+  REFETCH_SPREAD_MS: 4000,
+  spreadRefetchDelay: (windowMs: number) => windowMs + spread.extraMs,
+}));
+
 import { GameProvider, useGameData, useLiveFeed, useLiveBoard, GAME_FEED_PAGE } from './GameContext';
 
 /**
@@ -190,6 +198,28 @@ describe('refetch coalescing', () => {
 
     // Exactly one refetch for the whole burst. Before coalescing this was 12.
     expect(fullFetches()).toBe(initial + 1);
+  });
+
+  it('waits this browser\'s share of the spread, so 25 players do not all refetch at once', async () => {
+    spread.extraMs = 2000;
+    try {
+      await mountAndSettle();
+      const initial = fullFetches();
+      await act(async () => {
+        for (const fire of handlers.slice(0, 12)) fire();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+      });
+      // Past the plain settle window, but this browser's turn has not come yet.
+      expect(fullFetches()).toBe(initial);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2000);
+      });
+      expect(fullFetches()).toBe(initial + 1);
+    } finally {
+      spread.extraMs = 0;
+    }
   });
 
   it('a steady trickle still refetches — a burst can delay a refresh, never starve it', async () => {

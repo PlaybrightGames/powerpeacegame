@@ -74,6 +74,13 @@ vi.mock('./supabaseClient', () => ({
   },
 }));
 
+// Pin this browser's place in the refresh spread (refetchSpread.ts) to 0 so the timings below
+// measure the settle window alone.
+vi.mock('./lib/refetchSpread', () => ({
+  REFETCH_SPREAD_MS: 4000,
+  spreadRefetchDelay: (windowMs: number) => windowMs,
+}));
+
 import { GameProvider } from './GameContext';
 
 beforeEach(() => {
