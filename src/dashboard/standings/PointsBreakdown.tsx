@@ -123,7 +123,7 @@ export function PointsBreakdown() {
                     <tr>
                       <td>Land Owned</td>
                       <td>
-                        Tiles you own, plus any tile your facilities or settlements stand on. Nuclear wasteland never counts. A leftover
+                        Land tiles you own, plus any land tile your facilities or settlements stand on. Water and nuclear wasteland never count. A leftover
                         2 tiles count as 3; a leftover 1 does not. Awarded each cycle.
                       </td>
                       <td className="pos-val">+1 per 3 tiles</td>
