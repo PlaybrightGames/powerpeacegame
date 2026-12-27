@@ -7,7 +7,8 @@ import {
   RESET_WORD,
   anyChosen,
   effectiveChoices,
-  pointsForcedBy,
+  forcedNote,
+  RESET_GROUPS,
   resetOptions,
   resetSummary,
   type ResetChoices,
@@ -76,24 +77,25 @@ export function ResetMenu({ refresh, report }: { refresh: () => Promise<void> | 
     await Promise.all([refresh(), reloadCounts()]);
   };
 
-  const groups = ['Clock and history', 'Money and materials', 'Pieces'] as const;
+  const groups = RESET_GROUPS;
   const row = (o: ResetOption) => {
-    const forced = o.key === 'points' && pointsForcedBy(choices);
+    const note = forcedNote(o.key, choices);
+    const forced = note !== null;
     return (
       <label key={o.key} className="ap-reset-opt">
         <input
           type="checkbox"
           checked={effective[o.key]}
           disabled={forced || busy}
-          aria-describedby={forced ? forcedNoteId : undefined}
+          aria-describedby={forced ? `${forcedNoteId}-${o.key}` : undefined}
           onChange={(e) => set({ ...choices, [o.key]: e.target.checked })}
         />
         <span>
           {o.label}
           <span className="ap-reset-sub">{o.detail}</span>
           {forced && (
-            <span id={forcedNoteId} className="ap-reset-sub">
-              Included: clearing the history clears points.
+            <span id={`${forcedNoteId}-${o.key}`} className="ap-reset-sub">
+              {note}
             </span>
           )}
         </span>

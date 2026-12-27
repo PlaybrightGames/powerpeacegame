@@ -2,6 +2,10 @@
  * The host's reset menu (founder, 2026-12-26): what each choice means, the shortcuts, and the
  * "this clears / always kept" summary. Pure, so every word the host reads before a reset is tested.
  * The server (`admin_reset_game`, 20261227003319) does the clearing by the same names.
+ *
+ * Settlements joined the menu 2026-12-26 ("make it both options, and another option to keep the
+ * settlements but not the resources stored there", 20261227032628): delete them, take them off the
+ * board, or empty their stores.
  */
 
 export type ResetKey =
@@ -14,7 +18,10 @@ export type ResetKey =
   | 'money'
   | 'materials'
   | 'facilities'
-  | 'units';
+  | 'units'
+  | 'settlements'
+  | 'settlements_off_board'
+  | 'settlement_stock';
 
 export type ResetChoices = Record<ResetKey, boolean>;
 
@@ -28,6 +35,8 @@ export interface ResetCounts {
   wasteland: number;
   facilities: number;
   units: number;
+  settlements: number;
+  placed_settlements: number;
   moving_units: number;
   missiles_in_flight: number;
   build_orders: number;
@@ -36,9 +45,12 @@ export interface ResetCounts {
   interval: number;
 }
 
+export const RESET_GROUPS = ['Clock and history', 'Money and materials', 'Pieces', 'Settlements'] as const;
+export type ResetGroup = (typeof RESET_GROUPS)[number];
+
 export interface ResetOption {
   key: ResetKey;
-  group: 'Clock and history' | 'Money and materials' | 'Pieces';
+  group: ResetGroup;
   label: string;
   /** The longer explanation under the label. */
   detail: string;
@@ -137,12 +149,38 @@ export function resetOptions(c: ResetCounts | null): ResetOption[] {
       short: 'Every unit, Workers included',
       keptAs: 'Units',
     },
+    {
+      key: 'settlements',
+      group: 'Settlements',
+      label: `Delete every settlement (${n(c?.settlements)})`,
+      detail:
+        'Every Capital, City and Town of every nation, with what is stored in them. You can add settlements again in Make a change, one at a time.',
+      short: 'Every settlement',
+      keptAs: 'Settlements',
+    },
+    {
+      key: 'settlements_off_board',
+      group: 'Settlements',
+      label: `Take every settlement off the board (${n(c?.placed_settlements)} placed)`,
+      detail: 'They are all kept, with their names, rates and owners, and wait to be placed again.',
+      short: 'Every settlement taken off the board',
+      keptAs: 'Settlements where they stand',
+    },
+    {
+      key: 'settlement_stock',
+      group: 'Settlements',
+      label: 'Empty what settlements store',
+      detail: 'Settlements stay where they are; only their stockpiles go to 0. Facilities keep theirs.',
+      short: 'Settlement stores emptied',
+      keptAs: 'What settlements store',
+    },
   ];
 }
 
 export const NO_CHOICES: ResetChoices = {
   clock: false, history: false, points: false, contracts: false, host_log: false,
   wasteland: false, money: false, materials: false, facilities: false, units: false,
+  settlements: false, settlements_off_board: false, settlement_stock: false,
 };
 
 /** A fresh start that keeps every piece: everything but the two "Pieces" choices. */
@@ -157,18 +195,31 @@ export const RESET_SHORTCUTS: readonly { label: string; choices: ResetChoices }[
   { label: 'Restart, delete facilities and units', choices: { ...FRESH_START, facilities: true, units: true } },
 ];
 
-/** Clearing the history clears points too (points ARE the feed's point values). */
-export const pointsForcedBy = (choices: ResetChoices) => choices.history;
+/**
+ * Why a choice is ticked for the host by another one, or null when it is theirs to tick:
+ * - points follow the history (points ARE the feed's point values);
+ * - deleting the settlements takes them off the board and empties them, so both are included;
+ * - Materials empties every stockpile, settlements' included.
+ */
+export function forcedNote(key: ResetKey, choices: ResetChoices): string | null {
+  if (key === 'points' && choices.history) return 'Included: clearing the history clears points.';
+  if ((key === 'settlements_off_board' || key === 'settlement_stock') && choices.settlements) {
+    return 'Included: deleting the settlements removes them entirely.';
+  }
+  if (key === 'settlement_stock' && choices.materials) return 'Included: Materials empties settlement stores too.';
+  return null;
+}
 
-/** What will actually be sent: points follows history. */
+/** What will actually be sent: each choice another one includes is ticked. */
 export function effectiveChoices(choices: ResetChoices): ResetChoices {
-  return pointsForcedBy(choices) ? { ...choices, points: true } : choices;
+  const out = { ...choices };
+  for (const k of Object.keys(out) as ResetKey[]) if (forcedNote(k, choices)) out[k] = true;
+  return out;
 }
 
 export const anyChosen = (choices: ResetChoices) => Object.values(effectiveChoices(choices)).some(Boolean);
 
 const ALWAYS_KEPT = [
-  'Settlements, where they stand',
   'Cell terrain and land owners',
   'Nation colors, playing on/off, home positions',
   'Planet spin and interval length',
@@ -178,7 +229,11 @@ const ALWAYS_KEPT = [
 export function resetSummary(choices: ResetChoices, counts: ResetCounts | null): { clears: string[]; kept: string[] } {
   const chosen = effectiveChoices(choices);
   const options = resetOptions(counts);
-  const clears = options.filter((o) => chosen[o.key]).map((o) => o.short);
+  // A settlement choice another one includes is not listed twice: "Every settlement" and "Materials"
+  // already say it. (Points stay listed when the history brings them: the host should see them go.)
+  const clears = options
+    .filter((o) => chosen[o.key] && !(o.group === 'Settlements' && forcedNote(o.key, choices)))
+    .map((o) => o.short);
   const kept = [...ALWAYS_KEPT, ...options.filter((o) => !chosen[o.key] && o.keptAs).map((o) => `${o.keptAs} (not ticked)`)];
   if (!chosen.clock) kept.push('The clock (not ticked)');
   return { clears, kept };

@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import {
   HEALTH_RULE,
   POINTS_RULE,
@@ -17,6 +17,8 @@ import { typesInPlay } from '../../lib/tabledTypes';
 import {
   addCombo,
   addPieces,
+  addSettlement,
+  fetchSettlementSuggestions,
   changeHealth,
   changePoints,
   changeResource,
@@ -32,6 +34,14 @@ import { useLoadoutManifest } from '../useLoadoutManifest';
 import { useMeasuredWidth } from '../useMeasuredWidth';
 import { RemovalFallout } from '../RemovalFallout';
 import { pieceKey, usePieces } from '../usePieces';
+import {
+  SETTLEMENT_RATES,
+  fieldValue,
+  readSettlementForm,
+  settlementTypesFrom,
+  type SettlementField,
+  type SettlementSuggestions,
+} from '../settlementForm';
 
 /**
  * "Make a change" — the one place every change starts (founder, 2026-12-13: the old page had
@@ -47,12 +57,15 @@ import { pieceKey, usePieces } from '../usePieces';
  * may start a nation with combinations; the store can never build one. A combination with a
  * military unit as its host may go straight into one of the nation's Military Bases, stored
  * dormant, instead of waiting unplaced.
+ *
+ * Add a settlement (founder, 2026-12-26): the host types type, name, health and the 16 consumption
+ * rates, which start at the middle value of that type's settlements. It is added unplaced.
  */
 
 /** Below this box width the kind list becomes a dropdown, rather than squeezing the form. */
 const KIND_LIST_MIN_PX = 560;
 
-export type ChangeKind = 'treasury' | 'points' | 'storage' | 'health' | 'add' | 'remove';
+export type ChangeKind = 'treasury' | 'points' | 'storage' | 'health' | 'add' | 'settlement' | 'remove';
 
 const KINDS: { id: ChangeKind; label: string }[] = [
   { id: 'treasury', label: 'Treasury' },
@@ -60,6 +73,7 @@ const KINDS: { id: ChangeKind; label: string }[] = [
   { id: 'storage', label: 'Piece storage' },
   { id: 'health', label: 'Piece health' },
   { id: 'add', label: 'Add pieces' },
+  { id: 'settlement', label: 'Add a settlement' },
   { id: 'remove', label: 'Remove a piece' },
 ];
 
@@ -110,6 +124,11 @@ export function MakeChange({
   const [pickedBase, setPickedBase] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Add a settlement: the suggestions (loaded the first time the kind is picked), and what was typed.
+  const [suggestions, setSuggestions] = useState<SettlementSuggestions | null>(null);
+  const [pickedSettlementType, setPickedSettlementType] = useState('');
+  const [settlementName, setSettlementName] = useState('');
+  const [typedFields, setTypedFields] = useState<Partial<Record<SettlementField, string>>>({});
 
   const list = hostNationOrder(nations ?? []);
   const playing = list.filter((n) => n.is_active);
@@ -139,6 +158,25 @@ export function MakeChange({
   const piece = eligible.find((p) => pieceKey(p) === pickedPiece) ?? eligible[0] ?? null;
   const held = heldResources(piece?.resources);
   const resource = held.find((r) => r.column === pickedResource) ?? held.find((r) => r.amount > 0) ?? held[0] ?? null;
+
+  const wantSuggestions = kind === 'settlement' && suggestions === null;
+  useEffect(() => {
+    if (!wantSuggestions) return;
+    let current = true;
+    void fetchSettlementSuggestions().then((r) => {
+      if (!current) return;
+      if (r.ok) setSuggestions(r.value ?? {});
+      else report({ tone: 'error', message: r.error });
+    });
+    return () => {
+      current = false;
+    };
+  }, [wantSuggestions, report]);
+  const settlementTypes = settlementTypesFrom(suggestions);
+  const settlementType = settlementTypes.includes(pickedSettlementType) ? pickedSettlementType : (settlementTypes[0] ?? '');
+  const suggestion = suggestions?.[settlementType];
+  const settlementValue = (f: SettlementField) => fieldValue(f, typedFields, suggestion);
+  const typeField = (f: SettlementField, v: string) => setTypedFields((t) => ({ ...t, [f]: v }));
 
 
   const pickKind = (next: ChangeKind) => {
@@ -221,6 +259,24 @@ export function MakeChange({
         );
         return;
       }
+      if (kind === 'settlement') {
+        const read = readSettlementForm(settlementName, settlementValue);
+        if (!read.ok) {
+          report({ tone: 'error', message: read.message });
+          return;
+        }
+        const r = await addSettlement(nationId, settlementType, read.args);
+        if (r.ok) {
+          setSettlementName('');
+          setTypedFields({});
+        }
+        await finish(
+          r.ok,
+          r.ok ? undefined : r.error,
+          `Gave Nation ${nationId} a ${settlementType}, “${read.args.name}”. It is not on the board until placed.`,
+        );
+        return;
+      }
       if (kind === 'remove') {
         if (!piece) return;
         const r = await removePiece(piece);
@@ -251,7 +307,13 @@ export function MakeChange({
   const canApply =
     !busy &&
     !!nationId &&
-    (kind === 'add' ? !!combo || !!chosenType : kind === 'remove' ? !!piece : preview?.kind === 'ok' && !reasonMissing);
+    (kind === 'add'
+      ? !!combo || !!chosenType
+      : kind === 'settlement'
+        ? !!settlementType && settlementName.trim() !== ''
+        : kind === 'remove'
+          ? !!piece
+          : preview?.kind === 'ok' && !reasonMissing);
 
   const piecesLoading = needsPiece && pieces === null;
   const wide = boxWidth === 0 || boxWidth >= KIND_LIST_MIN_PX;
@@ -453,6 +515,48 @@ export function MakeChange({
               </>
             )}
 
+            {kind === 'settlement' && (
+              <>
+                <label className="ap-field">
+                  <span className="ap-label">Type</span>
+                  <select
+                    className="ap-select"
+                    value={settlementType}
+                    disabled={settlementTypes.length === 0}
+                    onChange={(e) => {
+                      setPickedSettlementType(e.target.value);
+                      setTypedFields({}); // a new type starts from its own suggested numbers
+                    }}
+                  >
+                    {suggestions === null && <option value="">Loading…</option>}
+                    {settlementTypes.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="ap-field" style={{ flex: '1 1 12em' }}>
+                  <span className="ap-label">Name</span>
+                  <input
+                    className="ap-input"
+                    maxLength={60}
+                    value={settlementName}
+                    onChange={(e) => setSettlementName(e.target.value)}
+                  />
+                </label>
+                <label className="ap-field">
+                  <span className="ap-label">Health</span>
+                  <input
+                    className="ap-input ap-input-num"
+                    inputMode="numeric"
+                    value={settlementValue('health')}
+                    onChange={(e) => typeField('health', e.target.value)}
+                  />
+                </label>
+              </>
+            )}
+
             {current !== null && (
               <label className="ap-field">
                 <span className="ap-label">Change by</span>
@@ -492,7 +596,7 @@ export function MakeChange({
               )
             ) : (
               <button type="submit" className="ap-btn ap-btn-primary" style={{ padding: '9px 20px' }} disabled={!canApply}>
-                {busy ? 'Applying…' : kind === 'add' ? 'Add' : 'Apply'}
+                {busy ? 'Applying…' : kind === 'add' || kind === 'settlement' ? 'Add' : 'Apply'}
               </button>
             )}
           </div>
@@ -524,12 +628,34 @@ export function MakeChange({
                 base ? `, stored dormant in ${pieceLabel(base)}. It is not on the board.` : '. It is not on the board until placed.'
               }`}
             {kind === 'add' && manifestError && ` ${manifestError}`}
+            {kind === 'settlement' &&
+              nationId &&
+              settlementType &&
+              (suggestion && Object.keys(suggestion).length > 0
+                ? `Adds a ${settlementType} to Nation ${nationId}, not on the board until placed. The numbers start at the middle of today's ${settlementType}s — change any of them.`
+                : `Adds a ${settlementType} to Nation ${nationId}, not on the board until placed. There is no ${settlementType} yet to suggest numbers from.`)}
             {kind === 'remove' && piece && `Removes ${pieceLabel(piece)} from Nation ${nationId}. This cannot be undone.`}
             {kind === 'storage' &&
               !piecesLoading &&
               eligible.length === 0 &&
               `Nation ${nationId} has no facilities or settlements.`}
           </p>
+          {kind === 'settlement' && (
+            <fieldset className="ap-rate-grid">
+              <legend className="ap-label">Uses each cycle</legend>
+              {SETTLEMENT_RATES.map((r) => (
+                <label key={r.column} className="ap-field">
+                  <span className="ap-label">{r.label}</span>
+                  <input
+                    className="ap-input"
+                    inputMode="numeric"
+                    value={settlementValue(r.column)}
+                    onChange={(e) => typeField(r.column, e.target.value)}
+                  />
+                </label>
+              ))}
+            </fieldset>
+          )}
           {kind === 'remove' && piece && <RemovalFallout piece={piece} />}
         </form>
       </div>

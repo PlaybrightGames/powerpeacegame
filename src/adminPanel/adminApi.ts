@@ -9,6 +9,7 @@
  * remember to.
  */
 import { supabase } from '../supabaseClient';
+import type { SettlementArgs, SettlementSuggestions } from './settlementForm';
 import { classifyRpcMessage } from '../lib/rpcStatus';
 import type { HostChange } from '../lib/adminAdjust';
 import type { LoadoutRider } from '../lib/loadouts';
@@ -126,6 +127,24 @@ export async function addPieces(
     'admin_add_pieces',
     { p_piece_type: pieceType, p_nation_id: nationId, p_count: count, p_base_id: baseId },
     'The pieces could not be added.',
+  );
+}
+
+/** Every settlement type, with the numbers the Add a settlement form starts with (20261227032628). */
+export async function fetchSettlementSuggestions(): Promise<Result<SettlementSuggestions>> {
+  return call<SettlementSuggestions>('admin_settlement_suggestions', undefined, 'Could not load the suggested settlement numbers.');
+}
+
+/** Add one settlement for a nation, unplaced (founder, 2026-12-26). */
+export async function addSettlement(
+  nationId: string,
+  settlementType: string,
+  args: SettlementArgs,
+): Promise<Result<string>> {
+  return call<string>(
+    'admin_add_settlement',
+    { p_nation_id: nationId, p_settlement_type: settlementType, p_name: args.name, p_health: args.health, p_rates: args.rates },
+    'The settlement could not be added.',
   );
 }
 

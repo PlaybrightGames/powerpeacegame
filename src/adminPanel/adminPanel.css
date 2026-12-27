@@ -434,3 +434,17 @@
 /* Narrow: the nations panel becomes its own tab rather than a squeezed column. */
 .ap-narrow .ap-body { display: block; }
 .ap-narrow .ap-side { flex: none; }
+
+/* Add a settlement: the 16 consumption rates, as many to a row as fit (founder, 2026-12-26). */
+.ap-rate-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(7.5em, 1fr));
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 8px 10px 10px;
+  border: 1px solid #333;
+  border-radius: 6px;
+  min-width: 0;
+}
+.ap-rate-grid > legend { padding: 0 4px; }
+.ap-rate-grid .ap-input { width: 100%; box-sizing: border-box; }

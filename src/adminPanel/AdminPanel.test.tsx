@@ -130,7 +130,7 @@ const LOG = [
 
 const RESET_COUNTS = {
   feed: 33711, notifications: 66, scoring_events: 12, contracts: 4, host_log: 46, wasteland: 0,
-  facilities: 13, units: 16, moving_units: 0, missiles_in_flight: 0, build_orders: 0, shipments: 1,
+  facilities: 13, units: 16, settlements: 64, placed_settlements: 0, moving_units: 0, missiles_in_flight: 0, build_orders: 0, shipments: 1,
   cycle: 370, interval: 3705,
 };
 
@@ -145,6 +145,9 @@ function answer(overrides: Record<string, unknown> = {}) {
     if (fn === 'admin_change_treasury') return { data: 950, error: null };
     if (fn === 'admin_removal_fallout') return { data: [], error: null };
     if (fn === 'admin_reset_counts') return { data: RESET_COUNTS, error: null };
+    if (fn === 'admin_settlement_suggestions') {
+      return { data: { Capital: { health: 250, food_cr: 15 }, City: {}, Town: { health: 140, food_cr: 10, treasury_cr: 25000 } }, error: null };
+    }
     if (fn === 'admin_reset_game') return { data: { cleared: ['game history', 'points'] }, error: null };
     return { data: 'SUCCESS', error: null };
   });
@@ -277,6 +280,7 @@ describe('AdminPanel — Make a change', () => {
       'Piece storage',
       'Piece health',
       'Add pieces',
+      'Add a settlement',
       'Remove a piece',
     ]);
     expect(within(box).getByRole('radio', { name: 'Treasury' })).toBeChecked();
@@ -364,6 +368,46 @@ describe('AdminPanel — Make a change', () => {
       expect(rpc).toHaveBeenCalledWith('admin_add_pieces', { p_piece_type: 'Truck', p_nation_id: 'A', p_count: 2, p_base_id: null }),
     );
     expect(rpc).not.toHaveBeenCalledWith('add_piece', expect.anything());
+  });
+
+  // Founder, 2026-12-26: "a way for admin to add … settlements" — the host types every number,
+  // starting from suggested ones.
+  it('adds a settlement from the suggested numbers, with what the host changed', async () => {
+    render(<AdminPanel />);
+    await ready();
+    const box = makeChange();
+    fireEvent.click(within(box).getByRole('radio', { name: 'Add a settlement' }));
+    const type = (await within(box).findByRole('option', { name: 'Town' })).closest('select') as HTMLSelectElement;
+    fireEvent.change(type, { target: { value: 'Town' } });
+    expect((within(box).getByLabelText('Health') as HTMLInputElement).value).toBe('140');
+    expect((within(box).getByLabelText('Food') as HTMLInputElement).value).toBe('10');
+    expect((within(box).getByLabelText('Gold') as HTMLInputElement).value).toBe('');
+    expect(within(box).getByRole('button', { name: 'Add' })).toBeDisabled();   // no name yet
+    expect(await axe(box)).toHaveNoViolations();
+    fireEvent.change(within(box).getByLabelText('Name'), { target: { value: 'New Hope' } });
+    fireEvent.change(within(box).getByLabelText('Energy'), { target: { value: '12000' } });
+    fireEvent.click(within(box).getByRole('button', { name: 'Add' }));
+    await waitFor(() =>
+      expect(rpc).toHaveBeenCalledWith('admin_add_settlement', {
+        p_nation_id: 'A',
+        p_settlement_type: 'Town',
+        p_name: 'New Hope',
+        p_health: 140,
+        p_rates: expect.objectContaining({ food_cr: 10, energy_cr: 12000, treasury_cr: 25000, gold_cr: 0 }),
+      }),
+    );
+    expect(await screen.findByText('Gave Nation A a Town, “New Hope”. It is not on the board until placed.')).toBeInTheDocument();
+  });
+
+  it('a type with no settlements yet starts with empty numbers, and says why', async () => {
+    render(<AdminPanel />);
+    await ready();
+    const box = makeChange();
+    fireEvent.click(within(box).getByRole('radio', { name: 'Add a settlement' }));
+    const type = (await within(box).findByRole('option', { name: 'City' })).closest('select') as HTMLSelectElement;
+    fireEvent.change(type, { target: { value: 'City' } });
+    expect((within(box).getByLabelText('Health') as HTMLInputElement).value).toBe('');
+    expect(within(box).getByText(/There is no City yet to suggest numbers from/)).toBeInTheDocument();
   });
 
   it('can give single military units straight into a base that is not on the board yet', async () => {
@@ -874,8 +918,20 @@ describe('AdminPanel — Game settings', () => {
     expect(screen.getByRole('checkbox', { name: /^Points back to 0/ })).toBeDisabled();
     expect(screen.getByRole('checkbox', { name: /^Points back to 0/ })).toBeChecked();
     const keeps = screen.getByRole('heading', { name: 'Stays as it is' }).parentElement as HTMLElement;
-    expect(within(keeps).getByText('Settlements, where they stand')).toBeInTheDocument();
+    expect(within(keeps).getByText('Settlements (not ticked)')).toBeInTheDocument();
+    expect(within(keeps).getByText('Settlements where they stand (not ticked)')).toBeInTheDocument();
     expect(within(keeps).getByText('Units (not ticked)')).toBeInTheDocument();
+  });
+
+  // Founder, 2026-12-26: settlements in the reset menu — deleting them includes the other two.
+  it('ticking Delete every settlement ticks and locks the other two settlement choices', async () => {
+    render(<AdminPanel />);
+    await openSettings();
+    fireEvent.click(await screen.findByRole('checkbox', { name: /^Delete every settlement \(64\)/ }));
+    for (const name of [/^Take every settlement off the board/, /^Empty what settlements store/]) {
+      expect(screen.getByRole('checkbox', { name })).toBeChecked();
+      expect(screen.getByRole('checkbox', { name })).toBeDisabled();
+    }
   });
 
   it('runs nothing until RESET is typed, then sends exactly what is ticked', async () => {
@@ -892,6 +948,7 @@ describe('AdminPanel — Game settings', () => {
         p_choices: {
           clock: false, history: true, points: true, contracts: false, host_log: false,
           wasteland: false, money: false, materials: false, facilities: false, units: false,
+          settlements: false, settlements_off_board: false, settlement_stock: false,
         },
       }),
     );
